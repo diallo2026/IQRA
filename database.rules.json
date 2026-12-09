@@ -1,0 +1,35 @@
+{
+  "rules": {
+    "iqra_platform": {
+      ".read": true,
+      "concepteur": {
+        ".write": "!data.exists() || newData.exists()"
+      },
+      "codesCreation": {
+        ".write": true
+      }
+    },
+    "iqra_codes": {
+      ".read": true,
+      "$code": {
+        ".write": "!data.exists()"
+      }
+    },
+    "iqra_index": {
+      ".read": true,
+      ".write": true
+    },
+    "iqra_centres": {
+      "$cid": {
+        ".read": true,
+        ".write": true
+      }
+    },
+    "iqra_audio": {
+      "$cid": {
+        ".read": true,
+        ".write": true
+      }
+    }
+  }
+}

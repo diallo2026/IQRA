@@ -1,0 +1,26 @@
+IQRA — Apprendre le Coran en Ligne (version 2026.12.09-2)
+==========================================================
+
+Base de données : Firebase Realtime Database, projet « iqra-f7c12 »
+https://iqra-f7c12-default-rtdb.europe-west1.firebasedatabase.app
+(la configuration est déjà inscrite dans index.html)
+
+Fichiers à déployer ensemble (Firebase Hosting ou tout hébergement HTTPS) :
+  index.html, sw.js, manifest.json,
+  icon-192.png, icon-512.png, icon-maskable-192.png, icon-maskable-512.png,
+  apple-touch-icon.png, favicon.png
+  (les icônes portent le logo IQRA : c'est l'icône de l'application installée)
+logo-iqra.png : le logo en grand format (1024 px, fond transparent), pour vos impressions.
+
+À faire une seule fois :
+1. Console Firebase → Realtime Database → Règles : coller le contenu de
+   database.rules.json puis « Publier ».
+2. Ouvrir l'application, taper @CONCEPTEUR dans le champ « Code du centre »
+   pour créer le compte concepteur (un seul possible), puis générer
+   un code de création pour chaque nouveau centre.
+
+Nœuds de la base : iqra_platform (concepteur, codes de création), iqra_codes,
+iqra_index, iqra_centres/<centre>/..., iqra_audio/<centre>/... (enregistrements vocaux).
+
+À chaque nouvelle livraison : incrémenter IQRA_VERSION (index.html)
+et CACHE_VERSION (sw.js).
