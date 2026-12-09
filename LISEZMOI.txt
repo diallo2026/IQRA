@@ -1,4 +1,4 @@
-IQRA — Apprendre le Coran en Ligne (version 2026.12.09-2)
+IQRA — Apprendre le Coran en Ligne (version 2026.12.09-4)
 ==========================================================
 
 Base de données : Firebase Realtime Database, projet « iqra-f7c12 »

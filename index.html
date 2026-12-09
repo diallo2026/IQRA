@@ -152,6 +152,9 @@ a{color:var(--vert2)}
 .modale .tete h3{margin:0;color:var(--vert);font-size:17px}
 .modale .fermer{background:#fff;border:1px solid var(--ligne);border-radius:50%;width:36px;height:36px;cursor:pointer;font-size:18px;flex-shrink:0}
 @keyframes monte{from{transform:translateY(30px);opacity:0}to{transform:none;opacity:1}}
+.rappel-carte{position:fixed;top:calc(64px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(560px,94vw);background:#fff;border:2px solid var(--or);border-radius:16px;box-shadow:0 14px 40px rgba(0,0,0,.25);padding:14px 16px;z-index:150;animation:monte .25s ease-out}
+.rappel-carte p{margin:8px 0 10px;font-size:14px}
+.rappel-carte .fermer{background:#fff;border:1px solid var(--ligne);border-radius:50%;width:30px;height:30px;cursor:pointer}
 #toasts{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:200;display:flex;flex-direction:column;gap:8px;align-items:center;width:max-content;max-width:92vw}
 .toast{background:#1c2823;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 .toast.err{background:var(--rouge)} .toast.ok{background:var(--vert2)}
@@ -250,7 +253,7 @@ audio{width:100%;margin:8px 0}
    Application HTML mono-fichier · Firebase Realtime Database
    ===================================================================== */
 'use strict';
-const IQRA_VERSION = '2026.12.09-2';
+const IQRA_VERSION = '2026.12.09-4';
 
 /* ---------------------------------------------------------------------
    CONFIGURATION FIREBASE — projet « iqra-f7c12 » (Realtime Database, Europe-ouest)
@@ -369,15 +372,17 @@ const IDB = {
     if (this._db) return Promise.resolve(this._db);
     return new Promise(res => {
       try {
-        const r = indexedDB.open('iqra', 1);
-        r.onupgradeneeded = () => r.result.createObjectStore('kv');
+        const r = indexedDB.open('iqra', 2);
+        r.onupgradeneeded = () => { const db = r.result; if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv'); if (!db.objectStoreNames.contains('audio')) db.createObjectStore('audio'); };
         r.onsuccess = () => { this._db = r.result; res(this._db); };
         r.onerror = () => res(null);
       } catch (e) { res(null); }
     });
   },
-  async get(k) { const db = await this.ouvrir(); if (!db) return null; return new Promise(res => { try { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result == null ? null : q.result); q.onerror = () => res(null); } catch (e) { res(null); } }); },
-  async set(k, v) { const db = await this.ouvrir(); if (!db) return; return new Promise(res => { try { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => res(); t.onerror = () => res(); } catch (e) { res(); } }); }
+  async get(k, magasin = 'kv') { const db = await this.ouvrir(); if (!db) return null; return new Promise(res => { try { const q = db.transaction(magasin).objectStore(magasin).get(k); q.onsuccess = () => res(q.result == null ? null : q.result); q.onerror = () => res(null); } catch (e) { res(null); } }); },
+  async set(k, v, magasin = 'kv') { const db = await this.ouvrir(); if (!db) return; return new Promise(res => { try { const t = db.transaction(magasin, 'readwrite'); t.objectStore(magasin).put(v, k); t.oncomplete = () => res(); t.onerror = () => res(); } catch (e) { res(); } }); },
+  async cles(magasin = 'kv') { const db = await this.ouvrir(); if (!db) return []; return new Promise(res => { try { const q = db.transaction(magasin).objectStore(magasin).getAllKeys(); q.onsuccess = () => res(q.result || []); q.onerror = () => res([]); } catch (e) { res([]); } }); },
+  async vider(magasin) { const db = await this.ouvrir(); if (!db) return; return new Promise(res => { try { const t = db.transaction(magasin, 'readwrite'); t.objectStore(magasin).clear(); t.oncomplete = () => res(); t.onerror = () => res(); } catch (e) { res(); } }); }
 };
 
 /* ============================ BASE DE DONNÉES ============================
@@ -588,6 +593,7 @@ const DEBUT_JUZ = [1, 22, 42, 62, 82, 102, 121, 142, 162, 182, 201, 222, 242, 26
 const juzDePage = p => { let j = 1; for (let i = 0; i < 30; i++) if (p >= DEBUT_JUZ[i]) j = i + 1; return j; };
 /* Sourates présentes sur une page : exactes si la page est chargée, sinon approximation */
 const souratesDePage = (p, d) => {
+  d = d || (typeof QURAN !== 'undefined' && QURAN.mem.get(+p));
   if (d && d.versets && d.versets.length) return Array.from(new Set(d.versets.map(k => parseInt(k))));
   for (let i = 113; i >= 0; i--) if (DEBUT_SOURATE[i] <= p) return [i + 1];
   return [1];
@@ -731,6 +737,8 @@ function ajusterMushaf(zone) {
   requestAnimationFrame(calc);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => requestAnimationFrame(calc));
 }
+/* Sourates d'une leçon : enregistrées à sa création, sinon déduites de la page */
+const souratesLecon = l => (l && l.sourates && l.sourates.length) ? l.sourates : souratesDePage(l.page);
 const libLecon = l => l ? `Page ${l.page} · lignes ${l.de} à ${l.a}` : '';
 
 /* ============================ PARAMÈTRES PAR DÉFAUT ============================ */
@@ -871,7 +879,7 @@ async function connecter(cid, info, login, mdp) {
 }
 
 function deconnecter() {
-  ecrireSession(null); fermerToutes(); Lecteur.arreter && Lecteur.arreter();
+  ecrireSession(null); fermerToutes(); Lecteur.arreter && Lecteur.arreter(); if (window.Compagnon) Compagnon.arreter(); S.horsLigne = false; clearInterval(S._minHL);
   ecranAccueil();
 }
 
@@ -895,6 +903,7 @@ function ecranCreation() {
       <div class="grille">
         <div class="champ"><label class="req">Nom</label><input name="fNom"></div>
         <div class="champ"><label class="req">Prénom</label><input name="fPrenom"></div>
+        <div class="champ"><label class="req">Sexe</label><select name="fSexe"><option value="M">Masculin</option><option value="F">Féminin</option></select></div>
         <div class="champ"><label>Téléphone</label><input name="fTel" inputmode="tel"></div>
         <div class="champ"><label class="req">Identifiant de connexion</label><input name="fLogin" autocomplete="off"></div>
         <div class="champ"><label class="req">Mot de passe</label><input name="mdp" type="password" autocomplete="new-password"></div>
@@ -934,7 +943,7 @@ async function creerCentre() {
     }
     if (!code) throw new Error("Impossible d'attribuer un code. Réessayez.");
     const cid = uid('c'), cle = cleLogin(f.fLogin), maintenant = new Date().toISOString();
-    const info = { nom: f.nom, code, adresse: f.adresse, tel1: f.tel1, tel2: f.tel2, email: f.email, cree: maintenant, bloque: false, fondateur: { nom: f.fNom, prenom: f.fPrenom, tel: f.fTel, login: cle } };
+    const info = { nom: f.nom, code, adresse: f.adresse, tel1: f.tel1, tel2: f.tel2, email: f.email, cree: maintenant, bloque: false, fondateur: { nom: f.fNom, prenom: f.fPrenom, sexe: f.fSexe || 'M', tel: f.fTel, login: cle } };
     log('Enregistrement du centre…');
     const maj = {};
     maj[`iqra_centres/${cid}/info`] = info;
@@ -1043,8 +1052,8 @@ function demarrerSession(sess) {
   const base = `iqra_centres/${sess.cid}`;
   if (sess.role === 'eleve') {
     const e = sess.refId;
-    S.c = { info: null, params: null, eleves: {}, lecons: {}, restitutions: {}, paiements: {}, comptes: {}, _charges: 0 };
-    const attendus = 7;
+    S.c = { info: null, params: null, eleves: {}, lecons: {}, restitutions: {}, paiements: {}, demandes: {}, comptes: {}, compagnon: {}, _charges: 0 };
+    const attendus = 9;
     const sub = (ch, fn) => { let premier = true; S.abonnements.push(DB.on(base + '/' + ch, v => { fn(v); if (premier) { premier = false; S.c._charges++; } donneesRecues(S.c._charges >= attendus); })); };
     sub('info', v => S.c.info = v);
     sub('params', v => S.c.params = v);
@@ -1052,6 +1061,8 @@ function demarrerSession(sess) {
     sub('lecons/' + e, v => S.c.lecons = { [e]: v || {} });
     sub('restitutions/' + e, v => S.c.restitutions = { [e]: v || {} });
     sub('paiements/' + e, v => S.c.paiements = { [e]: v || {} });
+    sub('demandes/' + e, v => S.c.demandes = { [e]: v || {} });
+    sub('compagnon/' + sess.login, v => S.c.compagnon = { [sess.login]: v || {} });
     sub('comptes/' + sess.login, v => S.c.comptes = { [sess.login]: v });
   } else {
     S.abonnements.push(DB.on(base, v => { S.c = v || {}; donneesRecues(true); }));
@@ -1067,8 +1078,9 @@ function donneesRecues(pret) {
   if (compte.actif === false) return deconnexionForcee('Votre compte a été désactivé.');
   S.u.role = compte.role; S.u.nom = compte.nom || S.u.nom; S.u.refId = compte.refId || S.u.refId;
   if (S.u.role === 'eleve' && !(S.c.eleves && S.c.eleves[S.u.refId])) return deconnexionForcee('Fiche élève introuvable.');
-  if (!S._shell) { construireShell(); S._shell = true; rendreVue(true); if (estFondateur()) setTimeout(purgerAudios, 4000); }
+  if (!S._shell) { construireShell(); S._shell = true; rendreVue(true); if (estFondateur()) setTimeout(purgerAudios, 4000); Compagnon.demarrer(); }
   else planifierRendu();
+  sauverInstantane();
 }
 function deconnexionForcee(msg) { ecrireSession(null); arreterAbonnements(); fermerToutes(); ecranAccueil(msg); }
 
@@ -1077,6 +1089,7 @@ const MODULES = [
   { id: 'eleves', lib: 'Élèves', ico: '👥', perm: 'eleves' },
   { id: 'inscription', lib: 'Nouvelle inscription', ico: '📝', perm: 'inscriptions' },
   { id: 'programmation', lib: 'Programmation', ico: '🗓️', perm: 'programmation' },
+  { id: 'demandes', lib: 'Demandes des élèves', ico: '📨', fondateur: 1, compteur: () => demandesAttente().length },
   { id: 'corrections', lib: 'Corrections', ico: '🎧', perm: 'corrections', compteur: () => restitutionsAttente().length },
   { id: 'mensualites', lib: 'Mensualités', ico: '💳', perm: 'mensualites' },
   { id: 'personnel', lib: 'Personnel', ico: '🧑‍🏫', perm: 'personnel' },
@@ -1085,14 +1098,17 @@ const MODULES = [
   { id: 'mesbulletins', lib: 'Mes bulletins de paie', ico: '📄', perso: 1 },
   { id: 'parametres', lib: 'Paramètres', ico: '⚙️', fondateur: 1 },
   { id: 'e_lecon', lib: 'Ma leçon du jour', ico: '📖', eleve: 1 },
+  { id: 'e_revision', lib: 'Réviser mes leçons', ico: '🔁', eleve: 1 },
   { id: 'e_restitution', lib: 'Restitution', ico: '🎙️', eleve: 1 },
   { id: 'e_corrections', lib: 'Mes corrections', ico: '✅', eleve: 1, compteur: () => mesCorrectionsNonLues() },
-  { id: 'e_programme', lib: 'Mon programme', ico: '🗓️', eleve: 1 },
+  { id: 'e_programme', lib: 'Mon programme', ico: '🗓️', eleve: 1, compteur: () => decisionsNonVues() },
   { id: 'e_paiements', lib: 'Mes paiements', ico: '🧾', eleve: 1 },
-  { id: 'e_profil', lib: 'Mon profil', ico: '👤', eleve: 1 }
+  { id: 'e_profil', lib: 'Mon profil', ico: '👤', eleve: 1 },
+  { id: 'compagnon', lib: 'Mon compagnon', ico: '🤲', tous: 1 }
 ];
 function moduleVisible(m) {
   if (!S.u) return false;
+  if (m.tous) return true;
   if (estEleve()) return !!m.eleve;
   if (m.eleve) return false;
   if (m.fondateur) return estFondateur();
@@ -1107,14 +1123,14 @@ function construireShell() {
     <header class="topbar"><button id="btn-menu" aria-label="Menu">☰</button>
       ${info.logo ? `<img src="${info.logo}" style="width:34px;height:34px;border-radius:8px;object-fit:contain;background:#fff">` : ''}
       <div class="centre">${esc(info.nom)}<small>${esc(S.u.nom)} · ${libRole(S.u.role)}</small></div>
-      <span class="reseau" id="reseau">${MODE_LOCAL ? 'Mode local' : '…'}</span>
+      <span class="reseau ${S.horsLigne ? 'off' : ''}" id="reseau">${S.horsLigne ? 'Hors connexion · jusqu’à ' + heureFr(new Date(S.horsLigneJusqua).toISOString()) : MODE_LOCAL ? 'Mode local' : '…'}</span>
       <button id="btn-installer" class="hidden" title="Installer l'application">⬇︎</button>
       <button onclick="menuCompte()" title="Mon compte">👤</button>
     </header>
     <div class="cadre"><nav class="sidebar" id="sidebar"></nav><div class="voile" id="voile"></div><main class="vue" id="vue"></main></div>`;
   $('#btn-menu').onclick = () => { $('#sidebar').classList.add('ouvert'); $('#voile').classList.add('ouvert'); };
   $('#voile').onclick = fermerTiroir;
-  if (!MODE_LOCAL) DB.surConnexion(v => { const r = $('#reseau'); if (r) { r.textContent = v ? 'En ligne' : 'Hors ligne'; r.className = 'reseau ' + (v ? '' : 'off'); r.title = v ? '' : 'Connexion perturbée : vos saisies sont gardées et partiront au retour du réseau. Ne fermez pas l’application.'; } });
+  if (!MODE_LOCAL && !S.horsLigne) DB.surConnexion(v => { const r = $('#reseau'); if (r) { r.textContent = v ? 'En ligne' : 'Hors ligne'; r.className = 'reseau ' + (v ? '' : 'off'); r.title = v ? '' : 'Connexion perturbée : vos saisies sont gardées et partiront au retour du réseau. Ne fermez pas l’application.'; } });
   majBoutonInstaller();
   rendreMenu();
 }
@@ -1131,6 +1147,7 @@ function menuCompte() {
     <div class="carte"><h3>Changer mon mot de passe</h3><div class="champ"><label>Mot de passe actuel</label><input id="mc-a" type="password"></div><div class="champ"><label>Nouveau mot de passe</label><input id="mc-n" type="password"></div><button class="btn" id="mc-ok">Enregistrer</button></div>
     <button class="btn rouge plein" onclick="deconnecter()">Se déconnecter</button>`);
   $('#mc-ok', z).onclick = async () => {
+    if (!exigerEnLigne('Changer de mot de passe')) return;
     const sel = S.cid + '|' + S.u.login, c = S.c.comptes[S.u.login];
     if (!c || c.hash !== empreinte(sel, $('#mc-a', z).value)) return toast('Mot de passe actuel incorrect.', 'err');
     const n = $('#mc-n', z).value; if (n.length < 4) return toast('Au moins 4 caractères.', 'err');
@@ -1140,12 +1157,13 @@ function menuCompte() {
 }
 
 /* Vues qui ne doivent pas être redessinées par une mise à jour (formulaires, lecteur, micro) */
-const VUES_STATIQUES = new Set(['inscription', 'parametres', 'e_lecon', 'e_restitution', 'e_programme']);
+const VUES_STATIQUES = new Set(['inscription', 'parametres', 'e_lecon', 'e_restitution', 'e_programme', 'e_profil', 'e_revision', 'compagnon']);
 function aller(vue, param = null) {
   const m = MODULES.find(x => x.id === vue);
   if (m && !moduleVisible(m)) return toast("Vous n'avez pas accès à cet élément.", 'err');
   if (S.vue === 'e_lecon' && vue !== 'e_lecon') Lecteur.arreter();
   if (S.vue === 'e_restitution' && vue !== 'e_restitution') Enregistreur.annuler();
+  if (S.vue === 'e_revision' || S.vue === 'compagnon') Lecteur.arreter();
   S.vue = vue; S.param = param; fermerTiroir(); rendreVue(true); window.scrollTo(0, 0);
 }
 let _minuterieRendu = null, _renduEnAttente = false;
@@ -1156,9 +1174,9 @@ function planifierRendu() {
     if (VUES_STATIQUES.has(S.vue)) {
       // Vue élève : on ne redessine que si l'état de la leçon a changé (correction reçue…)
       // et jamais pendant une écoute ou un enregistrement.
-      if (estEleve() && ['e_lecon', 'e_restitution'].includes(S.vue)) {
-        const sig = signatureEleve();
-        if (S._sigVue && sig !== S._sigVue && !(Lecteur.enCours && !Lecteur.audio.paused) && !Enregistreur.rec && !pileModales.length) rendreVue(false);
+      if (estEleve() && ['e_lecon', 'e_restitution', 'e_programme'].includes(S.vue)) {
+        const sig = signatureEleve(), a = document.activeElement, saisie = a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && $('#vue').contains(a);
+        if (S._sigVue && sig !== S._sigVue && !(Lecteur.enCours && !Lecteur.audio.paused) && !Enregistreur.rec && !pileModales.length && !saisie) rendreVue(false);
       }
       return;
     }
@@ -1181,7 +1199,7 @@ const VUES = {};
 function signatureEleve() {
   const id = S.u && S.u.refId; if (!id || !S.c) return '';
   const l = leconCourante(id), e = eleve(id) || {};
-  return [l ? l.id + l.statut : '-', restitutionsDe(id).map(r => r.id + r.statut).join(','), JSON.stringify(e.prog || {})].join('|');
+  return [l ? l.id + l.statut : '-', restitutionsDe(id).map(r => r.id + r.statut).join(','), JSON.stringify(e.prog || {}), demandesDe(id).map(d => d.id + d.statut).join(',')].join('|');
 }
 
 /* ============================ ACCÈS AUX DONNÉES ============================ */
@@ -1222,6 +1240,7 @@ VUES.accueil = z => {
       ${peut('corrections') ? `<div class="stat rouge"><div class="v">${att.length}</div><div class="l">Restitutions à corriger</div></div><div class="stat"><div class="v">${validees}</div><div class="l">Leçons validées ce mois</div></div>` : ''}
       ${fin}
     </div>
+    ${estFondateur() && demandesAttente().length ? `<div class="alerte att entre"><span>📨 <b>${demandesAttente().length}</b> demande(s) d'élèves attendent votre approbation (changement de rythme ou de jours).</span><button class="btn petit or" onclick="aller('demandes')">Voir les demandes</button></div>` : ''}
     <div class="flex" style="margin-bottom:14px">
       ${peut('inscriptions') ? `<button class="btn" onclick="aller('inscription')">📝 Nouvelle inscription</button>` : ''}
       ${peut('mensualites') ? `<button class="btn or" onclick="aller('mensualites')">💳 Encaisser une mensualité</button>` : ''}
@@ -1411,6 +1430,11 @@ async function enregistrerEleve(z, idModif, getPhoto) {
       const change = JSON.stringify((ancProg.joursApp || []).map(Number).sort()) !== JSON.stringify(ja.slice().sort()) || JSON.stringify((ancProg.joursRes || []).map(Number).sort()) !== JSON.stringify(jr.slice().sort());
       if (!verrouAncien || change) Object.assign(prog, { verrouille: true, verrouillePar: S.u.nom, verrouilleLe: maintenant });
     }
+    let demandeRythme = null;
+    if (ancien && !estFondateur() && prog.lignesParJour > (+ancProg.lignesParJour || 0)) {   // augmentation par le personnel : approbation du fondateur
+      demandeRythme = demandeAugmentationPersonnel(Object.assign({}, ancien, { prog: ancProg }), prog.lignesParJour, maintenant);
+      prog.lignesParJour = +ancProg.lignesParJour;
+    }
     const fiche = Object.assign({}, ancien || {}, {
       id, matricule, login: cle, nom: f.nom.toUpperCase(), prenom: f.prenom, sexe: f.sexe, dateNaissance: f.dateNaissance, lieuNaissance: f.lieuNaissance, nationalite: f.nationalite,
       adresse: f.adresse, telephone: f.telephone, email: f.email, photo: getPhoto() || '',
@@ -1432,7 +1456,9 @@ async function enregistrerEleve(z, idModif, getPhoto) {
     } else if (S.c.comptes && S.c.comptes[cle]) maj['comptes/' + cle + '/nom'] = fiche.prenom + ' ' + fiche.nom;
     if (ancien && JSON.stringify([ancProg.page, ancProg.ligne, ancProg.sens]) !== JSON.stringify([page, ligne, f.sens])) maj['journal/' + uid('j')] = { date: maintenant, par: S.u.nom, eleveId: id, action: `Point de départ modifié : page ${page}, ligne ${ligne}` };
     if (ancien && peutJours && prog.verrouilleLe === maintenant) maj['journal/' + uid('j')] = { date: maintenant, par: S.u.nom, eleveId: id, action: 'Jours programmés : apprentissage ' + ja.map(j => JOURS_C[j]).join(', ') + ' / restitution ' + jr.map(j => JOURS_C[j]).join(', ') };
+    if (demandeRythme) maj[`demandes/${id}/${uid('d')}`] = demandeRythme;
     await DB.update(chemin(''), maj);
+    if (demandeRythme) toast("L'augmentation du nombre de lignes a été envoyée au fondateur pour approbation.", 'ok');
     // compteur de matricule (format retenu)
     if (!ancien) {
       const app = apprendreMatricule(matricule);
@@ -1548,7 +1574,7 @@ async function calculerLecon(prog) {
     if (page < 1 || page > 604) return { fin: true };
     const d = await QURAN.page(page);
     const tl = QURAN.lignesTexte(d).filter(n => n >= ligne);
-    if (tl.length) { const lignes = tl.slice(0, N); return { page, lignes, de: lignes[0], a: lignes[lignes.length - 1], approx: !!d.approx }; }
+    if (tl.length) { const lignes = tl.slice(0, N); const sourates = Array.from(new Set(QURAN.versetsDesLignes(d, lignes).map(k => parseInt(k)))); return { page, lignes, sourates, de: lignes[0], a: lignes[lignes.length - 1], approx: !!d.approx }; }
     page = prog.sens === 'asc' ? page + 1 : page - 1; ligne = 1;
   }
   return { fin: true };
@@ -1567,12 +1593,13 @@ async function obtenirLecon(e, creer = true) {
   const c = leconCourante(e.id); if (c) return { lecon: c };
   if (!programmeDefini(e)) return { raison: 'programme' };
   if (e.prog.termine) return { raison: 'termine' };
+  if (S.horsLigne) return { raison: 'horsligne' };
   if (!estJour(e, 'app')) return { raison: 'jour' };
   if (!creer) return { raison: 'aucune' };
   const calc = await calculerLecon(e.prog);
   if (calc.fin) return { raison: 'termine' };
   const lid = uid('l');
-  const l = { page: calc.page, lignes: calc.lignes, de: calc.de, a: calc.a, statut: 'en_cours', tentatives: 0, creeLe: new Date().toISOString(), lignesParJour: e.prog.lignesParJour, sens: e.prog.sens };
+  const l = { page: calc.page, lignes: calc.lignes, sourates: calc.sourates, de: calc.de, a: calc.a, statut: 'en_cours', tentatives: 0, creeLe: new Date().toISOString(), lignesParJour: e.prog.lignesParJour, sens: e.prog.sens };
   await DB.set(chemin(`lecons/${e.id}/${lid}`), l);
   if (!S.c.lecons) S.c.lecons = {}; if (!S.c.lecons[e.id]) S.c.lecons[e.id] = {};
   S.c.lecons[e.id][lid] = l;
@@ -1614,13 +1641,26 @@ const Lecteur = {
       try { localStorage.setItem('iqra_lecteur', JSON.stringify({ repV: this.repV, repL: this.repL, vitesse: this.vitesse })); } catch (e) { }
     });
   },
-  _charger(lancer) {
+  async _charger(lancer) {
     const it = this.liste[this.i]; if (!it) return;
-    this.audio.src = urlVerset(this.rec, it.k);
+    const jeton = this._jeton = (this._jeton || 0) + 1;
+    let src = await AudioLocal.url(this.rec, it.k);              // copie sur l'appareil ?
+    if (jeton !== this._jeton) return;
+    if (!src) {
+      if (!enLigne()) {                                              // pas de copie et pas d'Internet
+        this._manquants = (this._manquants || 0) + 1;
+        if (this._manquants > this.liste.length) { this.arreter(); this._etat("Voix non téléchargée : connexion Internet nécessaire."); toast("Cette voix n'est pas sur votre téléphone : connectez-vous à Internet pour l'écouter une première fois.", 'err'); return; }
+        return this._suivantInterne();
+      }
+      src = urlVerset(this.rec, it.k); AudioLocal.telecharger(this.rec, it.k);   // écoute en ligne + stockage automatique
+    }
+    this._manquants = 0;
+    this.audio.src = src;
     this.audio.playbackRate = this.vitesse; this.audio.defaultPlaybackRate = this.vitesse;
     if (lancer) this.audio.play().catch(() => { });
     this._surligner(); this._maj();
-    const s = this.liste[this.i + 1]; if (s) { const pre = new Audio(); pre.preload = 'auto'; pre.src = urlVerset(this.rec, s.k); }
+    const s = this.liste[this.i + 1];
+    if (s && enLigne()) AudioLocal.telecharger(this.rec, s.k).then(ok => { if (!ok && AudioLocal.refuse) { const pre = new Audio(); pre.preload = 'auto'; pre.src = urlVerset(this.rec, s.k); } });
   },
   jouer() { if (!this.liste.length) return; Mots.arreter(); if (this.enCours && this.audio.src) { this.audio.play().catch(() => { }); } else { this.enCours = true; this.cptV = 0; this.cptL = 0; this._charger(true); } this._maj(); },
   pause() { this.audio.pause(); this._maj(); },
@@ -1655,7 +1695,7 @@ const Lecteur = {
 /* Écoute d'un mot isolé (appui sur un mot) */
 const Mots = {
   a: null,
-  jouer(url) { if (!url) return; Lecteur.pause(); this.arreter(); this.a = new Audio(url); this.a.play().catch(() => toast('Audio du mot indisponible.', 'err')); },
+  jouer(url) { if (!url) return; if (!enLigne()) return toast('L’écoute mot par mot demande Internet. La voix de la leçon, elle, se réécoute hors connexion.', 'err'); Lecteur.pause(); this.arreter(); this.a = new Audio(url); this.a.play().catch(() => toast('Audio du mot indisponible.', 'err')); },
   arreter() { if (this.a) { this.a.pause(); this.a = null; } }
 };
 
@@ -1692,7 +1732,7 @@ const Enregistreur = {
 };
 const blobEnDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
 const fmtDuree = s => pad(Math.floor(s / 60)) + ':' + pad(Math.floor(s % 60));
-async function chargerAudio(aid) { if (!aid) return null; const a = await DB.get(`iqra_audio/${S.cid}/${aid}`, 30000); return a && a.data; }
+async function chargerAudio(aid) { if (!aid) return null; if (S.horsLigne) { toast('Les enregistrements se réécoutent avec Internet.', 'err'); return null; } const a = await DB.get(`iqra_audio/${S.cid}/${aid}`, 30000); return a && a.data; }
 
 /* Composant d'enregistrement réutilisable. ok(resultat) reçoit {blob,duree,mime} */
 function composantEnregistreur(zone, opt = {}) {
@@ -1755,7 +1795,7 @@ VUES.e_lecon = async z => {
   if (S.vue !== 'e_lecon') return;
   S._sigVue = signatureEleve();
   if (!r.lecon) {
-    const msg = { programme: `Votre programme n'est pas encore défini. <button class="btn petit" onclick="aller('e_programme')">Définir mon programme</button>`, termine: 'Machâ Allah ! Vous avez terminé tout le parcours prévu. Votre enseignant fixera la suite.', jour: `Pas de nouvelle leçon aujourd'hui. Prochain jour d'apprentissage : <b>${esc(prochainJour(e, 'app') || '—')}</b>.` }[r.raison] || '';
+    const msg = { horsligne: `Vous êtes hors connexion : une <b>nouvelle leçon</b> ne s'obtient qu'avec Internet. Vous pouvez réviser vos leçons déjà téléchargées. <button class="btn petit" onclick="aller('e_revision')">🔁 Réviser mes leçons</button>`, programme: `Votre programme n'est pas encore défini. <button class="btn petit" onclick="aller('e_programme')">Définir mon programme</button>`, termine: 'Machâ Allah ! Vous avez terminé tout le parcours prévu. Votre enseignant fixera la suite.', jour: `Pas de nouvelle leçon aujourd'hui. Prochain jour d'apprentissage : <b>${esc(prochainJour(e, 'app') || '—')}</b>.` }[r.raison] || '';
     const dv = derniereValidee(e.id);
     zz.innerHTML = `<div class="carte"><p>${msg}</p></div>${dv ? `<div class="carte"><h3>Révision : dernière leçon validée</h3><p class="aide">${libLecon(dv)}</p><div id="lc-texte"></div><div id="lc-lecteur"></div></div>` : ''}`;
     if (dv) afficherTexteEtLecteur(zz, dv, e);
@@ -1764,15 +1804,19 @@ VUES.e_lecon = async z => {
   const l = r.lecon;
   const rests = restitutionsDe(e.id).filter(x => x.leconId === l.id);
   const derCorr = rests.find(x => x.statut === 'corrigee');
-  zz.innerHTML = `<div class="carte"><div class="entre"><div><h3 class="mb0">Ma leçon : ${libLecon(l)}</h3><div class="aide">${l.lignes.length} ligne(s) · ${esc(souratesDePage(l.page).map(nomSourate).join(', '))} · Juz ${juzDePage(l.page)}${l.tentatives ? ' · tentative n° ' + (l.tentatives + 1) : ''}</div></div>${libEtatLecon(l)}</div>
+  zz.innerHTML = `<div class="carte"><div class="entre"><div><h3 class="mb0">Ma leçon : ${libLecon(l)}</h3><div class="aide">${l.lignes.length} ligne(s) · ${esc(souratesLecon(l).map(nomSourate).join(', '))} · Juz ${juzDePage(l.page)}${l.tentatives ? ' · tentative n° ' + (l.tentatives + 1) : ''}</div></div>${libEtatLecon(l)}</div>
       ${r.nouvelle ? '<div class="alerte ok mt">Nouvelle leçon attribuée aujourd’hui. Écoutez la lecture de référence plusieurs fois, puis récitez de mémoire.</div>' : ''}
       ${l.statut === 'a_reprendre' && derCorr ? `<div class="alerte err mt">Leçon à reprendre — note ${derCorr.correction.note}/${derCorr.correction.noteMax || P().noteMax}. <button class="btn petit blanc" onclick="voirCorrection('${e.id}','${derCorr.id}')">Voir la correction</button></div>` : ''}
+      <div class="mt" id="lc-hl"></div>
       <div class="entre mt"><label class="flex"><input type="checkbox" id="lc-seul" ${S.seulLecon !== false ? 'checked' : ''}> Afficher seulement mes lignes</label>${reglageTaille()}</div></div>
     <div id="lc-texte"></div><div id="lc-lecteur"></div>
     <div class="carte mt">${estJour(e, 'res') || P().restitutionHorsJours ? `<button class="btn plein or" onclick="aller('e_restitution')" ${l.statut === 'soumise' ? 'disabled' : ''}>🎙️ ${l.statut === 'soumise' ? 'Restitution déjà envoyée' : 'Je suis prêt(e) : réciter au professeur'}</button>` : `<p class="aide mb0">Prochaine restitution : <b>${esc(prochainJour(e, 'res') || '—')}</b>. Vous pouvez vous entraîner à réciter dans l'onglet Restitution.</p>`}</div>`;
   $('#lc-seul', zz).onchange = ev => { S.seulLecon = ev.target.checked; afficherTexteEtLecteur(zz, l, e, true); };
   afficherTexteEtLecteur(zz, l, e);
   brancherTaille(zz, () => afficherTexteEtLecteur(zz, l, e, true));
+  // stockage automatique de la leçon sur le téléphone (texte + voix), comme WhatsApp
+  const rec = (e.prog && e.prog.recitateur) || P().recitateur, zhl = $('#lc-hl', zz);
+  etatLeconHorsLigne(l, rec).then(et => { if (!zhl.isConnected) return; zhl.innerHTML = htmlEtatHL(et); if (enLigne() && et.n < et.total) telechargerLecon(l, rec, zhl); }).catch(() => { });
 };
 async function afficherTexteEtLecteur(zz, l, e, texteSeul) {
   const zt = $('#lc-texte', zz), zl = $('#lc-lecteur', zz);
@@ -1816,7 +1860,7 @@ VUES.e_restitution = async z => {
 };
 async function envoyerRestitution(e, l, res, btn, remplace) {
   try {
-    if (!MODE_LOCAL && !DB.connecte) throw new Error("Pas de connexion Internet : l'enregistrement n'a pas été envoyé. Réessayez dès que le réseau revient.");
+    if (S.horsLigne || (!MODE_LOCAL && !DB.connecte)) throw new Error("Pas de connexion Internet : l'enregistrement n'a pas été envoyé. Réessayez dès que le réseau revient.");
     btn.disabled = true; btn.textContent = 'Envoi en cours…';
     const data = await blobEnDataURL(res.blob);
     if (data.length > 9.5e6) throw new Error('Enregistrement trop long pour être envoyé. Récitez en plusieurs fois ou réduisez la leçon.');
@@ -1841,39 +1885,7 @@ VUES.e_corrections = z => {
   z.innerHTML = `<div class="titre-vue"><h2>Mes corrections</h2></div>${l.length ? `<div class="liste">${l.map(r => carteRestitution(r, true)).join('')}</div>` : '<div class="vide">Aucune restitution envoyée pour le moment.</div>'}`;
 };
 
-VUES.e_programme = z => {
-  const e = moi(), pr = e.prog || {}, verrou = !!pr.verrouille;
-  z.innerHTML = `<div class="titre-vue"><h2>Mon programme</h2></div>
-    <div class="carte"><h3>Ma progression</h3>${htmlProgression(e, true)}</div>
-    <div class="carte" id="pg"><h3>Mon rythme et ma lecture de référence</h3>
-      <div class="grille"><div class="champ"><label>Lignes à mémoriser par jour</label><select name="lignesParJour">${Array.from({ length: 15 }, (_, i) => `<option value="${i + 1}" ${+pr.lignesParJour === i + 1 ? 'selected' : ''}>${i + 1} ligne${i ? 's' : ''}${i === 14 ? ' (une page)' : ''}</option>`).join('')}</select><span class="aide">Une page compte 15 lignes. Le nouveau rythme s'applique à la prochaine leçon.</span></div>
-      <div class="champ"><label>Récitateur de référence</label><select name="recitateur">${optionsRecitateurs(pr.recitateur || P().recitateur)}</select><span class="aide" id="pg-note">${esc((RECITATEURS[pr.recitateur || P().recitateur] || {}).note || '')}</span></div></div>
-      ${verrou ? `<div class="verrou">🔒 Jours programmés le ${dateFr(pr.verrouilleLe)}. Seul le fondateur du centre peut les modifier.</div>` : `<div class="alerte info">Choisissez vos jours. Attention : une fois enregistrés, ils seront <b>verrouillés</b> et seul le fondateur pourra les changer.</div>`}
-      <div class="champ"><label>Jours d'apprentissage</label>${joursHTML('joursApp', pr.joursApp, '', verrou)}</div>
-      <div class="champ"><label>Jours de restitution</label>${joursHTML('joursRes', pr.joursRes, 'res', verrou)}</div>
-      <button class="btn" id="pg-ok">Enregistrer</button></div>`;
-  brancherJours(z);
-  $('[name=recitateur]', z).onchange = ev => $('#pg-note', z).textContent = (RECITATEURS[ev.target.value] || {}).note || '';
-  $('#pg-ok', z).onclick = async () => {
-    const f = valeursForm($('#pg', z)), maj = { lignesParJour: parseInt(f.lignesParJour), recitateur: f.recitateur, rythmeModifieLe: new Date().toISOString(), rythmeModifiePar: S.u.nom };
-    if (!verrou) {
-      const ja = (f.joursApp || []).map(Number), jr = (f.joursRes || []).map(Number);
-      if (!ja.length || !jr.length) return toast("Choisissez au moins un jour d'apprentissage et un jour de restitution.", 'err');
-      if (!(await confirmer(`Apprentissage : ${ja.map(j => JOURS[j]).join(', ')}\nRestitution : ${jr.map(j => JOURS[j]).join(', ')}\n\nCes jours seront verrouillés. Confirmer ?`))) return;
-      Object.assign(maj, { joursApp: ja, joursRes: jr, verrouille: true, verrouillePar: S.u.nom + ' (élève)', verrouilleLe: new Date().toISOString() });
-    }
-    await DB.update(chemin(`eleves/${e.id}/prog`), maj);
-    await DB.set(chemin('journal/' + uid('j')), { date: new Date().toISOString(), par: S.u.nom + ' (élève)', eleveId: e.id, action: `Rythme : ${maj.lignesParJour} ligne(s)/jour, récitateur ${(RECITATEURS[maj.recitateur] || {}).nom}${maj.joursApp ? ' ; jours programmés' : ''}` });
-    toast('Programme enregistré.', 'ok'); setTimeout(() => rendreVue(true), 300);
-  };
-};
-
-VUES.e_profil = z => {
-  const e = moi(), m = e.enseignantNom;
-  z.innerHTML = `<div class="titre-vue"><h2>Mon profil</h2></div><div class="carte"><div class="flex">${avatar(e.photo, e.nom, e.prenom, 80)}<div><div style="font-size:18px;font-weight:700">${esc(nomEleve(e))}</div><div class="aide">Matricule ${esc(e.matricule)} · inscrit(e) le ${dateFr(e.dateInscription)}</div><div class="aide">Enseignant : ${esc(m || '—')}</div></div></div>
-    <h4>Filiation</h4><p>Père : <b>${esc((e.pere?.prenom || '') + ' ' + (e.pere?.nom || ''))}</b><br>Mère : <b>${esc((e.mere?.prenom || '') + ' ' + (e.mere?.nom || ''))}</b>${e.tuteur && e.tuteur.nom ? `<br>Tuteur : <b>${esc(e.tuteur.nom)}</b>` : ''}</p>
-    <button class="btn sec" onclick="menuCompte()">🔑 Changer mon mot de passe</button></div>`;
-};
+/* Mon programme et Mon profil : voir 07b_eleve.js */
 
 /* ============================ PROGRESSION ============================ */
 function htmlProgression(e, court = false) {
@@ -1893,7 +1905,7 @@ function htmlProgression(e, court = false) {
     Apprentissage : <b>${joursDe(e, 'app').map(j => JOURS[j]).join(', ') || 'non défini'}</b> · Restitution : <b>${joursDe(e, 'res').map(j => JOURS[j]).join(', ') || 'non défini'}</b> ${pr.verrouille ? '🔒' : ''}</p>
     ${lc ? `<p>Leçon en cours : <b>${libLecon(lc)}</b> ${libEtatLecon(lc)}</p>` : ''}
     ${court ? '' : `<h4>Dernières leçons</h4>${ls.length ? `<table class="tableau"><tr><th>Leçon</th><th>Attribuée</th><th>État</th><th>Tentatives</th></tr>${ls.slice(-12).reverse().map(l => `<tr><td>${libLecon(l)}</td><td>${dateFr(l.creeLe)}</td><td>${libEtatLecon(l)}</td><td>${(l.tentatives || 0) + (l.statut === 'validee' ? 1 : 0) || '—'}</td></tr>`).join('')}</table>` : '<p class="aide">Aucune leçon pour le moment.</p>'}
-    ${jr.length ? `<h4>Historique de la programmation</h4>${jr.map(j => `<div class="aide">${dateHeure(j.date)} — ${esc(j.par)} : ${esc(j.action)}</div>`).join('')}` : ''}`}`;
+    ${jr.length ? `<h4>Historique des modifications</h4>${jr.map(j => `<div class="aide">${dateHeure(j.date)} — ${esc(j.par)} : ${esc(j.action)}</div>`).join('')}` : ''}`}`;
 }
 
 /* ============================ PROGRAMMATION (personnel) ============================ */
@@ -1913,6 +1925,7 @@ function programmerEleve(id) {
   const verrou = !!pr.verrouille, modifJours = !verrou || estFondateur(), lc = leconCourante(id);
   const z = ouvrirModale('Programme — ' + esc(nomEleve(e)), `<div id="pe">
     ${lc ? `<div class="alerte att">Leçon en cours : ${libLecon(lc)}. Un changement de position ou de rythme s'appliquera à la leçon suivante.</div>` : ''}
+    ${estFondateur() ? '' : `<div class="alerte info">Diminuer le nombre de lignes s'applique tout de suite ; une <b>augmentation</b> est envoyée au fondateur pour approbation.</div>`}
     <div class="grille">
       <div class="champ"><label>Lignes par jour</label><select name="lignesParJour">${Array.from({ length: 15 }, (_, i) => `<option value="${i + 1}" ${+pr.lignesParJour === i + 1 ? 'selected' : ''}>${i + 1} ligne${i ? 's' : ''}</option>`).join('')}</select></div>
       <div class="champ"><label>Récitateur de référence</label><select name="recitateur">${optionsRecitateurs(pr.recitateur)}</select></div>
@@ -1942,10 +1955,18 @@ function programmerEleve(id) {
       if (change || !verrou) { Object.assign(np, { joursApp: ja, joursRes: jr, verrouille: true, verrouillePar: S.u.nom, verrouilleLe: maintenant }); actions.push('jours : apprentissage ' + ja.map(j => JOURS_C[j]).join(' ') + ' / restitution ' + jr.map(j => JOURS_C[j]).join(' ')); }
       if (f.deverrouiller) { np.verrouille = false; actions.push('jours déverrouillés'); }
     }
-    const maj = { [`eleves/${id}/prog`]: np };
+    let soumis = false;
+    if (!estFondateur() && np.lignesParJour > (+pr.lignesParJour || 0)) {          // augmentation : approbation du fondateur
+      const demande = demandeAugmentationPersonnel(e, np.lignesParJour, maintenant);
+      np.lignesParJour = +pr.lignesParJour; soumis = true;
+      const ir = actions.findIndex(a => a.startsWith('rythme')); if (ir >= 0) actions.splice(ir, 1);
+      actions.push(`augmentation à ${demande.demande.lignesParJour} ligne(s)/jour soumise au fondateur`);
+      var majDemande = { [`demandes/${id}/${uid('d')}`]: demande };
+    }
+    const maj = Object.assign({ [`eleves/${id}/prog`]: np }, majDemande || {});
     if (actions.length) maj['journal/' + uid('j')] = { date: maintenant, par: S.u.nom, eleveId: id, action: 'Programme : ' + actions.join(' ; ') };
     await DB.update(chemin(''), maj);
-    toast('Programme enregistré.', 'ok'); fermerModale();
+    toast(soumis ? "Programme enregistré. L'augmentation du nombre de lignes attend l'approbation du fondateur." : 'Programme enregistré.', 'ok'); fermerModale();
   };
 }
 function programmationGroupee() {
@@ -2085,7 +2106,7 @@ async function voirCorrection(eid, rid) {
   const e = eleve(eid), r = ((S.c.restitutions || {})[eid] || {})[rid];
   if (!e || !r) return;
   const c = r.correction || {};
-  if (estEleve() && r.statut === 'corrigee' && !r.lu) DB.set(chemin(`restitutions/${eid}/${rid}/lu`), true);
+  if (estEleve() && !S.horsLigne && r.statut === 'corrigee' && !r.lu) DB.set(chemin(`restitutions/${eid}/${rid}/lu`), true);
   const z = ouvrirModale('Correction — ' + libLecon(r), `<div class="entre"><div><span class="note-grande ${c.decision === 'valide' ? '' : 'ko'}">${c.note ?? '—'}</span> / ${c.noteMax || P().noteMax}</div><div>${c.decision === 'valide' ? '<span class="badge">✅ Leçon validée</span>' : r.statut === 'corrigee' ? '<span class="badge rouge">🔁 Leçon à reprendre</span>' : '<span class="badge or">En attente</span>'}</div></div>
     <p class="aide">${r.statut === 'corrigee' ? `Corrigée le ${dateHeure(c.corrigeLe)} par ${esc(c.corrigePar || '')}` : ''} · tentative ${r.tentative || 1}</p>
     ${c.commentaire ? `<div class="alerte info"><b>Commentaire du professeur :</b> ${esc(c.commentaire)}</div>` : ''}
@@ -2109,6 +2130,634 @@ async function purgerAudios() {
     maj[`restitutions/${r.eleveId}/${r.id}/audioPurge`] = true; if (++n > 200) break;
   }
   if (n) await DB.update(chemin(''), maj);
+}
+
+/* ============================ DEMANDES DE CHANGEMENT DE PROGRAMME ============================
+   L'élève ne modifie plus seul son rythme (lignes par jour) ni ses jours : il envoie une demande
+   que le fondateur approuve ou refuse. Une seule demande à la fois : tant qu'une demande sans réponse
+   (ou refusée) a moins de 7 jours, l'élève ne peut pas en envoyer une autre.
+   ============================================================================================ */
+const DELAI_DEMANDE = 7 * 864e5;
+const demandesDe = eid => Object.entries((S.c.demandes && S.c.demandes[eid]) || {}).map(([id, d]) => Object.assign({ id, eleveId: eid }, d)).sort((a, b) => (b.envoyeLe || '').localeCompare(a.envoyeLe || ''));
+function toutesDemandes() { const r = []; for (const eid in (S.c.demandes || {})) r.push(...demandesDe(eid)); return r; }
+const demandesAttente = () => S.c && estFondateur() ? toutesDemandes().filter(d => d.statut === 'en_attente').sort((a, b) => (a.envoyeLe || '').localeCompare(b.envoyeLe || '')) : [];
+const decisionsNonVues = () => S.c && estEleve() ? demandesDe(S.u.refId).filter(d => ['approuvee', 'rejetee'].includes(d.statut) && !d.vueEleve).length : 0;
+function etatDemande(eid) {
+  const der = demandesDe(eid)[0];
+  if (!der) return { peut: true };
+  const libre = new Date(new Date(der.envoyeLe).getTime() + DELAI_DEMANDE), bloque = Date.now() < libre.getTime();
+  if (der.statut === 'en_attente' && bloque) return { peut: false, attente: der, libre };
+  if (der.statut === 'rejetee' && bloque) return { peut: false, rejet: der, libre };
+  return { peut: true, expiree: der.statut === 'en_attente' ? der : null };
+}
+const libJours = l => (l || []).map(Number).sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map(j => JOURS[j]).join(', ') || '—';
+const libStatutDemande = d => ({ en_attente: '<span class="badge or">⏳ En attente</span>', approuvee: '<span class="badge">✅ Approuvée</span>', rejetee: '<span class="badge rouge">✖ Refusée</span>', expiree: '<span class="badge gris">Sans réponse (remplacée)</span>' }[d.statut] || '');
+function htmlChangement(d) {
+  const a = d.actuel || {}, n = d.demande || {};
+  let h = `<div>Lignes par jour : <b>${a.lignesParJour || '—'}</b> → <b style="color:var(--vert2)">${n.lignesParJour || a.lignesParJour || '—'}</b></div>`;
+  if (n.joursApp) h += `<div>Apprentissage : ${libJours(a.joursApp)} → <b style="color:var(--vert2)">${libJours(n.joursApp)}</b></div><div>Restitution : ${libJours(a.joursRes)} → <b style="color:var(--vert2)">${libJours(n.joursRes)}</b></div>`;
+  if (d.motif) h += `<div class="aide">Motif : « ${esc(d.motif)} »</div>`;
+  return h;
+}
+
+/* ---------- Côté élève : Mon programme ---------- */
+VUES.e_programme = z => {
+  const e = moi(), pr = e.prog || {}, verrou = !!pr.verrouille, et = etatDemande(e.id), hist = demandesDe(e.id);
+  const nonVues = hist.filter(d => ['approuvee', 'rejetee'].includes(d.statut) && !d.vueEleve);
+  if (nonVues.length && !S.horsLigne) { const maj = {}; nonVues.forEach(d => { maj[`demandes/${e.id}/${d.id}/vueEleve`] = true; d.vueEleve = true; }); DB.update(chemin(''), maj); setTimeout(rendreMenu, 50); }
+  let bloc = '';
+  if (et.attente) bloc = `<button class="btn plein" disabled style="background:var(--or);opacity:1;cursor:default">⏳ Demande en attente d'approbation du fondateur</button>
+      <div class="alerte att mt">Envoyée le ${dateHeure(et.attente.envoyeLe)}.${htmlChangement(et.attente)}<div class="mt">Tant que le fondateur n'a pas répondu, vous ne pouvez pas envoyer d'autre demande. Sans réponse, une nouvelle demande sera possible à partir du <b>${dateFr(et.libre.toISOString())}</b>.</div></div>`;
+  else if (et.rejet) bloc = `<div class="alerte err">Votre demande du ${dateFr(et.rejet.envoyeLe)} a été refusée par le fondateur${et.rejet.reponse ? ' : « ' + esc(et.rejet.reponse) + ' »' : '.'}<br>Nouvelle demande possible à partir du <b>${dateFr(et.libre.toISOString())}</b>.</div>
+      <button class="btn plein" disabled>📨 Envoyer une demande (bloqué jusqu'au ${dateFr(et.libre.toISOString())})</button>`;
+  else bloc = `${et.expiree ? `<div class="alerte info">Votre demande du ${dateFr(et.expiree.envoyeLe)} est restée sans réponse pendant 7 jours : vous pouvez en envoyer une nouvelle, elle remplacera l'ancienne.</div>` : ''}
+      <div id="dm"><div class="champ"><label>Nouveau nombre de lignes par jour souhaité</label><select name="lignesParJour">${Array.from({ length: 15 }, (_, i) => `<option value="${i + 1}" ${+pr.lignesParJour === i + 1 ? 'selected' : ''}>${i + 1} ligne${i ? 's' : ''}${i === 14 ? ' (une page)' : ''}${+pr.lignesParJour === i + 1 ? ' — actuel' : ''}</option>`).join('')}</select></div>
+      ${verrou ? `<label class="flex"><input type="checkbox" id="dm-j"> Je souhaite aussi changer mes jours d'apprentissage et de restitution</label>
+      <div id="dm-jours" class="hidden mt"><div class="champ"><label>Jours d'apprentissage souhaités</label>${joursHTML('joursApp', pr.joursApp)}</div><div class="champ"><label>Jours de restitution souhaités</label>${joursHTML('joursRes', pr.joursRes, 'res')}</div></div>` : ''}
+      <div class="champ mt"><label>Pourquoi ce changement ?</label><textarea name="motif" placeholder="Ex. : je retiens bien, je peux faire plus de lignes ; ou : j'ai des examens à l'école…"></textarea></div>
+      <button class="btn plein" id="dm-ok">📨 Envoyer la demande au fondateur</button>
+      <div class="alerte info mt" style="margin-bottom:0">⬇ <b>Diminuer</b> le nombre de lignes : accepté tout de suite.<br>⬆ <b>Augmenter</b> les lignes ou changer les jours : il faut l'approbation du fondateur (une demande par semaine).</div></div>`;
+  z.innerHTML = `<div class="titre-vue"><h2>Mon programme</h2></div>
+    <div class="carte"><h3>Ma progression</h3>${htmlProgression(e, true)}</div>
+    <div class="carte" id="pg-rec"><h3>Ma lecture de référence</h3><div class="champ"><label>Récitateur de référence</label><select name="recitateur">${optionsRecitateurs(pr.recitateur || P().recitateur)}</select><span class="aide" id="pg-note">${esc((RECITATEURS[pr.recitateur || P().recitateur] || {}).note || '')}</span></div><button class="btn sec" id="pg-rec-ok">Enregistrer le récitateur</button></div>
+    ${!verrou ? `<div class="carte" id="pg"><h3>Mes jours</h3><div class="alerte info">Choisissez vos jours. Attention : une fois enregistrés, ils seront <b>verrouillés</b> ; pour les changer ensuite, il faudra l'approbation du fondateur.</div>
+      <div class="champ"><label>Jours d'apprentissage</label>${joursHTML('joursApp', pr.joursApp)}</div><div class="champ"><label>Jours de restitution</label>${joursHTML('joursRes', pr.joursRes, 'res')}</div><button class="btn" id="pg-ok">Enregistrer mes jours</button></div>` : ''}
+    <div class="carte"><h3>Changer mon rythme${verrou ? ' ou mes jours' : ''}</h3>
+      <p>Rythme actuel : <b>${pr.lignesParJour || '—'} ligne(s) par jour</b>${verrou ? `<br>Apprentissage : <b>${libJours(pr.joursApp)}</b> · Restitution : <b>${libJours(pr.joursRes)}</b> 🔒` : ''}</p>${bloc}</div>
+    ${hist.length ? `<div class="carte"><h3>Mes demandes</h3><div class="liste">${hist.slice(0, 6).map(d => `<div class="item" style="align-items:flex-start"><div class="corps"><div class="entre"><b>Demande du ${dateFr(d.envoyeLe)}</b>${libStatutDemande(d)}</div>${htmlChangement(d)}${d.decideLe ? `<div class="aide">Réponse du ${dateFr(d.decideLe)} par ${esc(d.decidePar || '')}${d.reponse ? ' : « ' + esc(d.reponse) + ' »' : ''}</div>` : ''}</div></div>`).join('')}</div></div>` : ''}`;
+  brancherJours(z);
+  $('[name=recitateur]', z).onchange = ev => $('#pg-note', z).textContent = (RECITATEURS[ev.target.value] || {}).note || '';
+  $('#pg-rec-ok', z).onclick = async () => {
+    if (!exigerEnLigne('Changer de récitateur')) return;
+    const r = $('[name=recitateur]', z).value;
+    await DB.update(chemin(`eleves/${e.id}/prog`), { recitateur: r });
+    toast('Récitateur enregistré : ' + (RECITATEURS[r] || {}).nom, 'ok');
+  };
+  if ($('#pg-ok', z)) $('#pg-ok', z).onclick = async () => {
+    if (!exigerEnLigne('Enregistrer vos jours')) return;
+    const f = valeursForm($('#pg', z)), ja = (f.joursApp || []).map(Number), jr = (f.joursRes || []).map(Number);
+    if (!ja.length || !jr.length) return toast("Choisissez au moins un jour d'apprentissage et un jour de restitution.", 'err');
+    if (!(await confirmer(`Apprentissage : ${libJours(ja)}\nRestitution : ${libJours(jr)}\n\nCes jours seront verrouillés. Confirmer ?`))) return;
+    const maint = new Date().toISOString();
+    await DB.update(chemin(''), { [`eleves/${e.id}/prog/joursApp`]: ja, [`eleves/${e.id}/prog/joursRes`]: jr, [`eleves/${e.id}/prog/verrouille`]: true, [`eleves/${e.id}/prog/verrouillePar`]: S.u.nom + ' (élève)', [`eleves/${e.id}/prog/verrouilleLe`]: maint, ['journal/' + uid('j')]: { date: maint, par: S.u.nom + ' (élève)', eleveId: e.id, action: `Jours programmés : apprentissage ${libJours(ja)} / restitution ${libJours(jr)}` } });
+    toast('Jours enregistrés et verrouillés.', 'ok'); setTimeout(() => rendreVue(true), 300);
+  };
+  const cj = $('#dm-j', z); if (cj) cj.onchange = () => $('#dm-jours', z).classList.toggle('hidden', !cj.checked);
+  if ($('#dm-ok', z)) $('#dm-ok', z).onclick = () => envoyerDemande(e, z);
+};
+async function envoyerDemande(e, z) {
+  if (!exigerEnLigne('Envoyer une demande')) return;
+  const btn = $('#dm-ok', z), et = etatDemande(e.id);
+  if (!et.peut) { toast('Une demande est déjà en attente.', 'err'); return rendreVue(true); }
+  const f = valeursForm($('#dm', z)), pr = e.prog || {}, n = parseInt(f.lignesParJour), actuel = +pr.lignesParJour;
+  const avecJours = !!($('#dm-j', z) && $('#dm-j', z).checked);
+  const ja = (f.joursApp || []).map(Number).sort(), jr = (f.joursRes || []).map(Number).sort();
+  const memes = (x, y) => JSON.stringify((x || []).map(Number).sort()) === JSON.stringify((y || []).map(Number).sort());
+  if (avecJours && (!ja.length || !jr.length)) return toast("Choisissez au moins un jour d'apprentissage et un jour de restitution.", 'err');
+  const changeJours = avecJours && !(memes(ja, pr.joursApp) && memes(jr, pr.joursRes));
+  if (n === actuel && !changeJours) return toast("Votre demande ne change rien : choisissez un autre nombre de lignes ou d'autres jours.", 'err');
+  const diminution = n < actuel, maint = new Date().toISOString(), maj = {}, motif = (f.motif || '').trim();
+  const actuelObj = { lignesParJour: actuel || null, joursApp: pr.joursApp || [], joursRes: pr.joursRes || [] };
+  // Diminution : acceptée automatiquement, sans attendre le fondateur
+  if (diminution) {
+    const did = uid('d');
+    maj[`eleves/${e.id}/prog/lignesParJour`] = n;
+    maj[`demandes/${e.id}/${did}`] = { type: 'programme', envoyeLe: maint, statut: 'approuvee', auto: true, decideLe: maint, decidePar: 'Automatique (diminution)', vueEleve: true, motif, eleveNom: nomEleve(e), actuel: actuelObj, demande: { lignesParJour: n } };
+    maj['journal/' + uid('j')] = { date: maint, par: S.u.nom + ' (élève)', eleveId: e.id, action: `Rythme diminué à ${n} ligne(s)/jour (accepté automatiquement)` };
+  }
+  // Augmentation ou changement de jours : approbation du fondateur
+  const enAttente = !diminution || changeJours;
+  if (enAttente) {
+    const demande = {}; if (!diminution) demande.lignesParJour = n; if (changeJours) Object.assign(demande, { joursApp: ja, joursRes: jr });
+    const recap = (demande.lignesParJour ? `Lignes par jour : ${actuel} → ${n}\n` : (diminution ? `Lignes par jour : ${actuel} → ${n} (diminution acceptée tout de suite)\n` : '')) + (changeJours ? `Apprentissage → ${libJours(ja)}\nRestitution → ${libJours(jr)}\n` : '');
+    if (!(await confirmer(recap + "\nCette demande doit être approuvée par le fondateur. Vous ne pourrez pas en envoyer d'autre tant qu'il n'a pas répondu (au plus 7 jours).", 'Demande de changement', 'Envoyer'))) return;
+    const did = uid('d');
+    maj[`demandes/${e.id}/${did}`] = { type: 'programme', envoyeLe: new Date(Date.now() + 5).toISOString(), statut: 'en_attente', motif, eleveNom: nomEleve(e), actuel: Object.assign({}, actuelObj, diminution ? { lignesParJour: n } : {}), demande };
+    if (et.expiree) { maj[`demandes/${e.id}/${et.expiree.id}/statut`] = 'expiree'; maj[`demandes/${e.id}/${et.expiree.id}/remplaceePar`] = did; }
+  } else if (!(await confirmer(`Passer de ${actuel} à ${n} ligne(s) par jour ?\n\nUne diminution est acceptée automatiquement : elle s'applique dès votre prochaine leçon.`, 'Diminuer mon rythme', 'Confirmer'))) return;
+  btn.disabled = true; btn.textContent = 'Envoi…';
+  await DB.update(chemin(''), maj);
+  const D = S.c.demandes = S.c.demandes || {}; D[e.id] = D[e.id] || {};
+  for (const k in maj) { const m = /^demandes\/[^/]+\/([^/]+)$/.exec(k); if (m && maj[k] && typeof maj[k] === 'object') D[e.id][m[1]] = maj[k]; }
+  if (et.expiree && enAttente && D[e.id][et.expiree.id]) D[e.id][et.expiree.id].statut = 'expiree';
+  if (diminution) e.prog.lignesParJour = n;
+  toast(diminution && !changeJours ? `Rythme diminué à ${n} ligne(s) par jour : accepté automatiquement.` : diminution ? 'Diminution appliquée ; le changement de jours attend le fondateur.' : 'Demande envoyée au fondateur.', 'ok');
+  rendreVue(true);
+}
+
+/* Augmentation du rythme demandée par un membre du personnel (non fondateur) : soumise au fondateur */
+function demandeAugmentationPersonnel(e, nouveau, maint) {
+  const pr = e.prog || {};
+  return { type: 'programme', origine: 'personnel', demandeur: S.u.nom, envoyeLe: maint, statut: 'en_attente', eleveNom: nomEleve(e), motif: 'Augmentation proposée par ' + S.u.nom,
+    actuel: { lignesParJour: +pr.lignesParJour || null, joursApp: pr.joursApp || [], joursRes: pr.joursRes || [] }, demande: { lignesParJour: nouveau } };
+}
+
+/* ---------- Côté fondateur : Demandes des élèves ---------- */
+VUES.demandes = z => {
+  const att = demandesAttente(), autres = toutesDemandes().filter(d => d.statut !== 'en_attente').sort((a, b) => (b.decideLe || b.envoyeLe || '').localeCompare(a.decideLe || a.envoyeLe || '')).slice(0, 40);
+  const carte = (d, actions) => { const e = eleve(d.eleveId) || {}; const jours = Math.floor((Date.now() - new Date(d.envoyeLe).getTime()) / 864e5);
+    return `<div class="item" style="align-items:flex-start">${avatar(e.photo, e.nom, e.prenom)}<div class="corps"><div class="entre"><div class="nom">${esc(nomEleve(e) || d.eleveNom)}</div>${libStatutDemande(d)}</div>
+      <div class="sous">${d.origine === 'personnel' ? '👤 Proposée par ' + esc(d.demandeur || 'le personnel') + ' · ' : d.auto ? '⚙ Diminution acceptée automatiquement · ' : ''}${esc(e.matricule || '')} · envoyée le ${dateHeure(d.envoyeLe)}${d.statut === 'en_attente' ? (jours < 1 ? ' (aujourd’hui)' : ` (il y a ${jours} jour${jours > 1 ? 's' : ''})`) : ''}</div><div class="mt">${htmlChangement(d)}</div>
+      ${d.decideLe ? `<div class="aide">Décision du ${dateFr(d.decideLe)} par ${esc(d.decidePar || '')}${d.reponse ? ' : « ' + esc(d.reponse) + ' »' : ''}</div>` : ''}
+      ${actions ? `<div class="flex mt"><button class="btn" onclick="approuverDemande('${d.eleveId}','${d.id}')">✅ Approuver</button><button class="btn rouge" onclick="refuserDemande('${d.eleveId}','${d.id}')">✖ Refuser</button></div>` : ''}</div></div>`; };
+  z.innerHTML = `<div class="titre-vue"><h2>Demandes des élèves</h2></div>
+    <div class="alerte info">Les élèves ne peuvent pas changer seuls leur rythme (lignes par jour) ni leurs jours : chaque changement attend votre approbation. Une demande sans réponse bloque l'élève 7 jours ; ensuite il peut en envoyer une nouvelle.</div>
+    <div class="carte"><h3>En attente (${att.length})</h3><div class="liste">${att.map(d => carte(d, true)).join('') || '<div class="vide">Aucune demande en attente. ✔</div>'}</div></div>
+    ${autres.length ? `<div class="carte"><h3>Historique</h3><div class="liste">${autres.map(d => carte(d, false)).join('')}</div></div>` : ''}`;
+};
+async function approuverDemande(eid, did) {
+  const d = demandesDe(eid).find(x => x.id === did), e = eleve(eid);
+  if (!d || !e || d.statut !== 'en_attente') return toast('Cette demande a déjà été traitée.', 'err');
+  const z = ouvrirModale('Approuver la demande — ' + esc(nomEleve(e)), `${htmlChangement(d)}<div class="champ mt"><label>Message pour l'élève (facultatif)</label><input id="ad-m" placeholder="Ex. : D'accord, bon courage !"></div>
+    <p class="aide">Le nouveau rythme s'appliquera à la prochaine leçon de l'élève${leconCourante(eid) ? ' (sa leçon en cours ne change pas)' : ''}.</p><button class="btn plein" id="ad-ok">✅ Approuver et appliquer</button>`);
+  $('#ad-ok', z).onclick = async () => {
+    const maint = new Date().toISOString(), n = d.demande || {}, maj = {};
+    if (n.lignesParJour) maj[`eleves/${eid}/prog/lignesParJour`] = +n.lignesParJour;
+    if (n.joursApp) Object.assign(maj, { [`eleves/${eid}/prog/joursApp`]: n.joursApp, [`eleves/${eid}/prog/joursRes`]: n.joursRes, [`eleves/${eid}/prog/verrouille`]: true, [`eleves/${eid}/prog/verrouillePar`]: S.u.nom + ' (demande approuvée)', [`eleves/${eid}/prog/verrouilleLe`]: maint });
+    Object.assign(maj, { [`demandes/${eid}/${did}/statut`]: 'approuvee', [`demandes/${eid}/${did}/decideLe`]: maint, [`demandes/${eid}/${did}/decidePar`]: S.u.nom, [`demandes/${eid}/${did}/reponse`]: $('#ad-m', z).value.trim() });
+    maj['journal/' + uid('j')] = { date: maint, par: S.u.nom, eleveId: eid, action: `Demande de l'élève approuvée : ${n.lignesParJour} ligne(s)/jour${n.joursApp ? ` ; apprentissage ${libJours(n.joursApp)} / restitution ${libJours(n.joursRes)}` : ''}` };
+    await DB.update(chemin(''), maj); toast('Demande approuvée : programme mis à jour.', 'ok'); fermerModale();
+  };
+}
+function refuserDemande(eid, did) {
+  const d = demandesDe(eid).find(x => x.id === did), e = eleve(eid);
+  if (!d || !e || d.statut !== 'en_attente') return toast('Cette demande a déjà été traitée.', 'err');
+  const z = ouvrirModale('Refuser la demande — ' + esc(nomEleve(e)), `${htmlChangement(d)}<div class="champ mt"><label>Raison du refus (visible par l'élève)</label><textarea id="rd-m" placeholder="Ex. : continue encore une semaine à ce rythme."></textarea></div>
+    <p class="aide">L'élève ne pourra pas envoyer de nouvelle demande avant le ${dateFr(new Date(new Date(d.envoyeLe).getTime() + DELAI_DEMANDE).toISOString())}.</p><button class="btn rouge plein" id="rd-ok">✖ Refuser la demande</button>`);
+  $('#rd-ok', z).onclick = async () => {
+    const maint = new Date().toISOString();
+    await DB.update(chemin(''), { [`demandes/${eid}/${did}/statut`]: 'rejetee', [`demandes/${eid}/${did}/decideLe`]: maint, [`demandes/${eid}/${did}/decidePar`]: S.u.nom, [`demandes/${eid}/${did}/reponse`]: $('#rd-m', z).value.trim(), ['journal/' + uid('j')]: { date: maint, par: S.u.nom, eleveId: eid, action: 'Demande de changement de programme refusée' } });
+    toast('Demande refusée.', 'ok'); fermerModale();
+  };
+}
+
+/* ---------- Côté élève : Mon profil (photo + filiation) ---------- */
+VUES.e_profil = z => {
+  const e = moi(), v = (o, k) => esc(o && o[k] || '');
+  z.innerHTML = `<div class="titre-vue"><h2>Mon profil</h2></div>
+    <div class="carte"><div class="flex"><div id="pf-ph">${avatar(e.photo, e.nom, e.prenom, 96)}</div><div><div style="font-size:18px;font-weight:700">${esc(nomEleve(e))}</div><div class="aide">Matricule ${esc(e.matricule)} · inscrit(e) le ${dateFr(e.dateInscription)}</div><div class="aide">Enseignant : ${esc(e.enseignantNom || '—')}</div></div></div>
+      <label class="btn sec mt" style="cursor:pointer">📷 ${e.photo ? 'Changer ma photo' : 'Ajouter ma photo'}<input type="file" accept="image/*" capture="user" id="pf-photo" class="hidden"></label>
+      <p class="aide">Une photo de face, le visage bien visible. Elle apparaît sur votre fiche, vos documents et chez votre enseignant.</p></div>
+    <div class="carte" id="pf-fil"><h3>Ma filiation</h3><p class="aide">Une erreur s'est glissée lors de votre inscription ? Corrigez-la ici. Chaque correction est enregistrée dans l'historique du centre.</p>
+      <h4>Père</h4><div class="grille"><div class="champ"><label class="req">Nom du père</label><input name="pere.nom" value="${v(e.pere, 'nom')}"></div><div class="champ"><label class="req">Prénom(s) du père</label><input name="pere.prenom" value="${v(e.pere, 'prenom')}"></div><div class="champ"><label>Téléphone du père</label><input name="pere.tel" inputmode="tel" value="${v(e.pere, 'tel')}"></div><div class="champ"><label>Profession du père</label><input name="pere.profession" value="${v(e.pere, 'profession')}"></div></div>
+      <h4>Mère</h4><div class="grille"><div class="champ"><label class="req">Nom de la mère</label><input name="mere.nom" value="${v(e.mere, 'nom')}"></div><div class="champ"><label class="req">Prénom(s) de la mère</label><input name="mere.prenom" value="${v(e.mere, 'prenom')}"></div><div class="champ"><label>Téléphone de la mère</label><input name="mere.tel" inputmode="tel" value="${v(e.mere, 'tel')}"></div><div class="champ"><label>Profession de la mère</label><input name="mere.profession" value="${v(e.mere, 'profession')}"></div></div>
+      <h4>Tuteur (si différent des parents)</h4><div class="grille"><div class="champ"><label>Nom complet du tuteur</label><input name="tuteur.nom" value="${v(e.tuteur, 'nom')}"></div><div class="champ"><label>Lien avec l'élève</label><input name="tuteur.lien" value="${v(e.tuteur, 'lien')}"></div><div class="champ"><label>Téléphone du tuteur</label><input name="tuteur.tel" inputmode="tel" value="${v(e.tuteur, 'tel')}"></div><div class="champ"><label>Adresse du tuteur</label><input name="tuteur.adresse" value="${v(e.tuteur, 'adresse')}"></div></div>
+      <div class="champ"><label>Contact principal (reçus, messages)</label><select name="contact">${optionsHTML([['pere', 'Le père'], ['mere', 'La mère'], ['tuteur', 'Le tuteur']], e.contact)}</select></div>
+      <button class="btn plein" id="pf-ok">Enregistrer la correction</button></div>
+    <div class="carte"><button class="btn sec" onclick="menuCompte()">🔑 Changer mon mot de passe</button></div>`;
+  $('#pf-photo', z).onchange = async ev => {
+    if (!exigerEnLigne('Changer de photo')) return;
+    try {
+      const photo = await lireImage(ev.target.files[0]); if (!photo) return;
+      $('#pf-ph', z).innerHTML = avatar(photo, '', '', 96);
+      const maint = new Date().toISOString();
+      await DB.update(chemin(''), { [`eleves/${e.id}/photo`]: photo, [`eleves/${e.id}/photoModifieeLe`]: maint, [`eleves/${e.id}/photoModifieePar`]: S.u.nom + ' (élève)', ['journal/' + uid('j')]: { date: maint, par: S.u.nom + ' (élève)', eleveId: e.id, action: e.photo ? 'Photo changée par l’élève' : 'Photo ajoutée par l’élève' } });
+      e.photo = photo; toast('Photo enregistrée.', 'ok');
+    } catch (er) { toast(er.message, 'err'); }
+  };
+  $('#pf-ok', z).onclick = async () => {
+    if (!exigerEnLigne('Corriger la filiation')) return;
+    const f = valeursForm($('#pf-fil', z));
+    for (const [k, l] of [['pere.nom', 'Nom du père'], ['pere.prenom', 'Prénom du père'], ['mere.nom', 'Nom de la mère'], ['mere.prenom', 'Prénom de la mère']]) if (!f[k]) return toast(l + ' : champ obligatoire.', 'err');
+    const pere = { nom: f['pere.nom'].toUpperCase(), prenom: f['pere.prenom'], tel: f['pere.tel'], profession: f['pere.profession'] };
+    const mere = { nom: f['mere.nom'].toUpperCase(), prenom: f['mere.prenom'], tel: f['mere.tel'], profession: f['mere.profession'] };
+    const tuteur = { nom: f['tuteur.nom'], lien: f['tuteur.lien'], tel: f['tuteur.tel'], adresse: f['tuteur.adresse'] };
+    const lib = { nom: 'nom', prenom: 'prénom', tel: 'téléphone', profession: 'profession', lien: 'lien', adresse: 'adresse' }, chg = [];
+    for (const [qui, nv, anc] of [['père', pere, e.pere], ['mère', mere, e.mere], ['tuteur', tuteur, e.tuteur]]) for (const k in nv) if ((nv[k] || '') !== ((anc || {})[k] || '')) chg.push(`${lib[k]} du ${qui === 'mère' ? 'de la mère' : qui} : « ${(anc || {})[k] || '—'} » → « ${nv[k] || '—'} »`.replace('du de la', 'de la'));
+    if (f.contact !== (e.contact || 'pere')) chg.push('contact principal : ' + f.contact);
+    if (!chg.length) return toast('Aucune modification à enregistrer.', 'err');
+    if (!(await confirmer('Corrections :\n• ' + chg.join('\n• ') + '\n\nEnregistrer ?', 'Correction de la filiation', 'Enregistrer'))) return;
+    const maint = new Date().toISOString();
+    await DB.update(chemin(''), { [`eleves/${e.id}/pere`]: pere, [`eleves/${e.id}/mere`]: mere, [`eleves/${e.id}/tuteur`]: tuteur, [`eleves/${e.id}/contact`]: f.contact, [`eleves/${e.id}/filiationModifieeLe`]: maint, [`eleves/${e.id}/filiationModifieePar`]: S.u.nom + ' (élève)', ['journal/' + uid('j')]: { date: maint, par: S.u.nom + ' (élève)', eleveId: e.id, action: 'Filiation corrigée — ' + chg.join(' ; ') } });
+    Object.assign(e, { pere, mere, tuteur, contact: f.contact }); toast('Filiation corrigée.', 'ok');
+  };
+};
+
+/* ============================ COMPAGNON : RAPPELS ÉCRITS ET VOCAUX ============================
+   Rappels de révision (élève), heures de prière et invocations du matin et du soir (tous),
+   emploi du temps du fondateur. La voix prononce le prénom et le nom, avec une voix masculine
+   ou féminine selon le sexe de la personne.
+   ============================================================================================= */
+const capitaliser = s => String(s || '').toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+function profilUtilisateur() {
+  if (estEleve()) { const e = moi() || {}; return { prenom: e.prenom || '', nom: e.nom || '', sexe: e.sexe || 'M' }; }
+  if (estFondateur()) { const f = (S.c.info && S.c.info.fondateur) || {}; return { prenom: f.prenom || S.u.nom, nom: f.nom || '', sexe: f.sexe || 'M' }; }
+  const m = membre(S.u.refId) || {}; return { prenom: m.prenom || S.u.nom, nom: m.nom || '', sexe: m.sexe || 'M' };
+}
+const nomParle = () => { const p = profilUtilisateur(); return `${capitaliser(p.prenom)} ${capitaliser(p.nom)}`.trim(); };
+const heureParlee = hhmm => { const [h, m] = hhmm.split(':').map(Number); return h + ' heures' + (m ? ' ' + m : ''); };
+const hm = dec => { let t = Math.round(dec * 60) % 1440; return pad(Math.floor(t / 60)) + ':' + pad(t % 60); };
+
+/* ---------- Voix (synthèse vocale de l'appareil) ---------- */
+const Voix = {
+  liste: [], attente: null,
+  init() {
+    if (!('speechSynthesis' in window)) return;
+    const c = () => { this.liste = speechSynthesis.getVoices().filter(v => /^fr/i.test(v.lang)); }; c();
+    try { speechSynthesis.onvoiceschanged = c; } catch (e) { }
+  },
+  choisir(sexe) {
+    const H = /(thomas|paul|henri|claude|nicolas|daniel|antoine|jean|guillaume|mathieu|g[ée]rard|r[ée]mi|yves|fabrice|alain|jacques|\bmale\b|homme|frd|-m\d)/i;
+    const F = /(am[ée]lie|audrey|aur[ée]lie|marie|julie|denise|hortense|c[ée]line|sylvie|virginie|l[ée]a\b|chantal|[ée]lo[iï]se|vivienne|female|femme|frc|frf|vlf|-f\d)/i;
+    const fr = this.liste.length ? this.liste : ('speechSynthesis' in window ? speechSynthesis.getVoices().filter(v => /^fr/i.test(v.lang)) : []);
+    const v = fr.find(x => (sexe === 'F' ? F : H).test(x.name + ' ' + x.voiceURI));
+    return { voix: v || fr.find(x => /fr[-_]FR/i.test(x.lang)) || fr[0] || null, ajuste: !v };
+  },
+  dire(texte, sexe) {
+    if (!('speechSynthesis' in window) || !texte) return false;
+    try {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(texte), c = this.choisir(sexe);
+      if (c.voix) u.voice = c.voix; u.lang = c.voix ? c.voix.lang : 'fr-FR'; u.rate = 0.9;
+      u.pitch = c.ajuste ? (sexe === 'F' ? 1.3 : 0.7) : 1;   // aucune voix du bon sexe installée : on adapte le timbre
+      let parti = false; u.onstart = () => { parti = true; };
+      speechSynthesis.speak(u);
+      // certains navigateurs refusent de parler avant un premier geste : on parlera au prochain toucher
+      setTimeout(() => { if (!parti && !speechSynthesis.speaking) { this.attente = [texte, sexe]; document.addEventListener('pointerdown', () => { const a = this.attente; this.attente = null; if (a) this.dire(a[0], a[1]); }, { once: true }); } }, 1500);
+      return true;
+    } catch (e) { return false; }
+  },
+  taire() { try { speechSynthesis.cancel(); } catch (e) { } }
+};
+
+/* ---------- Heures de prière (calcul astronomique, sans Internet) ---------- */
+const METHODES_PRIERE = { MWL: { nom: 'Ligue islamique mondiale (18° / 17°)', fajr: 18, isha: 17 }, EGYPTE: { nom: 'Égypte (19,5° / 17,5°)', fajr: 19.5, isha: 17.5 }, MAKKAH: { nom: 'Umm al-Qura, La Mecque (18,5° / 90 min)', fajr: 18.5, ishaMin: 90 }, KARACHI: { nom: 'Karachi (18° / 18°)', fajr: 18, isha: 18 }, ISNA: { nom: 'Amérique du Nord (15° / 15°)', fajr: 15, isha: 15 } };
+const VILLES = { 'Conakry': [9.5370, -13.6773], 'Kindia': [10.0569, -12.8658], 'Coyah': [9.7088, -13.3877], 'Dubréka': [9.7911, -13.5230], 'Forécariah': [9.4300, -13.0880], 'Boké': [10.9409, -14.2967], 'Kamsar': [10.6500, -14.6167], 'Fria': [10.3672, -13.5842], 'Télimélé': [10.9050, -13.0430], 'Labé': [11.3182, -12.2833], 'Pita': [11.0590, -12.3960], 'Dalaba': [10.6560, -12.2500], 'Mamou': [10.3755, -12.0915], 'Faranah': [10.0404, -10.7434], 'Dabola': [10.7500, -11.1167], 'Kankan': [10.3854, -9.3057], 'Siguiri': [11.4228, -9.1706], 'Kouroussa': [10.6530, -9.8840], 'Kissidougou': [9.1848, -10.0995], 'Guéckédou': [8.5667, -10.1333], 'Macenta': [8.5431, -9.4723], "N'Zérékoré": [7.7562, -8.8179], 'Beyla': [8.6870, -8.6570], 'Lola': [7.8020, -8.5320], 'Bamako': [12.6392, -8.0029], 'Dakar': [14.7167, -17.4677], 'Freetown': [8.4657, -13.2317], 'Abidjan': [5.3600, -4.0083] };
+const NOMS_PRIERE = { fajr: 'Soubh (Fajr)', lever: 'Lever du soleil', dhuhr: 'Dhouhr', asr: 'Asr', maghrib: 'Maghrib', isha: 'Icha' };
+function heuresPriere(date, lat, lng, methode = 'MWL', hanafi = false, ajust = {}) {
+  const R = Math.PI / 180, sin = d => Math.sin(d * R), cos = d => Math.cos(d * R), tan = d => Math.tan(d * R);
+  const asin = x => Math.asin(x) / R, acos = x => Math.acos(Math.max(-1, Math.min(1, x))) / R, atan2 = (y, x) => Math.atan2(y, x) / R, acot = x => Math.atan(1 / x) / R;
+  const fixA = a => a - 360 * Math.floor(a / 360), fixH = h => h - 24 * Math.floor(h / 24);
+  let y = date.getFullYear(), m = date.getMonth() + 1; const d = date.getDate(); if (m <= 2) { y--; m += 12; }
+  const A = Math.floor(y / 100), B = 2 - A + Math.floor(A / 4);
+  const jd = Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + d + B - 1524.5 - lng / (15 * 24);
+  const soleil = j => { const D = j - 2451545.0, g = fixA(357.529 + 0.98560028 * D), q = fixA(280.459 + 0.98564736 * D), L = fixA(q + 1.915 * sin(g) + 0.020 * sin(2 * g)), e = 23.439 - 0.00000036 * D; return { decl: asin(sin(e) * sin(L)), eqt: q / 15 - fixH(atan2(cos(e) * sin(L), cos(L)) / 15) }; };
+  const midi = t => fixH(12 - soleil(jd + t).eqt);
+  const angle = (a, t, avant) => { const decl = soleil(jd + t).decl, T = acos((-sin(a) - sin(decl) * sin(lat)) / (cos(decl) * cos(lat))) / 15; return midi(t) + (avant ? -T : T); };
+  const asr = (f, t) => { const decl = soleil(jd + t).decl; return angle(-acot(f + tan(Math.abs(lat - decl))), t); };
+  const M = METHODES_PRIERE[methode] || METHODES_PRIERE.MWL;
+  let h = { fajr: 5, lever: 6, dhuhr: 12, asr: 13, maghrib: 18, isha: 18 };
+  for (let i = 0; i < 2; i++) {
+    const p = k => h[k] / 24;
+    const n = { fajr: angle(M.fajr, p('fajr'), true), lever: angle(0.833, p('lever'), true), dhuhr: midi(p('dhuhr')), asr: asr(hanafi ? 2 : 1, p('asr')), maghrib: angle(0.833, p('maghrib')) };
+    n.isha = M.ishaMin ? n.maghrib + M.ishaMin / 60 : angle(M.isha, p('isha')); h = n;
+  }
+  const tz = -date.getTimezoneOffset() / 60, r = {};
+  for (const k in h) r[k] = fixH(h[k] + tz - lng / 15 + (num(ajust[k]) || 0) / 60);
+  return r;
+}
+
+/* ---------- Réglages du compagnon (par utilisateur, suivent la personne sur tous ses appareils) ---------- */
+const REGLAGES_DEFAUT = { voix: true, accueil: true, revision: { actif: true, heures: ['07:00', '20:00'] }, priere: { actif: true, ville: 'Conakry', lat: 9.5370, lng: -13.6773, methode: 'MWL', hanafi: false, ajust: {} }, adhkar: { matin: true, soir: true } };
+function reglagesCompagnon() {
+  const r = (S.c && S.c.compagnon && S.c.compagnon[S.u.login]) || {};
+  const d = clone(REGLAGES_DEFAUT);
+  return Object.assign(d, r, { revision: Object.assign(d.revision, r.revision || {}), priere: Object.assign(d.priere, r.priere || {}), adhkar: Object.assign(d.adhkar, r.adhkar || {}) });
+}
+async function sauverReglages(maj) {
+  if (!exigerEnLigne('Modifier vos rappels')) return false;
+  const r = Object.assign(reglagesCompagnon(), maj);
+  if (!S.c.compagnon) S.c.compagnon = {}; S.c.compagnon[S.u.login] = r;
+  await DB.set(chemin('compagnon/' + S.u.login), r); return true;
+}
+const emploisDe = login => Object.entries((S.c.emplois && S.c.emplois[login]) || {}).map(([id, x]) => Object.assign({ id }, x)).sort((a, b) => a.jour - b.jour || a.debut.localeCompare(b.debut));
+const TYPES_EMPLOI = { cours: 'Cours', restitution: 'Séance de restitution', reunion: 'Réunion', autre: 'Activité' };
+
+/* ---------- Évènements du jour et messages ---------- */
+function prieresDuJour(jour = new Date()) { const p = reglagesCompagnon().priere; return heuresPriere(jour, num(p.lat), num(p.lng), p.methode, p.hanafi, p.ajust || {}); }
+function evenementsDuJour(jour = new Date()) {
+  const cfg = reglagesCompagnon(), ev = [], base = new Date(jour); base.setHours(0, 0, 0, 0);
+  const a = hhmm => { const [h, m] = String(hhmm).split(':').map(Number); return new Date(base.getTime() + (h * 60 + (m || 0)) * 60000); };
+  const ad = dec => new Date(base.getTime() + Math.round(dec * 60) * 60000);
+  if (estEleve() && cfg.revision.actif) (cfg.revision.heures || []).filter(Boolean).forEach(h => ev.push({ id: 'rev' + h, quand: a(h), type: 'revision' }));
+  if (cfg.priere.actif || cfg.adhkar.matin || cfg.adhkar.soir) {
+    const t = prieresDuJour(jour);
+    if (cfg.priere.actif) ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'].forEach(k => ev.push({ id: 'pr_' + k, quand: ad(t[k]), type: 'priere', cle: k, heure: hm(t[k]) }));
+    if (cfg.adhkar.matin) ev.push({ id: 'adh_matin', quand: ad(t.fajr + 0.25), type: 'adhkar', moment: 'matin' });
+    if (cfg.adhkar.soir) ev.push({ id: 'adh_soir', quand: ad(t.asr + 0.25), type: 'adhkar', moment: 'soir' });
+  }
+  if (estFondateur()) emploisDe(S.u.login).filter(x => +x.jour === jour.getDay()).forEach(x => ev.push({ id: 'emp_' + x.id, quand: new Date(a(x.debut).getTime() - num(x.rappel) * 60000), type: 'emploi', entree: x }));
+  return ev.sort((x, y) => x.quand - y.quand);
+}
+function messageRappel(ev) {
+  const nom = nomParle(), f = profilUtilisateur().sexe === 'F';
+  if (ev.type === 'revision') {
+    const e = moi(), l = e && leconCourante(e.id), res = e && estJour(e, 'res');
+    const lib = l ? `${souratesLecon(l).map(nomSourate).join(' et ')}, page ${l.page}, lignes ${l.de} à ${l.a}` : '';
+    return { titre: '📖 Révision de votre leçon', vue: 'e_lecon', court: lib ? 'Leçon : ' + lib : 'Ouvrez IQRA pour réviser.',
+      texte: `Assalamou alaykoum ${nom}. C'est l'heure de réviser votre leçon${lib ? ' : ' + lib : ''}. ${res ? "Aujourd'hui est un jour de restitution : récitez votre leçon et envoyez-la à votre professeur." : 'Écoutez la lecture de référence, puis récitez de mémoire.'} Qu'Allah vous facilite.` };
+  }
+  if (ev.type === 'priere') return { titre: `🕌 Prière de ${NOMS_PRIERE[ev.cle]} — ${ev.heure}`, vue: 'compagnon', court: "C'est l'heure de la prière.", texte: `Assalamou alaykoum ${nom}. C'est l'heure de la prière de ${NOMS_PRIERE[ev.cle].replace(' (Fajr)', '')}. Qu'Allah accepte votre prière.` };
+  if (ev.type === 'adhkar') return { titre: `🤲 Invocations du ${ev.moment}`, vue: 'compagnon', adhkar: ev.moment, court: `Le moment des invocations du ${ev.moment}.`, texte: `${nom}, c'est le moment des invocations du ${ev.moment}. Ouvrez IQRA pour les lire. Qu'Allah vous protège.` };
+  const x = ev.entree, t = TYPES_EMPLOI[x.type] || 'Activité';
+  return { titre: `🗓️ ${t} : ${x.libelle || ''} à ${x.debut}`, vue: 'compagnon', court: `${t} à ${x.debut}${x.lieu ? ' — ' + x.lieu : ''}`, texte: `Assalamou alaykoum ${nom}. Votre ${t.toLowerCase()}${x.libelle ? ' « ' + x.libelle + ' »' : ''} commence à ${heureParlee(x.debut)}${num(x.rappel) ? ', dans ' + num(x.rappel) + ' minutes' : ''}. ${f ? 'Soyez prête' : 'Soyez prêt'}, qu'Allah vous facilite.` };
+}
+
+/* ---------- Moteur de rappels (fonctionne tant que l'application est ouverte ou en arrière-plan) ---------- */
+const Compagnon = {
+  minuterie: null, accueilFait: false,
+  cleFaits() { return `iqra_rappels_${S.cid}_${S.u.login}_${auj()}`; },
+  faits() { try { return JSON.parse(localStorage.getItem(this.cleFaits()) || '[]'); } catch (e) { return []; } },
+  marquer(id) { const f = this.faits(); f.push(id); try { localStorage.setItem(this.cleFaits(), JSON.stringify(f)); } catch (e) { } },
+  demarrer() {
+    this.arreter(); Voix.init();
+    this.minuterie = setInterval(() => this.verifier(), 20000);
+    this._vis = () => { if (!document.hidden) this.verifier(); }; document.addEventListener('visibilitychange', this._vis);
+    setTimeout(() => { this.accueil(); this.verifier(); }, 2500);
+  },
+  arreter() { clearInterval(this.minuterie); if (this._vis) document.removeEventListener('visibilitychange', this._vis); Voix.taire(); },
+  verifier() {
+    if (!S.u || !S.c) return;
+    const now = Date.now(), f = this.faits();
+    for (const ev of evenementsDuJour()) {
+      const dt = now - ev.quand.getTime();
+      if (dt >= 0 && dt < 15 * 60000 && !f.includes(ev.id)) { this.marquer(ev.id); this.declencher(ev); break; }
+    }
+  },
+  declencher(ev) {
+    const m = messageRappel(ev), cfg = reglagesCompagnon();
+    carteRappel(m); notifierSysteme(m, ev.id);
+    if (cfg.voix) Voix.dire(m.texte, profilUtilisateur().sexe);
+  },
+  accueil(force = false) {
+    const cfg = reglagesCompagnon(); if (!force && (this.accueilFait || !cfg.accueil)) return; this.accueilFait = true;
+    const nom = nomParle(), parts = [`Assalamou alaykoum ${nom}.`];
+    if (estEleve()) {
+      const e = moi(), l = leconCourante(e.id);
+      if (S.horsLigne) parts.push("Vous êtes hors connexion : vous pouvez réviser vos leçons déjà téléchargées.");
+      else if (l) parts.push(`Votre leçon : ${souratesLecon(l).map(nomSourate).join(' et ')}, page ${l.page}, lignes ${l.de} à ${l.a}.`);
+      if (estJour(e, 'res')) parts.push("Aujourd'hui est un jour de restitution.");
+    }
+    if (estFondateur()) {
+      const auj_ = emploisDe(S.u.login).filter(x => +x.jour === new Date().getDay());
+      if (auj_.length) parts.push(`Aujourd'hui, ${auj_.length === 1 ? 'vous avez une activité' : 'vous avez ' + auj_.length + ' activités'} : ${auj_.map(x => (TYPES_EMPLOI[x.type] || '').toLowerCase() + ' à ' + heureParlee(x.debut)).join(', ')}.`);
+      const att = restitutionsAttente().length, dem = demandesAttente().length;
+      if (att) parts.push(`${att} restitution${att > 1 ? 's attendent' : ' attend'} une correction.`);
+      if (dem) parts.push(`${dem} demande${dem > 1 ? 's' : ''} d'élève${dem > 1 ? 's attendent' : ' attend'} votre approbation.`);
+    }
+    if (cfg.priere.actif) { const p = prochainePriere(); if (p) parts.push(`Prochaine prière : ${NOMS_PRIERE[p.cle].replace(' (Fajr)', '')} à ${heureParlee(p.heure)}.`); }
+    if (cfg.voix || force) Voix.dire(parts.join(' '), profilUtilisateur().sexe);
+  }
+};
+window.Compagnon = Compagnon;
+function prochainePriere() {
+  const now = new Date(), t = prieresDuJour(now), base = new Date(now); base.setHours(0, 0, 0, 0);
+  for (const k of ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha']) { const q = new Date(base.getTime() + Math.round(t[k] * 60) * 60000); if (q > now) return { cle: k, heure: hm(t[k]), quand: q }; }
+  const dem = new Date(base.getTime() + 864e5), t2 = prieresDuJour(dem); return { cle: 'fajr', heure: hm(t2.fajr), quand: new Date(dem.getTime() + Math.round(t2.fajr * 60) * 60000) };
+}
+function carteRappel(m) {
+  let z = $('#rappel-carte'); if (z) z.remove();
+  z = document.createElement('div'); z.id = 'rappel-carte'; z.className = 'rappel-carte';
+  z.innerHTML = `<div class="entre"><b>${esc(m.titre)}</b><button class="fermer" aria-label="Fermer">✕</button></div><p>${esc(m.texte)}</p><div class="flex"><button class="btn petit" data-ouvrir>Ouvrir</button><button class="btn petit sec" data-reecouter>🔊 Réécouter</button></div>`;
+  document.body.appendChild(z);
+  const fermer = () => { z.remove(); };
+  $('.fermer', z).onclick = fermer;
+  $('[data-reecouter]', z).onclick = () => Voix.dire(m.texte, profilUtilisateur().sexe);
+  $('[data-ouvrir]', z).onclick = () => { fermer(); if (m.adhkar) { aller('compagnon'); setTimeout(() => ouvrirAdhkar(m.adhkar), 200); } else aller(m.vue); };
+  setTimeout(() => { if (z.isConnected) z.remove(); }, 120000);
+}
+async function notifierSysteme(m, tag) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+    const opt = { body: m.texte, icon: 'icon-192.png', badge: 'favicon.png', tag: 'iqra-' + tag, data: { vue: m.vue }, vibrate: [200, 100, 200] };
+    if (reg) await reg.showNotification(m.titre, opt); else new Notification(m.titre, opt);
+  } catch (e) { }
+}
+
+/* ---------- Invocations du matin et du soir ---------- */
+const ADHKAR = [
+  { q: ['2:255'], titre: 'Âyat al-Kursî (Al-Baqara, 255)', fois: 1, sens: 'Le verset du Trône : celui qui le récite est sous la protection d’Allah.' },
+  { q: ['112:1', '112:2', '112:3', '112:4', '113:1', '113:2', '113:3', '113:4', '113:5', '114:1', '114:2', '114:3', '114:4', '114:5', '114:6'], titre: 'Al-Ikhlâs, Al-Falaq et An-Nâs', fois: 3, sens: 'Les trois dernières sourates, trois fois chacune.' },
+  { matin: 'أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ', soir: 'أَمْسَيْنَا وَأَمْسَى الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ', fois: 1, sens: 'Nous voici au matin (au soir) et la royauté appartient à Allah ; louange à Allah ; nul dieu sauf Allah, Seul, sans associé ; à Lui la royauté et la louange, et Il est capable de toute chose.' },
+  { matin: 'اللَّهُمَّ بِكَ أَصْبَحْنَا، وَبِكَ أَمْسَيْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوتُ، وَإِلَيْكَ النُّشُورُ', soir: 'اللَّهُمَّ بِكَ أَمْسَيْنَا، وَبِكَ أَصْبَحْنَا، وَبِكَ نَحْيَا، وَبِكَ نَمُوتُ، وَإِلَيْكَ الْمَصِيرُ', fois: 1, sens: 'Ô Allah, c’est par Toi que nous atteignons le matin et le soir, par Toi que nous vivons et mourons ; vers Toi est la résurrection (le soir : le retour).' },
+  { ar: 'اللَّهُمَّ أَنْتَ رَبِّي لَا إِلَهَ إِلَّا أَنْتَ، خَلَقْتَنِي وَأَنَا عَبْدُكَ، وَأَنَا عَلَى عَهْدِكَ وَوَعْدِكَ مَا اسْتَطَعْتُ، أَعُوذُ بِكَ مِنْ شَرِّ مَا صَنَعْتُ، أَبُوءُ لَكَ بِنِعْمَتِكَ عَلَيَّ، وَأَبُوءُ بِذَنْبِي، فَاغْفِرْ لِي فَإِنَّهُ لَا يَغْفِرُ الذُّنُوبَ إِلَّا أَنْتَ', fois: 1, titre: 'Sayyid al-istighfâr', sens: 'La meilleure demande de pardon : « Ô Allah, Tu es mon Seigneur… pardonne-moi, car nul ne pardonne les péchés sauf Toi. »' },
+  { ar: 'بِسْمِ اللَّهِ الَّذِي لَا يَضُرُّ مَعَ اسْمِهِ شَيْءٌ فِي الْأَرْضِ وَلَا فِي السَّمَاءِ وَهُوَ السَّمِيعُ الْعَلِيمُ', fois: 3, sens: 'Au nom d’Allah, avec le nom de qui rien ne peut nuire sur terre ni dans le ciel ; Il entend tout et sait tout.' },
+  { ar: 'رَضِيتُ بِاللَّهِ رَبًّا، وَبِالْإِسْلَامِ دِينًا، وَبِمُحَمَّدٍ صَلَّى اللَّهُ عَلَيْهِ وَسَلَّمَ نَبِيًّا', fois: 3, sens: 'J’agrée Allah comme Seigneur, l’islam comme religion et Muhammad ﷺ comme Prophète.' },
+  { soirSeul: true, ar: 'أَعُوذُ بِكَلِمَاتِ اللَّهِ التَّامَّاتِ مِنْ شَرِّ مَا خَلَقَ', fois: 3, sens: 'Je cherche protection auprès des paroles parfaites d’Allah contre le mal de ce qu’Il a créé.' },
+  { ar: 'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ', fois: 100, sens: 'Gloire et louange à Allah.' }
+];
+function ouvrirAdhkar(moment) {
+  const rec = (estEleve() && moi().prog && moi().prog.recitateur) || P().recitateur;
+  const l = ADHKAR.filter(x => !(x.soirSeul && moment === 'matin'));
+  const z = ouvrirModale(`🤲 Invocations du ${moment}`, `<p class="aide">${moment === 'matin' ? 'Après la prière du Soubh, jusqu’au lever du soleil.' : 'Après la prière de Asr, jusqu’au Maghrib.'} Touchez le compteur à chaque répétition.</p>
+    <div id="adh-lecteur"></div>
+    ${l.map((x, i) => { const ar = x.ar || x[moment]; return `<div class="carte"><div class="entre"><b>${esc(x.titre || 'Invocation ' + (i + 1))}</b><button class="btn petit or" data-cpt="${i}" data-n="${x.fois}">${x.fois}×</button></div>
+      ${ar ? `<p class="ar" style="font-size:24px;line-height:2;text-align:right">${esc(ar)}</p>` : ''}<p class="aide">${esc(x.sens)}</p>${x.q ? `<button class="btn petit sec" data-ec="${i}">▶ Écouter (${esc((RECITATEURS[rec] || {}).nom || '')})</button>` : ''}</div>`; }).join('')}`, { large: true, surFermeture: () => Lecteur.arreter() });
+  $$('[data-cpt]', z).forEach(b => b.onclick = () => { const n = Math.max(0, +b.dataset.n - 1); b.dataset.n = n; b.textContent = n ? n + '×' : '✔'; if (!n) { b.classList.remove('or'); b.disabled = true; } });
+  $$('[data-ec]', z).forEach(b => b.onclick = () => { const x = l[+b.dataset.ec]; Lecteur.charger(x.q, rec, $('#adh-lecteur', z), null); Lecteur.jouer(); });
+}
+
+/* ---------- Vue « Mon compagnon » ---------- */
+VUES.compagnon = z => {
+  const cfg = reglagesCompagnon(), p = profilUtilisateur(), t = prieresDuJour(), proch = prochainePriere();
+  const perm = 'Notification' in window ? Notification.permission : 'indisponible';
+  const faits = Compagnon.faits(), now = new Date(), evs = evenementsDuJour();
+  const voixInfo = Voix.choisir(p.sexe);
+  z.innerHTML = `<div class="titre-vue"><h2>Mon compagnon</h2></div>
+    <div class="carte" style="background:linear-gradient(135deg,#0f4c3a,#17694f);color:#fff"><div style="opacity:.85">Assalamou alaykoum</div><div style="font-size:22px;font-weight:700">${esc(nomParle())}</div>
+      <div class="mt">🕌 Prochaine prière : <b>${NOMS_PRIERE[proch.cle]} à ${proch.heure}</b></div>
+      <div class="flex mt"><button class="btn petit or" id="cp-ecoute">🔊 Écouter mon message du jour</button></div></div>
+    <div class="carte" id="cp-gen"><h3>Voix et notifications</h3>
+      <label class="flex"><input type="checkbox" name="voix" ${cfg.voix ? 'checked' : ''}> Lire les rappels à voix haute (voix ${p.sexe === 'F' ? 'féminine' : 'masculine'})</label>
+      <label class="flex mt"><input type="checkbox" name="accueil" ${cfg.accueil ? 'checked' : ''}> Message vocal d'accueil à l'ouverture</label>
+      <p class="aide">${!('speechSynthesis' in window) ? 'La lecture vocale n’est pas disponible sur ce navigateur.' : voixInfo.voix ? `Voix utilisée : ${esc(voixInfo.voix.name)}${voixInfo.ajuste ? ' (timbre adapté : aucune voix ' + (p.sexe === 'F' ? 'féminine' : 'masculine') + ' française installée)' : ''}.` : 'Aucune voix française installée : ajoutez-en une dans les réglages de synthèse vocale du téléphone.'}</p>
+      <div class="flex"><button class="btn petit sec" id="cp-test">🔊 Tester la voix</button>${perm === 'granted' ? '<span class="badge">🔔 Notifications autorisées</span>' : perm === 'denied' ? '<span class="badge rouge">Notifications bloquées dans le navigateur</span>' : perm === 'default' ? '<button class="btn petit" id="cp-notif">🔔 Autoriser les notifications</button>' : ''}</div>
+      <div class="alerte info mt" style="margin-bottom:0">Les rappels sonnent quand IQRA est ouverte ou en arrière-plan sur votre téléphone. Gardez l'application ouverte (installée sur l'écran d'accueil) pour ne rien manquer.</div></div>
+    ${estEleve() ? `<div class="carte" id="cp-rev"><h3>📖 Rappels de révision</h3><label class="flex"><input type="checkbox" name="actif" ${cfg.revision.actif ? 'checked' : ''}> Me rappeler de réviser ma leçon</label>
+      <div class="grille mt"><div class="champ"><label>1er rappel</label><input type="time" name="h1" value="${esc(cfg.revision.heures[0] || '')}"></div><div class="champ"><label>2e rappel</label><input type="time" name="h2" value="${esc(cfg.revision.heures[1] || '')}"></div><div class="champ"><label>3e rappel (facultatif)</label><input type="time" name="h3" value="${esc(cfg.revision.heures[2] || '')}"></div></div></div>` : ''}
+    <div class="carte" id="cp-pr"><h3>🕌 Heures de prière — ${esc(cfg.priere.ville || 'Ma position')}</h3>
+      <table class="tableau">${['fajr', 'lever', 'dhuhr', 'asr', 'maghrib', 'isha'].map(k => `<tr style="${proch.cle === k ? 'background:var(--or2);font-weight:700' : ''}"><td>${NOMS_PRIERE[k]}</td><td class="num">${hm(t[k])}</td></tr>`).join('')}</table>
+      <label class="flex mt"><input type="checkbox" name="actif" ${cfg.priere.actif ? 'checked' : ''}> Me rappeler chaque prière (avec mon nom)</label>
+      <div class="grille mt"><div class="champ"><label>Ville</label><select name="ville">${optionsHTML(Object.keys(VILLES).map(v => [v, v]).concat([['__gps', '📍 Ma position actuelle']]), VILLES[cfg.priere.ville] ? cfg.priere.ville : '__gps')}</select></div>
+        <div class="champ"><label>Méthode de calcul</label><select name="methode">${optionsHTML(Object.entries(METHODES_PRIERE).map(([k, v]) => [k, v.nom]), cfg.priere.methode)}</select></div>
+        <div class="champ"><label>Asr</label><select name="hanafi">${optionsHTML([['0', 'Malikite / Chafiite / Hanbalite'], ['1', 'Hanafite']], cfg.priere.hanafi ? '1' : '0')}</select></div></div>
+      <details><summary class="aide" style="cursor:pointer">Ajuster les minutes pour suivre la mosquée du quartier</summary><div class="grille mt">${['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'].map(k => `<div class="champ"><label>${NOMS_PRIERE[k]} (min)</label><input type="number" name="aj_${k}" value="${num((cfg.priere.ajust || {})[k])}"></div>`).join('')}</div></details></div>
+    <div class="carte" id="cp-adh"><h3>🤲 Invocations du matin et du soir</h3>
+      <label class="flex"><input type="checkbox" name="matin" ${cfg.adhkar.matin ? 'checked' : ''}> Me rappeler les invocations du matin (après Soubh, vers ${hm(t.fajr + 0.25)})</label>
+      <label class="flex mt"><input type="checkbox" name="soir" ${cfg.adhkar.soir ? 'checked' : ''}> Me rappeler les invocations du soir (après Asr, vers ${hm(t.asr + 0.25)})</label>
+      <div class="flex mt"><button class="btn petit" onclick="ouvrirAdhkar('matin')">☀️ Invocations du matin</button><button class="btn petit" onclick="ouvrirAdhkar('soir')">🌙 Invocations du soir</button></div></div>
+    ${estFondateur() ? htmlEmploi() : ''}
+    <div class="carte"><h3>Mes rappels d'aujourd'hui</h3><div class="liste">${evs.map(ev => { const m = messageRappel(ev), passe = ev.quand <= now; return `<div class="item" style="${passe ? 'opacity:.6' : ''}"><div class="avatar" style="width:52px;height:40px;border-radius:10px;font-size:13px">${pad(ev.quand.getHours())}:${pad(ev.quand.getMinutes())}</div><div class="corps"><div class="nom">${esc(m.titre)}</div><div class="sous">${esc(m.court || '')}</div></div>${faits.includes(ev.id) ? '<span class="badge">✔ Fait</span>' : passe ? '<span class="badge gris">Passé</span>' : '<span class="badge or">À venir</span>'}</div>`; }).join('') || '<div class="vide">Aucun rappel aujourd’hui.</div>'}</div></div>`;
+  $('#cp-ecoute', z).onclick = () => Compagnon.accueil(true);
+  $('#cp-test', z).onclick = () => Voix.dire(`Assalamou alaykoum ${nomParle()}. Je suis votre compagnon IQRA. Je vous rappellerai vos révisions, vos prières et vos invocations.`, p.sexe);
+  if ($('#cp-notif', z)) $('#cp-notif', z).onclick = async () => { try { const r = await Notification.requestPermission(); toast(r === 'granted' ? 'Notifications autorisées.' : 'Notifications refusées.', r === 'granted' ? 'ok' : 'err'); rendreVue(true); } catch (e) { } };
+  const enreg = async maj => { if (await sauverReglages(maj)) toast('Réglage enregistré.', 'ok'); };
+  $$('#cp-gen input', z).forEach(i => i.onchange = () => enreg({ [i.name]: i.checked }));
+  if ($('#cp-rev', z)) $$('#cp-rev input', z).forEach(i => i.onchange = () => { const f = valeursForm($('#cp-rev', z)); enreg({ revision: { actif: !!f.actif, heures: [f.h1, f.h2, f.h3].filter(Boolean) } }); });
+  $$('#cp-pr input, #cp-pr select', z).forEach(i => i.onchange = async () => {
+    const f = valeursForm($('#cp-pr', z)), pr = Object.assign({}, cfg.priere, { actif: !!f.actif, methode: f.methode, hanafi: f.hanafi === '1', ajust: { fajr: num(f.aj_fajr), dhuhr: num(f.aj_dhuhr), asr: num(f.aj_asr), maghrib: num(f.aj_maghrib), isha: num(f.aj_isha) } });
+    if (f.ville === '__gps' && i.name === 'ville') {
+      if (!navigator.geolocation) return toast('Position indisponible sur cet appareil.', 'err');
+      navigator.geolocation.getCurrentPosition(async pos => { pr.ville = 'Ma position'; pr.lat = +pos.coords.latitude.toFixed(4); pr.lng = +pos.coords.longitude.toFixed(4); await enreg({ priere: pr }); rendreVue(true); }, () => toast('Position refusée.', 'err'), { timeout: 15000 });
+      return;
+    }
+    if (VILLES[f.ville]) { pr.ville = f.ville; [pr.lat, pr.lng] = VILLES[f.ville]; }
+    await enreg({ priere: pr }); rendreVue(true);
+  });
+  $$('#cp-adh input', z).forEach(i => i.onchange = () => enreg({ adhkar: Object.assign({}, cfg.adhkar, { [i.name]: i.checked }) }));
+  if (estFondateur()) brancherEmploi(z);
+};
+
+/* ---------- Emploi du temps du fondateur ---------- */
+function htmlEmploi() {
+  const l = emploisDe(S.u.login), jour = new Date().getDay();
+  return `<div class="carte"><div class="entre"><h3 class="mb0">🗓️ Mon emploi du temps</h3><button class="btn petit" id="em-aj">+ Ajouter</button></div>
+    <p class="aide">Vos cours et séances de restitution de la semaine : IQRA vous les rappelle à l'écrit et à la voix, quelques minutes avant.</p>
+    ${[1, 2, 3, 4, 5, 6, 0].map(j => { const x = l.filter(e => +e.jour === j); return x.length ? `<h4 style="${j === jour ? 'color:var(--or)' : ''}">${JOURS[j]}${j === jour ? ' (aujourd’hui)' : ''}</h4>${x.map(e => `<div class="item" style="margin-bottom:6px"><div class="corps"><div class="nom">${esc(e.debut)}${e.fin ? '–' + esc(e.fin) : ''} · ${esc(TYPES_EMPLOI[e.type] || '')}</div><div class="sous">${esc(e.libelle || '')}${e.lieu ? ' · ' + esc(e.lieu) : ''} · rappel ${num(e.rappel)} min avant</div></div><div class="actions"><button class="btn petit blanc" data-em="${e.id}">✏️</button><button class="btn petit blanc" data-emx="${e.id}">✕</button></div></div>`).join('')}` : ''; }).join('') || '<div class="vide">Aucune activité programmée. Ajoutez vos cours et vos séances de restitution.</div>'}</div>`;
+}
+function brancherEmploi(z) {
+  $('#em-aj', z).onclick = () => formEmploi();
+  $$('[data-em]', z).forEach(b => b.onclick = () => formEmploi(b.dataset.em));
+  $$('[data-emx]', z).forEach(b => b.onclick = async () => { if (!(await confirmer('Supprimer cette activité de votre emploi du temps ?', 'Suppression', 'Supprimer', true))) return; await DB.remove(chemin(`emplois/${S.u.login}/${b.dataset.emx}`)); toast('Activité supprimée.', 'ok'); });
+}
+function formEmploi(id) {
+  const e = id ? emploisDe(S.u.login).find(x => x.id === id) : null;
+  const z = ouvrirModale(e ? 'Modifier l’activité' : 'Nouvelle activité', `<div id="em"><div class="grille">
+    <div class="champ"><label>Type</label><select name="type">${optionsHTML(Object.entries(TYPES_EMPLOI), e ? e.type : 'cours')}</select></div>
+    <div class="champ"><label>Libellé</label><input name="libelle" value="${esc(e ? e.libelle || '' : '')}" placeholder="Ex. : Hifz — groupe des garçons"></div>
+    <div class="champ"><label>Lieu (facultatif)</label><input name="lieu" value="${esc(e ? e.lieu || '' : '')}" placeholder="Salle 1, en ligne…"></div>
+    <div class="champ"><label>Début</label><input type="time" name="debut" value="${esc(e ? e.debut : '08:00')}"></div>
+    <div class="champ"><label>Fin</label><input type="time" name="fin" value="${esc(e ? e.fin || '' : '10:00')}"></div>
+    <div class="champ"><label>Rappel</label><select name="rappel">${optionsHTML([['0', "À l'heure exacte"], ['5', '5 min avant'], ['10', '10 min avant'], ['15', '15 min avant'], ['30', '30 min avant'], ['60', '1 heure avant']], e ? String(e.rappel) : '15')}</select></div></div>
+    <div class="champ"><label>Jours</label>${joursHTML('jours', e ? [e.jour] : [])}</div>
+    <button class="btn plein" id="em-ok">Enregistrer</button></div>`);
+  brancherJours(z);
+  $('#em-ok', z).onclick = async () => {
+    const f = valeursForm($('#em', z)), jours = (f.jours || []).map(Number);
+    if (!f.debut) return toast("Indiquez l'heure de début.", 'err'); if (!jours.length) return toast('Choisissez au moins un jour.', 'err');
+    const base = { type: f.type, libelle: f.libelle, lieu: f.lieu, debut: f.debut, fin: f.fin, rappel: +f.rappel }, maj = {};
+    if (e) { maj[`emplois/${S.u.login}/${e.id}`] = Object.assign({}, base, { jour: jours[0] }); jours.slice(1).forEach(j => maj[`emplois/${S.u.login}/${uid('t')}`] = Object.assign({}, base, { jour: j })); }
+    else jours.forEach(j => maj[`emplois/${S.u.login}/${uid('t')}`] = Object.assign({}, base, { jour: j }));
+    await DB.update(chemin(''), maj); toast('Emploi du temps enregistré.', 'ok'); fermerModale();
+  };
+}
+
+/* ============================ VOIX DU RÉCITATEUR STOCKÉE SUR L'APPAREIL ============================
+   Comme WhatsApp : dès qu'un verset est écouté (ou la leçon ouverte) avec Internet, son audio est
+   enregistré sur le téléphone ; il se réécoute ensuite sans connexion. Sans copie sur l'appareil,
+   l'écoute demande Internet.
+   ================================================================================================= */
+const NB_VERSETS = [7, 286, 200, 176, 120, 165, 206, 75, 129, 109, 123, 111, 43, 52, 99, 128, 111, 110, 98, 135, 112, 78, 118, 64, 77, 227, 93, 88, 69, 60, 34, 30, 73, 54, 45, 83, 182, 88, 75, 85, 54, 53, 89, 59, 37, 35, 38, 29, 18, 45, 60, 49, 62, 55, 78, 96, 29, 22, 24, 13, 14, 11, 11, 18, 12, 12, 30, 52, 52, 44, 28, 28, 20, 56, 40, 31, 50, 40, 46, 42, 29, 19, 36, 25, 22, 17, 19, 26, 30, 20, 15, 21, 11, 8, 8, 19, 5, 8, 8, 11, 11, 8, 3, 9, 5, 4, 7, 3, 6, 3, 5, 4, 5, 6];
+const DEBUT_GLOBAL = (() => { const r = []; let c = 0; for (const n of NB_VERSETS) { r.push(c); c += n; } return r; })();
+const EDITIONS_CDN = { ayman: 'ar.aymanswoaid', husary: 'ar.husary', hudhaify: 'ar.hudhaify', minshawi: 'ar.minshawi' };
+function sourcesAudio(rec, cle) {
+  const [s, a] = cle.split(':').map(Number), g = DEBUT_GLOBAL[s - 1] + a, l = [];
+  if (EDITIONS_CDN[rec]) for (const br of [128, 64]) l.push(`https://cdn.islamic.network/quran/audio/${br}/${EDITIONS_CDN[rec]}/${g}.mp3`);
+  l.push(urlVerset(rec, cle)); return l;
+}
+function avecBasmala(versets) { const l = []; for (const k of versets) { const [s, a] = k.split(':').map(Number); if (a === 1 && s !== 1 && s !== 9 && !l.includes('1:1')) l.push('1:1'); l.push(k); } return l; }
+const enLigne = () => !S.horsLigne && navigator.onLine !== false;
+const AudioLocal = {
+  urls: new Map(), echecs: 0, refuse: false, enCours: new Map(),
+  cle: (rec, k) => rec + '|' + k,
+  async url(rec, k) {
+    const c = this.cle(rec, k); if (this.urls.has(c)) return this.urls.get(c);
+    const b = await IDB.get(c, 'audio'); if (!b) return null;
+    const u = URL.createObjectURL(b); this.urls.set(c, u); return u;
+  },
+  async present(rec, k) { return this.urls.has(this.cle(rec, k)) || !!(await IDB.get(this.cle(rec, k), 'audio')); },
+  telecharger(rec, k) {
+    const c = this.cle(rec, k); if (this.enCours.has(c)) return this.enCours.get(c);
+    const p = (async () => {
+      if (await this.present(rec, k)) return true;
+      if (!enLigne() || this.refuse) return false;
+      for (const src of sourcesAudio(rec, k)) {
+        try {
+          const ac = new AbortController(), t = setTimeout(() => ac.abort(), 25000);
+          const r = await fetch(src, { mode: 'cors', signal: ac.signal }); clearTimeout(t);
+          if (!r.ok) continue; const b = await r.blob(); if (b.size < 1500) continue;
+          await IDB.set(c, b, 'audio'); this.echecs = 0; return true;
+        } catch (e) { }
+      }
+      if (++this.echecs >= 4 && navigator.onLine) this.refuse = true;   // le serveur refuse le stockage : on n'insiste pas
+      return false;
+    })();
+    this.enCours.set(c, p); p.finally(() => this.enCours.delete(c)); return p;
+  },
+  async etat(rec, versets) { const l = avecBasmala(versets); let n = 0; for (const k of l) if (await this.present(rec, k)) n++; return { n, total: l.length }; },
+  async lecon(rec, versets, suivi) { const l = avecBasmala(versets); let n = 0; for (const k of l) { if (await this.telecharger(rec, k)) n++; suivi && suivi(n, l.length); } return n === l.length; },
+  async taille() { const ks = await IDB.cles('audio'); let o = 0; for (const k of ks) { const b = await IDB.get(k, 'audio'); o += b ? b.size : 0; } return { n: ks.length, octets: o }; }
+};
+async function texteDisponible(page) { return QURAN.mem.has(+page) || !!(await IDB.get('qp2_' + page)); }
+/* État « disponible hors connexion » d'une leçon (texte + voix) */
+async function etatLeconHorsLigne(l, rec) {
+  if (!(await texteDisponible(l.page))) return { texte: false, n: 0, total: 0 };
+  const d = await QURAN.page(l.page).catch(() => null); if (!d) return { texte: false, n: 0, total: 0 };
+  const v = QURAN.versetsDesLignes(d, l.lignes || []); const e = await AudioLocal.etat(rec, v);
+  return Object.assign({ texte: true, versets: v }, e);
+}
+function htmlEtatHL(et) {
+  if (!et.texte) return '<span class="badge gris">☁ À télécharger (Internet)</span>';
+  if (et.total && et.n === et.total) return '<span class="badge">📥 Disponible hors connexion</span>';
+  if (et.n) return `<span class="badge orange">📥 Voix partielle ${et.n}/${et.total}</span>`;
+  return '<span class="badge gris">☁ Voix à télécharger</span>';
+}
+/* Téléchargement d'une leçon pour la révision hors connexion (texte + voix) */
+async function telechargerLecon(l, rec, zoneEtat) {
+  if (!enLigne()) { toast('Le téléchargement demande une connexion Internet.', 'err'); return false; }
+  try {
+    const d = await QURAN.page(l.page); const v = QURAN.versetsDesLignes(d, l.lignes || []);
+    const ok = await AudioLocal.lecon(rec, v, (n, t) => { if (zoneEtat) zoneEtat.innerHTML = `<span class="badge bleu">⬇ Voix ${n}/${t}…</span>`; });
+    if (zoneEtat) zoneEtat.innerHTML = htmlEtatHL(await etatLeconHorsLigne(l, rec));
+    if (!ok && AudioLocal.refuse) toast("Le serveur audio n'a pas autorisé l'enregistrement sur l'appareil : l'écoute reste possible avec Internet.", 'err');
+    return ok;
+  } catch (er) { toast(er.message, 'err'); return false; }
+}
+
+/* ============================ MODE HORS CONNEXION (ÉLÈVE, 24 H AU PLUS) ============================ */
+const HORS_LIGNE_MAX = 24 * 3600e3;
+const cleSnap = (cid, login) => `snap|${cid}|${login}`;
+let _minSnap = null;
+function sauverInstantane() {
+  if (MODE_LOCAL || !S.u || !estEleve() || S.horsLigne || !DB.connecte) return;
+  clearTimeout(_minSnap);
+  _minSnap = setTimeout(() => { if (!S.c || S.horsLigne) return; const c = Object.assign({}, S.c); delete c._charges; IDB.set(cleSnap(S.cid, S.u.login), { c: clone(c), u: clone(S.u), synchro: Date.now() }); }, 1500);
+}
+function exigerEnLigne(quoi = 'Cette action') { if (S.horsLigne) { toast(quoi + ' demande une connexion Internet.', 'err'); return false; } return true; }
+async function demarrerHorsLigne(sess) {
+  const snap = await IDB.get(cleSnap(sess.cid, sess.login));
+  if (!snap) return ecranAccueil("Pas de connexion Internet. La première ouverture de votre espace doit se faire avec Internet.");
+  const fin = snap.synchro + HORS_LIGNE_MAX;
+  if (Date.now() > fin) return ecranHorsLigneExpire(snap);
+  arreterAbonnements(); S.cid = sess.cid; S.u = Object.assign({}, snap.u); S.c = snap.c; S.horsLigne = true; S.horsLigneJusqua = fin;
+  S._shell = false; S.vue = 'e_lecon'; S.param = null;
+  construireShell(); S._shell = true; rendreVue(true);
+  if (window.Compagnon) setTimeout(() => Compagnon.demarrer(), 800);
+  const retour = () => { if (!navigator.onLine) return; window.removeEventListener('online', retour); toast('Connexion rétablie : mise à jour de votre espace…', 'ok'); setTimeout(() => location.reload(), 900); };
+  window.addEventListener('online', retour);
+  clearInterval(S._minHL); S._minHL = setInterval(() => { if (Date.now() > S.horsLigneJusqua) location.reload(); }, 60000);
+}
+function ecranHorsLigneExpire(snap) {
+  $('#racine').innerHTML = `<div class="landing"><div class="boite">${logoHTML()}
+    <div class="alerte err mt"><b>Hors connexion depuis plus de 24 heures.</b><br>La révision sans Internet est permise pendant 24 heures après votre dernière connexion (le ${dateHeure(new Date(snap.synchro).toISOString())}). Connectez-vous à Internet pour continuer.</div>
+    <button class="btn plein" onclick="location.reload()">Réessayer</button></div></div>`;
+}
+
+/* ============================ RÉVISER MES LEÇONS ============================ */
+VUES.e_revision = async z => {
+  const e = moi(), rec = (e.prog && e.prog.recitateur) || P().recitateur;
+  const ls = leconsDe(e.id).filter(l => ['validee', 'en_cours', 'soumise', 'a_reprendre'].includes(l.statut)).reverse().slice(0, 40);
+  z.innerHTML = `<div class="titre-vue"><h2>Réviser mes leçons</h2></div>
+    ${S.horsLigne ? `<div class="alerte att">Vous êtes hors connexion : seules les leçons marquées <b>📥 Disponible hors connexion</b> peuvent être révisées, jusqu'au ${dateHeure(new Date(S.horsLigneJusqua).toISOString())}.</div>` : `<div class="alerte info">Avec Internet, chaque leçon ouverte est enregistrée sur votre téléphone (texte et voix du récitateur) : vous pourrez la réviser même sans connexion.</div>`}
+    <div class="liste" id="rv-l">${ls.map(l => `<div class="item" style="flex-wrap:wrap"><div class="corps"><div class="nom">${libLecon(l)}</div><div class="sous">${esc(souratesLecon(l).map(nomSourate).join(', '))} · ${l.statut === 'validee' ? 'validée le ' + dateFr(l.valideLe) + (l.note != null ? ' · note ' + l.note : '') : 'leçon en cours'}</div><div data-et="${l.id}"><span class="badge gris">…</span></div></div>
+      <div class="actions"><button class="btn petit" data-rv="${l.id}">🔁 Réviser</button>${S.horsLigne ? '' : `<button class="btn petit blanc" data-dl="${l.id}">📥</button>`}</div></div>`).join('') || '<div class="vide">Aucune leçon à réviser pour le moment.</div>'}</div>`;
+  for (const l of ls) {
+    const zEt = $(`[data-et="${l.id}"]`, z);
+    etatLeconHorsLigne(l, rec).then(et => { if (zEt) zEt.innerHTML = htmlEtatHL(et); });
+    const brv = $(`[data-rv="${l.id}"]`, z); if (brv) brv.onclick = () => reviserLecon(l, rec);
+    const bdl = $(`[data-dl="${l.id}"]`, z); if (bdl) bdl.onclick = () => telechargerLecon(l, rec, zEt);
+  }
+};
+async function reviserLecon(l, rec) {
+  if (S.horsLigne && !(await texteDisponible(l.page))) return toast("Cette leçon n'a pas été téléchargée : connexion Internet nécessaire.", 'err');
+  const z = ouvrirModale('Révision — ' + libLecon(l), `<div id="rv-etat"></div><div id="rv-texte"><p class="aide">Chargement…</p></div><div id="rv-lecteur"></div>`, { large: true, surFermeture: () => Lecteur.arreter() });
+  try {
+    const d = await QURAN.page(l.page); const zt = $('#rv-texte', z);
+    insererPage(zt, d, { lecon: l.lignes, seulementLecon: true }); brancherMots(zt);
+    Lecteur.charger(QURAN.versetsDesLignes(d, l.lignes), rec, $('#rv-lecteur', z), zt);
+    etatLeconHorsLigne(l, rec).then(et => { const ze = $('#rv-etat', z); if (ze) ze.innerHTML = htmlEtatHL(et); if (enLigne() && et.n < et.total) telechargerLecon(l, rec, ze); });
+  } catch (er) { $('#rv-texte', z).innerHTML = `<div class="alerte err">${esc(er.message)}</div>`; }
 }
 
 /* ============================ MENSUALITÉS ============================ */
@@ -2292,8 +2941,8 @@ VUES.personnel = z => {
 };
 function formFondateur() {
   const f = S.c.info.fondateur || {};
-  const z = ouvrirModale('Fondateur', `<div id="ff"><div class="grille"><div class="champ"><label>Nom</label><input name="nom" value="${esc(f.nom || '')}"></div><div class="champ"><label>Prénom</label><input name="prenom" value="${esc(f.prenom || '')}"></div><div class="champ"><label>Téléphone</label><input name="tel" value="${esc(f.tel || '')}"></div></div><button class="btn" id="ff-ok">Enregistrer</button></div>`);
-  $('#ff-ok', z).onclick = async () => { const v = valeursForm($('#ff', z)); await DB.update(chemin('info/fondateur'), { nom: v.nom, prenom: v.prenom, tel: v.tel }); if (f.login) await DB.update(chemin('comptes/' + f.login), { nom: v.prenom + ' ' + v.nom }); toast('Enregistré.', 'ok'); fermerModale(); };
+  const z = ouvrirModale('Fondateur', `<div id="ff"><div class="grille"><div class="champ"><label>Nom</label><input name="nom" value="${esc(f.nom || '')}"></div><div class="champ"><label>Prénom</label><input name="prenom" value="${esc(f.prenom || '')}"></div><div class="champ"><label>Sexe</label><select name="sexe">${optionsHTML([['M', 'Masculin'], ['F', 'Féminin']], f.sexe || 'M')}</select></div><div class="champ"><label>Téléphone</label><input name="tel" value="${esc(f.tel || '')}"></div></div><button class="btn" id="ff-ok">Enregistrer</button></div>`);
+  $('#ff-ok', z).onclick = async () => { const v = valeursForm($('#ff', z)); await DB.update(chemin('info/fondateur'), { nom: v.nom, prenom: v.prenom, sexe: v.sexe, tel: v.tel }); if (f.login) await DB.update(chemin('comptes/' + f.login), { nom: v.prenom + ' ' + v.nom }); toast('Enregistré.', 'ok'); fermerModale(); };
 }
 function formMembre(id) {
   const m = id ? clone(membre(id)) : null, c = m && m.login && S.c.comptes && S.c.comptes[m.login];
@@ -2542,25 +3191,33 @@ function majBoutonInstaller() {
 async function demarrer() {
   try { const t = parseInt(localStorage.getItem('iqra_taille')); S.taille = t || 28; S.tailleManuelle = !!t; } catch (e) { S.taille = 28; }
   Lecteur.init();
+  const sess = lireSession(), eleveMemo = sess && sess.cid && sess.login && sess.role === 'eleve' && !MODE_LOCAL;
+  // Élève sans Internet : révision hors connexion (24 h au plus après la dernière connexion)
+  if (eleveMemo && navigator.onLine === false) return demarrerHorsLigne(sess);
   try { await DB.init(); }
   catch (e) {
+    if (eleveMemo) return demarrerHorsLigne(sess);
     $('#racine').innerHTML = `<div class="landing"><div class="boite">${logoHTML()}<div class="alerte err mt">Impossible de joindre le service. Vérifiez la connexion Internet.</div><button class="btn plein" onclick="location.reload()">Réessayer</button></div></div>`;
     return;
   }
-  const sess = lireSession();
   if (sess && sess.cid && sess.login) {
     try {
-      const [compte, info] = await Promise.all([DB.get(`iqra_centres/${sess.cid}/comptes/${sess.login}`), DB.get(`iqra_centres/${sess.cid}/info`)]);
+      const ms = eleveMemo ? 9000 : 15000;
+      const [compte, info] = await Promise.all([DB.get(`iqra_centres/${sess.cid}/comptes/${sess.login}`, ms), DB.get(`iqra_centres/${sess.cid}/info`, ms)]);
       if (compte && info && !info.bloque && compte.actif !== false) return demarrerSession(Object.assign(sess, { role: compte.role, refId: compte.refId || null, nom: compte.nom || sess.nom }));
       ecrireSession(null);
       return ecranAccueil(info && info.bloque ? "L'accès à ce centre est suspendu." : 'Votre session a expiré. Reconnectez-vous.');
-    } catch (e) { return ecranAccueil('Le serveur ne répond pas. Vérifiez votre connexion Internet puis réessayez.'); }
+    } catch (e) {
+      if (eleveMemo) return demarrerHorsLigne(sess);
+      return ecranAccueil('Le serveur ne répond pas. Vérifiez votre connexion Internet puis réessayez.');
+    }
   }
   ecranAccueil();
 }
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { }));
 }
+navigator.serviceWorker && navigator.serviceWorker.addEventListener && navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.vue && S.u) aller(ev.data.vue); });
 window.addEventListener('unhandledrejection', e => { console.error(e.reason); });
 demarrer();
 
