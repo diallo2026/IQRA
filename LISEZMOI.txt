@@ -1,4 +1,4 @@
-IQRA — Apprendre le Coran en Ligne (version 2026.12.09-5)
+IQRA — Apprendre le Coran en Ligne (version 2026.12.11-4)
 ==========================================================
 
 Base de données : Firebase Realtime Database, projet « iqra-f7c12 »
@@ -13,7 +13,8 @@ Fichiers à déployer ensemble (Firebase Hosting ou tout hébergement HTTPS) :
   videos/ : les 4 vidéos d'aide et leurs affiches (Démo de la page de connexion
             et menu « Vidéos d'aide »)
   (les icônes portent le logo IQRA : c'est l'icône de l'application installée)
-Les dossiers voix/ et videos/ doivent rester à côté de index.html.
+Le dossier voix/ doit rester à côté de index.html. Les vidéos et leurs images peuvent
+être dans le dossier videos/ ou directement à côté de index.html.
 Firebase Hosting gratuit (Spark) : 10 Go stockés, environ 360 Mo de vidéo servis
 par jour ; chaque vidéo regardée en entier consomme 9 à 13 Mo.
 logo-iqra.png : le logo en grand format (1024 px, fond transparent), pour vos impressions.
@@ -30,3 +31,24 @@ iqra_index, iqra_centres/<centre>/..., iqra_audio/<centre>/... (enregistrements 
 
 À chaque nouvelle livraison : incrémenter IQRA_VERSION (index.html)
 et CACHE_VERSION (sw.js).
+
+
+RAPPELS MÊME APPLICATION FERMÉE (notifications web, service gratuit Cloudflare)
+----------------------------------------------------------------------------
+Le service « Rappels IQRA » envoie une notification à l'heure de chaque rappel
+(prières, invocations, révision, restitution, cours), même quand IQRA est fermée.
+Il ne garde que les heures des rappels ; le texte reste sur le téléphone.
+Installation (une seule fois) :
+ 1. Créez un compte gratuit sur https://dash.cloudflare.com
+ 2. Storage & Databases > D1 > Create : nom  iqra_rappels
+ 3. Workers & Pages > Create > Hello world : nom  iqra-rappels  > Deploy
+    puis Edit code : remplacez tout le code par le contenu de iqra-rappels.js > Deploy
+ 4. Dans le Worker iqra-rappels : Bindings > Add binding > D1 database
+    Variable name : DB   Base : iqra_rappels   > Add binding
+ 5. Dans le Worker : Settings > Triggers > Cron Triggers > Add : * * * * *  (chaque minute)
+ 6. Copiez l'adresse du Worker (https://iqra-rappels.….workers.dev), puis sur GitHub
+    ouvrez rappels.json, touchez le crayon et collez l'adresse entre les guillemets :
+      { "service": "https://iqra-rappels.….workers.dev" }
+ 7. Vérification : ouvrez l'adresse du Worker, la page affiche  "service":"Rappels IQRA","ok":true
+Ensuite, chaque personne active « Rappels même application fermée » dans Mon compagnon.
+Offre gratuite : jusqu'à 40 notifications par minute ; au-delà, les suivantes partent la minute d'après.

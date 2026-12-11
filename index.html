@@ -116,6 +116,7 @@ a{color:var(--vert2)}
 .logo-iqra.grand img{width:136px;height:136px;object-fit:contain}
 .landing .verset{font-family:var(--quran);direction:rtl;text-align:center;color:var(--or);font-size:22px;margin:12px 0 18px}
 .landing .lien{background:none;border:0;color:var(--vert2);font-weight:600;cursor:pointer;padding:8px 0;text-decoration:underline}
+.lecture-auto{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:60;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:14px;background:#0f4c3a;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.25);font-weight:600}
 .demo{display:flex;align-items:center;gap:12px;margin-top:16px;padding:12px 14px;border-radius:14px;background:linear-gradient(135deg,#f6ecd4,#fffaf0);border:1px solid #e6d3a3;cursor:pointer}
 .demo:hover{filter:brightness(.98)}
 .pied{font-size:11.5px;color:var(--gris);text-align:center;margin-top:16px}
@@ -255,7 +256,7 @@ audio{width:100%;margin:8px 0}
    Application HTML mono-fichier · Firebase Realtime Database
    ===================================================================== */
 'use strict';
-const IQRA_VERSION = '2026.12.11-1';
+const IQRA_VERSION = '2026.12.11-4';
 
 /* ---------------------------------------------------------------------
    CONFIGURATION FIREBASE — projet « iqra-f7c12 » (Realtime Database, Europe-ouest)
@@ -884,6 +885,7 @@ async function connecter(cid, info, login, mdp) {
 }
 
 function deconnecter() {
+  if (window.RappelsWeb) RappelsWeb.quitter();       // les rappels de ce compte s'arrêtent sur cet appareil
   ecrireSession(null); fermerToutes(); Lecteur.arreter && Lecteur.arreter(); if (window.Compagnon) Compagnon.arreter(); S.horsLigne = false; clearInterval(S._minHL);
   ecranAccueil();
 }
@@ -1086,8 +1088,9 @@ function donneesRecues(pret) {
   if (!S._shell) { construireShell(); S._shell = true; rendreVue(true); if (estFondateur()) setTimeout(purgerAudios, 4000); Compagnon.demarrer(); }
   else planifierRendu();
   sauverInstantane();
+  if (window.RappelsWeb) RappelsWeb.bientot();      // rappels application fermée : met à jour les heures envoyées au service
 }
-function deconnexionForcee(msg) { ecrireSession(null); arreterAbonnements(); fermerToutes(); ecranAccueil(msg); }
+function deconnexionForcee(msg) { if (window.RappelsWeb) RappelsWeb.quitter(); ecrireSession(null); arreterAbonnements(); fermerToutes(); ecranAccueil(msg); }
 
 const MODULES = [
   { id: 'accueil', lib: 'Tableau de bord', ico: '🏠', staff: 1 },
@@ -2437,14 +2440,15 @@ function evenementsDuJour(jour = new Date()) {
 function messageRappel(ev) {
   const nom = nomParle(), f = profilUtilisateur().sexe === 'F';
   if (ev.type === 'revision') {
-    const e = moi(), l = e && leconCourante(e.id), res = e && estJour(e, 'res');
+    const jr = (ev.quand || new Date()).getDay();       // jour du rappel (il peut être programmé pour un autre jour)
+    const e = moi(), l = e && leconCourante(e.id), res = e && joursDe(e, 'res').includes(jr);
     const lib = l ? `${souratesLecon(l).map(nomSourate).join(' et ')}, page ${l.page}, lignes ${l.de} à ${l.a}` : '';
-    const app = e && estJour(e, 'app'), clip = app && res ? 'rev_app_res' : res ? 'rev_res' : app ? 'rev_app' : 'rev';
+    const app = e && joursDe(e, 'app').includes(jr), clip = app && res ? 'rev_app_res' : res ? 'rev_res' : app ? 'rev_app' : 'rev';
     return { clip, titre: '📖 Révision de votre leçon', vue: 'e_lecon', court: lib ? 'Leçon : ' + lib : 'Ouvrez IQRA pour réviser.',
       texte: `Assalamou alaykoum ${nom}. C'est l'heure de réviser votre leçon${lib ? ' : ' + lib : ''}. ${res ? "Aujourd'hui est un jour de restitution : récitez votre leçon et envoyez-la à votre professeur." : 'Écoutez la lecture de référence, puis récitez de mémoire.'} Qu'Allah vous facilite.` };
   }
   if (ev.type === 'priere') return { clip: 'pr_' + ev.cle, titre: `🕌 Prière de ${NOMS_PRIERE[ev.cle]} — ${ev.heure}`, vue: 'compagnon', court: "C'est l'heure de la prière.", texte: `Assalamou alaykoum ${nom}. C'est l'heure de la prière de ${NOMS_PRIERE[ev.cle].replace(' (Fajr)', '')}. Qu'Allah accepte votre prière.` };
-  if (ev.type === 'adhkar') return { clip: 'adh_' + ev.moment, titre: `🤲 Invocations du ${ev.moment}`, vue: 'compagnon', adhkar: ev.moment, court: `Le moment des invocations du ${ev.moment}.`, texte: `${nom}, c'est le moment des invocations du ${ev.moment}. Ouvrez IQRA pour les lire. Qu'Allah vous protège.` };
+  if (ev.type === 'adhkar') return { clip: 'adh_' + ev.moment, titre: `🤲 Invocations du ${ev.moment}`, vue: 'compagnon', adhkar: ev.moment, court: `Le moment des invocations du ${ev.moment}.`, texte: `${nom}, c'est le moment des invocations du ${ev.moment}. IQRA vous les lit maintenant : écoutez et répétez. Qu'Allah vous protège.` };
   const x = ev.entree, t = TYPES_EMPLOI[x.type] || 'Activité';
   return { clip: 'emp_' + (TYPES_EMPLOI[x.type] ? x.type : 'autre'), titre: `🗓️ ${t} : ${x.libelle || ''} à ${x.debut}`, vue: 'compagnon', court: `${t} à ${x.debut}${x.lieu ? ' — ' + x.lieu : ''}`, texte: `Assalamou alaykoum ${nom}. Votre ${t.toLowerCase()}${x.libelle ? ' « ' + x.libelle + ' »' : ''} commence à ${heureParlee(x.debut)}${num(x.rappel) ? ', dans ' + num(x.rappel) + ' minutes' : ''}. ${f ? 'Soyez prête' : 'Soyez prêt'}, qu'Allah vous facilite.` };
 }
@@ -2457,11 +2461,14 @@ const Compagnon = {
   marquer(id) { const f = this.faits(); f.push(id); try { localStorage.setItem(this.cleFaits(), JSON.stringify(f)); } catch (e) { } },
   demarrer() {
     this.arreter(); Voix.init(); this.debut = Date.now();
+    // IQRA ouverte en touchant une notification de rappel : page du rappel et lecture automatique
+    const hr = location.hash.match(/^#rappel=(.+)$/);
+    if (hr) { try { history.replaceState(null, '', location.pathname + location.search); const r = JSON.parse(decodeURIComponent(hr[1])); setTimeout(() => RappelsWeb.ouvrirRappel(r), 1200); } catch (e) { } }
     this.minuterie = setInterval(() => this.verifier(), 20000);
     this._vis = () => { if (!document.hidden) this.verifier(); }; document.addEventListener('visibilitychange', this._vis);
     setTimeout(() => this.verifier(), 2500);
   },
-  arreter() { clearInterval(this.minuterie); if (this._vis) document.removeEventListener('visibilitychange', this._vis); Voix.taire(); },
+  arreter() { clearInterval(this.minuterie); if (this._vis) document.removeEventListener('visibilitychange', this._vis); Voix.taire(); if (window.LectureAuto) LectureAuto.arreter(); },
   verifier() {
     if (!S.u || !S.c) return;
     const now = Date.now(), f = this.faits();
@@ -2474,7 +2481,11 @@ const Compagnon = {
     const m = messageRappel(ev), cfg = reglagesCompagnon();
     carteRappel(m); notifierSysteme(m, ev.id);
     // la voix ne parle que pour un rappel qui arrive pendant l'utilisation — jamais au moment de la connexion
-    if (cfg.voix && ev.quand.getTime() >= (this.debut || 0) - 60000) Voix.jouer(m.clip, profilUtilisateur().sexe);
+    if (cfg.voix && ev.quand.getTime() >= (this.debut || 0) - 60000) {
+      const sexe = profilUtilisateur().sexe;
+      // invocations lues automatiquement ; leçon jouée automatiquement si Internet est disponible
+      LectureAuto.pourRappel(ev, m, sexe).then(lu => { if (!lu) Voix.jouer(m.clip, sexe); }).catch(() => Voix.jouer(m.clip, sexe));
+    }
   }
 };
 window.Compagnon = Compagnon;
@@ -2535,11 +2546,12 @@ VUES.compagnon = z => {
     <div class="carte" style="background:linear-gradient(135deg,#0f4c3a,#17694f);color:#fff"><div style="opacity:.85">Assalamou alaykoum</div><div style="font-size:22px;font-weight:700">${esc(nomParle())}</div>
       <div class="mt">🕌 Prochaine prière : <b>${NOMS_PRIERE[proch.cle]} à ${proch.heure}</b></div>
 </div>
+    ${RappelsWeb.htmlCarte()}
     <div class="carte" id="cp-gen"><h3>Voix et notifications</h3>
       <label class="flex"><input type="checkbox" name="voix" ${cfg.voix ? 'checked' : ''}> Lire les rappels à voix haute (voix ${p.sexe === 'F' ? 'féminine' : 'masculine'})</label>
       <p class="aide">Les rappels sont dits par une voix off naturelle — ${p.sexe === 'F' ? 'voix de femme' : 'voix d’homme'} — et s'affichent aussi par écrit avec votre nom. Rien n'est lu automatiquement à la connexion.</p>
       <div class="flex"><button class="btn petit sec" id="cp-test">🔊 Écouter un exemple</button>${perm === 'granted' ? '<span class="badge">🔔 Notifications autorisées</span>' : perm === 'denied' ? '<span class="badge rouge">Notifications bloquées dans le navigateur</span>' : perm === 'default' ? '<button class="btn petit" id="cp-notif">🔔 Autoriser les notifications</button>' : ''}</div>
-      <div class="alerte info mt" style="margin-bottom:0">Les rappels sonnent quand IQRA est ouverte ou en arrière-plan sur votre téléphone. Gardez l'application ouverte (installée sur l'écran d'accueil) pour ne rien manquer.</div></div>
+      <div class="alerte info mt" style="margin-bottom:0">Quand IQRA est ouverte, les rappels sont dits par la voix off et les invocations${estEleve() ? ' ou votre leçon' : ''} sont lues automatiquement. Application fermée : activez « Rappels même application fermée » ci-dessus.</div></div>
     ${estEleve() ? `<div class="carte" id="cp-rev"><h3>📖 Rappels de révision</h3><label class="flex"><input type="checkbox" name="actif" ${cfg.revision.actif ? 'checked' : ''}> Me rappeler de réviser ma leçon</label>
       <div class="grille mt"><div class="champ"><label>1er rappel</label><input type="time" name="h1" value="${esc(cfg.revision.heures[0] || '')}"></div><div class="champ"><label>2e rappel</label><input type="time" name="h2" value="${esc(cfg.revision.heures[1] || '')}"></div><div class="champ"><label>3e rappel (facultatif)</label><input type="time" name="h3" value="${esc(cfg.revision.heures[2] || '')}"></div></div></div>` : ''}
     <div class="carte" id="cp-pr"><h3>🕌 Heures de prière — ${esc(cfg.priere.ville || 'Ma position')}</h3>
@@ -2550,12 +2562,13 @@ VUES.compagnon = z => {
         <div class="champ"><label>Asr</label><select name="hanafi">${optionsHTML([['0', 'Malikite / Chafiite / Hanbalite'], ['1', 'Hanafite']], cfg.priere.hanafi ? '1' : '0')}</select></div></div>
       <details><summary class="aide" style="cursor:pointer">Ajuster les minutes pour suivre la mosquée du quartier</summary><div class="grille mt">${['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'].map(k => `<div class="champ"><label>${NOMS_PRIERE[k]} (min)</label><input type="number" name="aj_${k}" value="${num((cfg.priere.ajust || {})[k])}"></div>`).join('')}</div></details></div>
     <div class="carte" id="cp-adh"><h3>🤲 Invocations du matin et du soir</h3>
-      <label class="flex"><input type="checkbox" name="matin" ${cfg.adhkar.matin ? 'checked' : ''}> Me rappeler les invocations du matin (après Soubh, vers ${hm(t.fajr + 0.25)})</label>
-      <label class="flex mt"><input type="checkbox" name="soir" ${cfg.adhkar.soir ? 'checked' : ''}> Me rappeler les invocations du soir (après Asr, vers ${hm(t.asr + 0.25)})</label>
+      <label class="flex"><input type="checkbox" name="matin" ${cfg.adhkar.matin ? 'checked' : ''}> Me rappeler et me lire les invocations du matin (après Soubh, vers ${hm(t.fajr + 0.25)})</label>
+      <label class="flex mt"><input type="checkbox" name="soir" ${cfg.adhkar.soir ? 'checked' : ''}> Me rappeler et me lire les invocations du soir (après Asr, vers ${hm(t.asr + 0.25)})</label>
       <div class="flex mt"><button class="btn petit" onclick="ouvrirAdhkar('matin')">☀️ Invocations du matin</button><button class="btn petit" onclick="ouvrirAdhkar('soir')">🌙 Invocations du soir</button></div></div>
     ${estFondateur() ? htmlEmploi() : ''}
     <div class="carte"><h3>Mes rappels d'aujourd'hui</h3><div class="liste">${evs.map(ev => { const m = messageRappel(ev), passe = ev.quand <= now; return `<div class="item" style="${passe ? 'opacity:.6' : ''}"><div class="avatar" style="width:52px;height:40px;border-radius:10px;font-size:13px">${pad(ev.quand.getHours())}:${pad(ev.quand.getMinutes())}</div><div class="corps"><div class="nom">${esc(m.titre)}</div><div class="sous">${esc(m.court || '')}</div></div>${faits.includes(ev.id) ? '<span class="badge">✔ Fait</span>' : passe ? '<span class="badge gris">Passé</span>' : '<span class="badge or">À venir</span>'}</div>`; }).join('') || '<div class="vide">Aucun rappel aujourd’hui.</div>'}</div></div>`;
   $('#cp-test', z).onclick = () => Voix.jouer('test', p.sexe);
+  RappelsWeb.brancherCarte(z);
   if ($('#cp-notif', z)) $('#cp-notif', z).onclick = async () => { try { const r = await Notification.requestPermission(); toast(r === 'granted' ? 'Notifications autorisées.' : 'Notifications refusées.', r === 'granted' ? 'ok' : 'err'); rendreVue(true); } catch (e) { } };
   const enreg = async maj => { if (await sauverReglages(maj)) toast('Réglage enregistré.', 'ok'); };
   $$('#cp-gen input', z).forEach(i => i.onchange = () => enreg({ [i.name]: i.checked }));
@@ -2746,11 +2759,13 @@ const VIDEOS_AIDE = [
   { id: 'enseignant', titre: 'Utiliser son compte enseignant', pour: 'Enseignants', duree: '3 min 41', desc: 'Corriger les restitutions, suivre ses élèves, programmation, bulletins de paie et compagnon.', roles: ['enseignant', 'directeur', 'fondateur'] }
 ];
 const DOSSIERS_VIDEO = ['videos/', '', 'Vidéos/', 'Videos/'];   // le lecteur essaie chaque emplacement dans l'ordre
-const sourcesVideo = v => DOSSIERS_VIDEO.map(d => `<source src="${encodeURI(d)}iqra-${v.id}.mp4" type="video/mp4">`).join('');
+const dossiersVideo = () => DOSSIERS_VIDEO;
+const sourcesVideo = v => dossiersVideo().map(d => `<source src="${encodeURI(d)}iqra-${v.id}.mp4" type="video/mp4">`).join('');
 function affichesVideos(z) {                                       // image d'affiche : premier emplacement qui répond
+  const D = dossiersVideo();
   $$('video[data-af]', z).forEach(vd => {
     let i = 0;
-    const essai = () => { if (i >= DOSSIERS_VIDEO.length) return; const src = encodeURI(DOSSIERS_VIDEO[i++]) + 'iqra-' + vd.dataset.af + '.jpg', im = new Image(); im.onload = () => { vd.poster = src; }; im.onerror = essai; im.src = src; };
+    const essai = () => { if (i >= D.length) return; const src = encodeURI(D[i++]) + 'iqra-' + vd.dataset.af + '.jpg', im = new Image(); im.onload = () => { vd.poster = src; }; im.onerror = essai; im.src = src; };
     essai();
   });
 }
@@ -2772,6 +2787,222 @@ VUES.aide = z => {
     ${htmlVideos(l)}${estFondateur() || !autres.length ? '' : `<details class="mt"><summary class="aide" style="cursor:pointer">Autres vidéos</summary><div class="mt">${htmlVideos(autres)}</div></details>`}`;
   affichesVideos(z);
 };
+
+/* ============================ RAPPELS ET LECTURES AUTOMATIQUES (MODE WEB) ============================
+   1) Lecture automatique quand IQRA est ouverte : invocations du matin et du soir, leçon de l'élève (avec Internet).
+   2) Rappels même application fermée : notifications web (Web Push) envoyées par le service gratuit
+      « Rappels IQRA » (Cloudflare). Le service ne garde que les heures des rappels ; le texte reste sur le téléphone.
+      Rien n'est envoyé tant que la personne n'a pas activé « Rappels application fermée » sur cet appareil,
+      et seuls les rappels qu'elle a cochés dans « Mon compagnon » sont programmés.
+   ===================================================================================================== */
+function recitateurAdhkar() { return (estEleve() && moi() && moi().prog && moi().prog.recitateur) || P().recitateur || 'ayman'; }
+/* invocations : versets (Âyat al-Kursî, puis chaque sourate protectrice 3 fois, avec la basmala) et invocations en arabe */
+function etapesAdhkar(moment) {
+  const l = [];
+  for (const x of ADHKAR.filter(x => !(x.soirSeul && moment === 'matin'))) {
+    if (x.q) {
+      const parSourate = [];
+      for (const k of x.q) { const s = k.split(':')[0]; let g = parSourate.find(p => p.s === s); if (!g) parSourate.push(g = { s, k: [] }); g.k.push(k); }
+      for (const g of parSourate) for (let i = 0; i < (x.fois || 1); i++) { if (g.k[0].endsWith(':1') && g.s !== '1' && g.s !== '9') l.push({ k: '1:1', n: 1 }); g.k.forEach(k => l.push({ k, n: 1 })); }
+    } else { const ar = x.ar || x[moment]; if (ar) l.push({ t: ar, n: x.fois || 1 }); }
+  }
+  return l;
+}
+/* leçon : versets avec la basmala, répétés selon les réglages du lecteur de l'élève (3 fois par défaut) */
+function etapesLecon(versets) {
+  let pr = {}; try { pr = JSON.parse(localStorage.getItem('iqra_lecteur') || '{}'); } catch (e) { }
+  const repV = Math.max(1, +pr.repV || 1), repL = pr.repL === 0 ? 5 : Math.max(1, +pr.repL || 3);
+  const une = avecBasmala(versets).map(k => ({ k, n: k === '1:1' ? 1 : repV }));
+  let l = []; for (let i = 0; i < repL; i++) l = l.concat(une); return l;
+}
+/* leçon à jouer : la leçon en cours, et celle qui suivra si elle est validée entre-temps (ou la nouvelle si tout est validé) */
+async function leconsAJouer(e) {
+  const r = { actuelle: null, apres: null, lid: null };
+  if (!e || !programmeDefini(e) || e.prog.termine) return r;
+  const vers = async l => QURAN.versetsDesLignes(await QURAN.page(l.page), l.lignes);
+  try {
+    const c = leconCourante(e.id);
+    if (c) {
+      r.lid = c.id; r.actuelle = { lecon: c, versets: await vers(c) };
+      const pos = await positionApres(e.prog, c);
+      if (!pos.termine) { const calc = await calculerLecon(Object.assign({}, e.prog, { page: pos.page, ligne: pos.ligne })); if (!calc.fin) r.apres = { lecon: calc, versets: await vers(calc) }; }
+    } else {
+      const calc = await calculerLecon(e.prog);
+      if (!calc.fin) r.actuelle = { lecon: calc, versets: await vers(calc), nouvelle: true };
+    }
+  } catch (er) { }
+  return r;
+}
+/* étapes au format du téléphone (fichier stocké, adresses de secours, répétitions) */
+
+const LectureAuto = {
+  audio: null, actif: false, jeton: 0,
+  barre(titre) {
+    let b = $('#lecture-auto'); if (!titre) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('div'); b.id = 'lecture-auto'; b.className = 'lecture-auto'; document.body.appendChild(b); }
+    b.innerHTML = `<span>🔊 ${esc(titre)}</span><button class="btn petit blanc" type="button">⏹ Arrêter</button>`;
+    $('button', b).onclick = () => this.arreter();
+  },
+  arreter() { this.jeton++; this.actif = false; if (this.audio) { try { this.audio.pause(); } catch (e) { } this.audio = null; } try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) { } this.barre(null); },
+  sonner(src) { return new Promise(res => { const a = this.audio = new Audio(src); a.onended = () => res(true); a.onerror = () => res(false); a.play().catch(() => res(false)); }); },
+  dire(texte) {
+    return new Promise(res => {
+      try {
+        const v = (speechSynthesis.getVoices() || []).find(x => /^ar/i.test(x.lang)); if (!v) return res(false);
+        const u = new SpeechSynthesisUtterance(texte); u.voice = v; u.lang = v.lang; u.rate = 0.85; u.onend = () => res(true); u.onerror = () => res(false); speechSynthesis.speak(u);
+      } catch (e) { res(false); }
+    });
+  },
+  async jouer(titre, clip, sexe, etapes, rec) {
+    this.arreter(); const j = ++this.jeton; this.actif = true; this.barre(titre);
+    // lecture refusée par le navigateur (application ouverte depuis une notification) : un toucher la lance
+    const essai = clip ? `voix/${Voix.genre(sexe)}/${clip}.mp3` : null;
+    if (essai && !(await this.sonner(essai)) && this.audio && this.audio.error == null && j === this.jeton) {
+      const b = $('#lecture-auto'); if (b) { b.innerHTML = `<span>🔊 ${esc(titre)}</span><button class="btn petit blanc" type="button">▶ Écouter</button>`; $('button', b).onclick = () => this.jouer(titre, clip, sexe, etapes, rec); }
+      return;
+    }
+    for (const x of etapes) {
+      for (let i = 0; i < (x.n || 1); i++) {
+        if (j !== this.jeton) return;
+        if (x.t) { if (!(await this.dire(x.t))) break; continue; }
+        const local = await AudioLocal.url(rec, x.k), src = local || (enLigne() ? sourcesAudio(rec, x.k)[0] : null);
+        if (!src) break;
+        if (j !== this.jeton) return;
+        if (!(await this.sonner(src)) && !local && enLigne()) await this.sonner(urlVerset(rec, x.k));
+        if (!local && enLigne()) AudioLocal.telecharger(rec, x.k);
+      }
+    }
+    if (j === this.jeton) { this.actif = false; this.barre(null); }
+  },
+  /* appelé par le compagnon au moment d'un rappel */
+  async pourRappel(ev, m, sexe) {
+    if (ev.type === 'adhkar') return this.jouer(`Invocations du ${ev.moment}`, `adh_${ev.moment}_lu`, sexe, etapesAdhkar(ev.moment), recitateurAdhkar()), true;
+    if (ev.type === 'revision' && estEleve() && enLigne()) {
+      const e = moi(), jeu = await leconsAJouer(e), rec = (e.prog && e.prog.recitateur) || P().recitateur || 'ayman';
+      const l = jeu.actuelle && (!jeu.actuelle.nouvelle || estJour(e, 'app')) ? jeu.actuelle : null;
+      if (l) { this.jouer(`Ma leçon : page ${l.lecon.page}, lignes ${l.lecon.de} à ${l.lecon.a}`, m.clip, sexe, etapesLecon(l.versets), rec); return true; }
+    }
+    return false;
+  }
+};
+window.LectureAuto = LectureAuto;
+
+/* ---------- Rappels même application fermée : notifications web (Web Push) ---------- */
+const b64uOctets = s => { const b = atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+const RappelsWeb = {
+  JOURS: 14, service: null, _sig: '', _min: null, etat: {},
+  /* adresse du service « Rappels IQRA » : fichier rappels.json posé à côté de index.html */
+  async adresse() {
+    if (this.service !== null) return this.service;
+    try { const r = await fetch('rappels.json', { cache: 'no-store' }); this.service = r.ok ? String((await r.json()).service || '').trim().replace(/\/+$/, '') : ''; } catch (e) { this.service = ''; }
+    return this.service;
+  },
+  possible() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext !== false; },
+  cle() { return S.u ? `iqra_push_${S.cid}_${S.u.login}` : ''; },
+  active() { try { return !!S.u && this.possible() && localStorage.getItem(this.cle()) === '1'; } catch (e) { return false; } },
+  regler(oui) { try { localStorage.setItem(this.cle(), oui ? '1' : '0'); } catch (e) { } },
+  async abonnement(creer) {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub && creer) {
+      const r = await fetch((await this.adresse()) + '/cle'); if (!r.ok) throw new Error('service');
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uOctets((await r.json()).cle) });
+    }
+    return sub;
+  },
+  /* rappels des prochains jours, d'après les réglages de « Mon compagnon » */
+  prevus(essai) {
+    const l = [], now = Date.now(), base = new Date(); base.setHours(0, 0, 0, 0);
+    for (let d = 0; d < this.JOURS; d++) {
+      const jour = new Date(base.getTime() + d * 864e5 + 2 * 3600e3);
+      for (const ev of evenementsDuJour(jour)) if (ev.quand.getTime() > now + 20000) {
+        const m = messageRappel(ev);
+        l.push({ id: ev.id, at: ev.quand.getTime(), titre: m.titre, texte: m.texte, vue: m.vue || '', type: ev.type, moment: ev.moment || '', adhkar: m.adhkar || '' });
+      }
+    }
+    if (essai) l.push({ id: 'essai', at: essai, titre: '🔔 Essai IQRA', texte: `Assalamou alaykoum ${nomParle()}. Les rappels de votre compagnon IQRA arrivent bien sur cet appareil, même application fermée.`, vue: 'compagnon', type: 'essai' });
+    return l.sort((a, b) => a.at - b.at).slice(0, 300);
+  },
+  async planifier(force = false, essai = 0) {
+    if (!S.u || !S.c || !this.active()) return;
+    if (Notification.permission !== 'granted') { this.etat = { refus: true }; return this.majEtat(); }
+    const evts = this.prevus(essai);
+    await IDB.set('rappels_push', { cid: S.cid, login: S.u.login, evts });        // textes des rappels : lus par le service worker
+    const svc = await this.adresse();
+    if (!svc) { this.etat = { sansService: true }; return this.majEtat(); }
+    const sig = evts.map(e => e.at).join(',');
+    if (!force && sig === this._sig) return;
+    if (!enLigne()) { this.etat = { attente: true, nb: evts.length, prochain: evts[0] }; return this.majEtat(); }
+    try {
+      const sub = await this.abonnement(true);
+      const r = await fetch(svc + '/abonner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ abonnement: sub.toJSON(), quand: evts.map(e => e.at) }) });
+      if (!r.ok) throw new Error('service');
+      this._sig = sig; this.etat = { ok: true, nb: evts.length, prochain: evts[0] };
+    } catch (e) { this.etat = { erreur: true }; }
+    this.majEtat();
+  },
+  bientot() { if (!this.active()) return; clearTimeout(this._min); this._min = setTimeout(() => this.planifier(), 2500); },
+  /* déconnexion, ou rappels désactivés : le service n'envoie plus rien à cet appareil */
+  async quitter() {
+    this._sig = '';
+    try { await IDB.set('rappels_push', null); } catch (e) { }
+    try {
+      const sub = this.possible() ? await this.abonnement(false) : null, svc = await this.adresse();
+      if (sub) { if (svc) await fetch(svc + '/desabonner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => { }); await sub.unsubscribe().catch(() => { }); }
+    } catch (e) { }
+  },
+  htmlEtat() {
+    const e = this.etat || {};
+    if (!this.active()) return 'Désactivés sur cet appareil : aucun rappel n’arrivera quand IQRA est fermée.';
+    if (e.refus) return '<span class="badge rouge">Notifications bloquées</span> Autorisez les notifications d’IQRA dans les réglages du navigateur ou du téléphone.';
+    if (e.sansService) return '<span class="badge rouge">Service de rappels non installé</span> Le fondateur doit installer le service « Rappels IQRA » (voir LISEZMOI).';
+    if (e.erreur) return '<span class="badge rouge">Service de rappels injoignable</span> Vérifiez la connexion Internet, puis désactivez et réactivez.';
+    if (!e.nb && (e.ok || e.attente)) return 'Aucun rappel coché plus bas : rien n’est programmé.';
+    if (!(e.ok || e.attente)) return 'Programmation en cours…';
+    const q = new Date(e.prochain.at), auj0 = new Date(); auj0.setHours(0, 0, 0, 0);
+    const jour = q - auj0 < 864e5 ? "aujourd'hui" : q - auj0 < 2 * 864e5 ? 'demain' : q.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+    return `<span class="badge">✅ ${e.nb} rappel(s) programmé(s)</span> Prochain : <b>${esc(e.prochain.titre.replace(/^\S+\s/, ''))}</b>, ${jour} à ${pad(q.getHours())}:${pad(q.getMinutes())}.${e.attente ? ' Ils seront envoyés au service dès le retour d’Internet.' : ''}`;
+  },
+  majEtat() { if (S.vue === 'compagnon' && $('#rw-etat')) $('#rw-etat').innerHTML = this.htmlEtat(); },
+  /* carte de « Mon compagnon » */
+  htmlCarte() {
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent), installee = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+    if (!this.possible()) return `<div class="carte" id="cp-web"><h3>📱 Rappels même application fermée</h3><p class="aide mb0">${ios && !installee ? 'Sur iPhone, installez d’abord IQRA : touchez Partager puis « Sur l’écran d’accueil », ouvrez IQRA depuis son icône, puis revenez ici.' : 'Ce navigateur ne permet pas les rappels application fermée. Utilisez Chrome sur Android (ou IQRA installée sur l’écran d’accueil).'}</p></div>`;
+    return `<div class="carte" id="cp-web"><h3>📱 Rappels même application fermée</h3>
+      <label class="flex"><input type="checkbox" id="rw-actif" ${this.active() ? 'checked' : ''}> Activer les rappels sur cet appareil</label>
+      <p class="aide">Les rappels que vous cochez plus bas arrivent en notification à l'heure prévue, même quand IQRA est fermée, avec la sonnerie du téléphone. Il faut Internet au moment du rappel. Touchez la notification pour ouvrir IQRA : les invocations${estEleve() ? ' ou votre leçon' : ''} sont alors lues automatiquement.</p>
+      <div class="aide" id="rw-etat">${this.htmlEtat()}</div>
+      <div class="flex mt"><button class="btn petit sec" id="rw-essai">🔔 Essai dans 1 minute</button></div></div>`;
+  },
+  brancherCarte(z) {
+    const c = $('#rw-actif', z); if (!c) return;
+    const demander = async () => { try { return (Notification.permission === 'granted') || (await Notification.requestPermission()) === 'granted'; } catch (e) { return false; } };
+    c.onchange = async () => {
+      if (c.checked) {
+        if (!(await demander())) { c.checked = false; this.regler(false); return toast('Notifications refusées : autorisez-les pour IQRA dans les réglages.', 'err'); }
+        if (!(await this.adresse())) { c.checked = false; this.etat = { sansService: true }; this.majEtat(); return toast("Le service « Rappels IQRA » n'est pas encore installé.", 'err'); }
+        this.regler(true); this._sig = ''; await this.planifier(true);
+        toast(this.etat.ok || this.etat.attente ? 'Rappels activés sur cet appareil.' : "Les rappels n'ont pas pu être programmés.", this.etat.ok || this.etat.attente ? 'ok' : 'err');
+      } else { this.regler(false); await this.quitter(); this.etat = {}; toast('Rappels désactivés sur cet appareil.', 'ok'); }
+      this.majEtat();
+    };
+    $('#rw-essai', z).onclick = async () => {
+      if (!(await demander())) return toast('Notifications refusées : autorisez-les pour IQRA dans les réglages.', 'err');
+      if (!this.active()) { c.checked = true; this.regler(true); }
+      await this.planifier(true, Date.now() + 60000);
+      if (this.etat.ok) toast('Essai dans 1 minute : vous pouvez fermer IQRA.', 'ok'); else toast("L'essai n'a pas pu être programmé : " + (this.etat.sansService ? 'service non installé.' : 'vérifiez Internet.'), 'err');
+      this.majEtat();
+    };
+  },
+  /* notification touchée : ouvre la bonne page et lance la lecture automatique */
+  ouvrirRappel(r) {
+    if (!S.u || !r) return;
+    if (r.vue) aller(r.vue);
+    const ev = { id: r.id, type: r.type, moment: r.moment, quand: new Date(r.at || Date.now()) };
+    if (r.type === 'adhkar' || r.type === 'revision') setTimeout(() => LectureAuto.pourRappel(ev, messageRappel(ev), profilUtilisateur().sexe).catch(() => { }), 600);
+  }
+};
+window.RappelsWeb = RappelsWeb;
 
 /* ============================ MENSUALITÉS ============================ */
 function paiementsDe(eid) { return Object.entries((S.c.paiements && S.c.paiements[eid]) || {}).map(([id, p]) => Object.assign({ id, eleveId: eid }, p)).sort((a, b) => (b.date || '').localeCompare(a.date || '')); }
@@ -3230,7 +3461,11 @@ async function demarrer() {
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { }));
 }
-navigator.serviceWorker && navigator.serviceWorker.addEventListener && navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.vue && S.u) aller(ev.data.vue); });
+navigator.serviceWorker && navigator.serviceWorker.addEventListener && navigator.serviceWorker.addEventListener('message', ev => {
+  if (!ev.data || !S.u) return;
+  if (ev.data.rappel) return RappelsWeb.ouvrirRappel(ev.data.rappel);   // notification de rappel touchée
+  if (ev.data.vue) aller(ev.data.vue);
+});
 window.addEventListener('unhandledrejection', e => { console.error(e.reason); });
 demarrer();
 

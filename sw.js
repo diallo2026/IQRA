@@ -1,9 +1,9 @@
 /* IQRA — service worker. Incrémenter CACHE_VERSION à chaque livraison. */
-const CACHE_VERSION = 'iqra-v7-20261211';
+const CACHE_VERSION = 'iqra-v10-20261211';
 const CACHE_EXT = 'iqra-ext-v1';                         // bibliothèques Firebase et polices : gardées hors connexion
 const COQUILLE = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon-maskable-192.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'favicon.png'];
 // Messages vocaux des rappels (voix off naturelle) : disponibles même sans Internet
-const VOIX = ['voix/homme/test.mp3', 'voix/homme/pr_fajr.mp3', 'voix/homme/pr_dhuhr.mp3', 'voix/homme/pr_asr.mp3', 'voix/homme/pr_maghrib.mp3', 'voix/homme/pr_isha.mp3', 'voix/homme/rev.mp3', 'voix/homme/rev_app.mp3', 'voix/homme/rev_res.mp3', 'voix/homme/rev_app_res.mp3', 'voix/homme/adh_matin.mp3', 'voix/homme/adh_soir.mp3', 'voix/homme/emp_cours.mp3', 'voix/homme/emp_restitution.mp3', 'voix/homme/emp_reunion.mp3', 'voix/homme/emp_autre.mp3', 'voix/femme/test.mp3', 'voix/femme/pr_fajr.mp3', 'voix/femme/pr_dhuhr.mp3', 'voix/femme/pr_asr.mp3', 'voix/femme/pr_maghrib.mp3', 'voix/femme/pr_isha.mp3', 'voix/femme/rev.mp3', 'voix/femme/rev_app.mp3', 'voix/femme/rev_res.mp3', 'voix/femme/rev_app_res.mp3', 'voix/femme/adh_matin.mp3', 'voix/femme/adh_soir.mp3', 'voix/femme/emp_cours.mp3', 'voix/femme/emp_restitution.mp3', 'voix/femme/emp_reunion.mp3', 'voix/femme/emp_autre.mp3'];
+const VOIX = ['voix/homme/test.mp3', 'voix/homme/pr_fajr.mp3', 'voix/homme/pr_dhuhr.mp3', 'voix/homme/pr_asr.mp3', 'voix/homme/pr_maghrib.mp3', 'voix/homme/pr_isha.mp3', 'voix/homme/rev.mp3', 'voix/homme/rev_app.mp3', 'voix/homme/rev_res.mp3', 'voix/homme/rev_app_res.mp3', 'voix/homme/adh_matin.mp3', 'voix/homme/adh_soir.mp3', 'voix/homme/emp_cours.mp3', 'voix/homme/emp_restitution.mp3', 'voix/homme/emp_reunion.mp3', 'voix/homme/emp_autre.mp3', 'voix/femme/test.mp3', 'voix/femme/pr_fajr.mp3', 'voix/femme/pr_dhuhr.mp3', 'voix/femme/pr_asr.mp3', 'voix/femme/pr_maghrib.mp3', 'voix/femme/pr_isha.mp3', 'voix/femme/rev.mp3', 'voix/femme/rev_app.mp3', 'voix/femme/rev_res.mp3', 'voix/femme/rev_app_res.mp3', 'voix/femme/adh_matin.mp3', 'voix/femme/adh_soir.mp3', 'voix/femme/emp_cours.mp3', 'voix/femme/emp_restitution.mp3', 'voix/femme/emp_reunion.mp3', 'voix/femme/emp_autre.mp3', 'voix/homme/adh_matin_lu.mp3', 'voix/homme/adh_soir_lu.mp3', 'voix/femme/adh_matin_lu.mp3', 'voix/femme/adh_soir_lu.mp3'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE_VERSION).then(c => c.addAll(COQUILLE).then(() => c.addAll(VOIX))).catch(() => {})); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE_VERSION && x !== CACHE_EXT).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
@@ -23,10 +23,50 @@ self.addEventListener('fetch', e => {
   e.respondWith(fetch(req).then(r => { if (r.ok && r.status === 200) { const copie = r.clone(); caches.open(CACHE_VERSION).then(c => c.put(req, copie)); } return r; })
     .catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('index.html'))));
 });
+/* ---------- Rappels application fermée (notifications web) ----------
+   Le service « Rappels IQRA » envoie un signal à l'heure du rappel ; le texte du rappel est lu ici,
+   dans la liste enregistrée par IQRA sur l'appareil (rien de personnel ne passe par le service). */
+function kv(cle, valeur) {               // lecture (valeur absente) ou écriture d'une clé de la mémoire locale d'IQRA
+  return new Promise(res => {
+    let o; try { o = indexedDB.open('iqra', 2); } catch (e) { return res(null); }
+    o.onupgradeneeded = () => { const db = o.result; if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv'); if (!db.objectStoreNames.contains('audio')) db.createObjectStore('audio'); };
+    o.onerror = () => res(null);
+    o.onsuccess = () => {
+      const db = o.result;
+      try {
+        const lire = valeur === undefined, t = db.transaction('kv', lire ? 'readonly' : 'readwrite'), st = t.objectStore('kv');
+        let r = null;
+        if (lire) { const q = st.get(cle); q.onsuccess = () => { r = q.result; }; } else { st.put(valeur, cle); r = true; }
+        t.oncomplete = () => { db.close(); res(r); };
+        t.onerror = t.onabort = () => { db.close(); res(null); };
+      } catch (e) { db.close(); res(null); }
+    };
+  });
+}
+async function rappelsDus() {
+  const now = Date.now(), plan = await kv('rappels_push'), vus = (await kv('rappels_vus')) || [];
+  const dus = ((plan && plan.evts) || []).filter(x => x.at <= now + 35000 && x.at >= now - 20 * 60000 && !vus.includes(x.id + '@' + x.at));
+  const ouverts = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  const visible = ouverts.some(c => c.visibilityState === 'visible');
+  if (visible && dus.length) {               // IQRA est à l'écran : elle affiche et dit elle-même le rappel
+    await kv('rappels_vus', vus.concat(dus.map(x => x.id + '@' + x.at)).slice(-300)); return;
+  }
+  if (!dus.length) {
+    if (visible) return;
+    return self.registration.showNotification('IQRA', { body: 'Vous avez un rappel : ouvrez IQRA.', icon: 'icon-192.png', tag: 'iqra-rappel', data: {} });
+  }
+  for (const x of dus.slice(0, 3)) {
+    await self.registration.showNotification(x.titre, { body: x.texte, icon: 'icon-192.png', badge: 'icon-192.png', tag: x.id + '@' + x.at, renotify: true, requireInteraction: true, silent: false, vibrate: [400, 200, 400, 200, 800], data: { vue: x.vue, rappel: x } });
+  }
+  await kv('rappels_vus', vus.concat(dus.map(x => x.id + '@' + x.at)).slice(-300));
+}
+self.addEventListener('push', e => { e.waitUntil(rappelsDus()); });
+
 self.addEventListener('notificationclick', e => {
-  e.notification.close(); const vue = e.notification.data && e.notification.data.vue;
+  e.notification.close(); const d = e.notification.data || {}, vue = d.vue, rappel = d.rappel;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => {
-    const c = l.find(x => 'focus' in x); if (c) { c.focus(); if (vue) c.postMessage({ vue }); return; }
-    return self.clients.openWindow('./index.html');
+    const c = l.find(x => 'focus' in x);
+    if (c) { c.focus(); c.postMessage(rappel ? { rappel } : { vue }); return; }
+    return self.clients.openWindow('./index.html' + (rappel ? '#rappel=' + encodeURIComponent(JSON.stringify({ id: rappel.id, at: rappel.at, type: rappel.type, moment: rappel.moment, vue: rappel.vue })) : ''));
   }));
 });
