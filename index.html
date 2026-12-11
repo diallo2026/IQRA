@@ -255,7 +255,7 @@ audio{width:100%;margin:8px 0}
    Application HTML mono-fichier · Firebase Realtime Database
    ===================================================================== */
 'use strict';
-const IQRA_VERSION = '2026.12.09-5';
+const IQRA_VERSION = '2026.12.11-1';
 
 /* ---------------------------------------------------------------------
    CONFIGURATION FIREBASE — projet « iqra-f7c12 » (Realtime Database, Europe-ouest)
@@ -2736,7 +2736,8 @@ async function reviserLecon(l, rec) {
 }
 
 /* ============================ VIDÉOS D'AIDE ET DÉMO ============================
-   Les vidéos sont des fichiers à côté de l'application (dossier videos/), lus à la demande.
+   Les vidéos sont des fichiers à côté de l'application, lus à la demande. Elles sont trouvées
+   dans le dossier videos/ ou directement à côté de index.html (selon l'endroit où elles ont été déposées).
    ============================================================================== */
 const VIDEOS_AIDE = [
   { id: 'markaz', titre: 'Créer le compte de votre markaz', pour: 'Fondateurs', duree: '2 min 33', desc: 'Code de création, informations du centre et du fondateur, code du centre, première connexion, menu et paramètres.', roles: ['fondateur'] },
@@ -2744,15 +2745,24 @@ const VIDEOS_AIDE = [
   { id: 'eleve', titre: 'Utiliser son compte élève', pour: 'Élèves et parents', duree: '3 min 34', desc: 'Leçon du jour, écoute du récitateur, restitution, corrections, révision hors connexion, programme, paiements, profil et compagnon.', roles: ['eleve', 'fondateur', 'enseignant', 'directeur', 'comptable'] },
   { id: 'enseignant', titre: 'Utiliser son compte enseignant', pour: 'Enseignants', duree: '3 min 41', desc: 'Corriger les restitutions, suivre ses élèves, programmation, bulletins de paie et compagnon.', roles: ['enseignant', 'directeur', 'fondateur'] }
 ];
-const fichierVideo = v => `videos/iqra-${v.id}.mp4`, afficheVideo = v => `videos/iqra-${v.id}.jpg`;
+const DOSSIERS_VIDEO = ['videos/', '', 'Vidéos/', 'Videos/'];   // le lecteur essaie chaque emplacement dans l'ordre
+const sourcesVideo = v => DOSSIERS_VIDEO.map(d => `<source src="${encodeURI(d)}iqra-${v.id}.mp4" type="video/mp4">`).join('');
+function affichesVideos(z) {                                       // image d'affiche : premier emplacement qui répond
+  $$('video[data-af]', z).forEach(vd => {
+    let i = 0;
+    const essai = () => { if (i >= DOSSIERS_VIDEO.length) return; const src = encodeURI(DOSSIERS_VIDEO[i++]) + 'iqra-' + vd.dataset.af + '.jpg', im = new Image(); im.onload = () => { vd.poster = src; }; im.onerror = essai; im.src = src; };
+    essai();
+  });
+}
 function htmlVideos(liste) {
   return `<div class="liste">${liste.map(v => `<div class="carte" style="margin-bottom:0"><div class="entre"><div><b>${esc(v.titre)}</b><div class="aide">${esc(v.pour)}${v.duree ? ' · ' + esc(v.duree) : ''}</div></div><span class="badge">🎬</span></div>
-    <video controls playsinline preload="none" poster="${afficheVideo(v)}" style="width:100%;max-height:70vh;background:#0a3428;border-radius:12px;margin-top:10px"><source src="${fichierVideo(v)}" type="video/mp4"></video>
+    <video controls playsinline preload="none" data-af="${v.id}" style="width:100%;max-height:70vh;background:#0a3428;border-radius:12px;margin-top:10px">${sourcesVideo(v)}</video>
     <p class="aide mb0">${esc(v.desc)}</p></div>`).join('')}</div>`;
 }
 /* Démo : toutes les vidéos, depuis la page de connexion */
 function ouvrirDemo() {
   ouvrirModale('🎬 Démo — IQRA en vidéo', `<p class="aide">Découvrez IQRA en quelques minutes : création d'un markaz, inscription d'un élève, compte de l'élève et compte de l'enseignant.</p>${htmlVideos(VIDEOS_AIDE)}`, { large: true, surFermeture: () => $$('#modales video').forEach(x => x.pause()) });
+  affichesVideos(document.getElementById('modales'));
 }
 /* Dans l'application : les vidéos utiles au rôle de la personne */
 VUES.aide = z => {
@@ -2760,6 +2770,7 @@ VUES.aide = z => {
   z.innerHTML = `<div class="titre-vue"><h2>Vidéos d'aide</h2></div>
     ${S.horsLigne ? '<div class="alerte att">Les vidéos se regardent avec une connexion Internet.</div>' : ''}
     ${htmlVideos(l)}${estFondateur() || !autres.length ? '' : `<details class="mt"><summary class="aide" style="cursor:pointer">Autres vidéos</summary><div class="mt">${htmlVideos(autres)}</div></details>`}`;
+  affichesVideos(z);
 };
 
 /* ============================ MENSUALITÉS ============================ */

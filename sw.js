@@ -1,5 +1,5 @@
 /* IQRA — service worker. Incrémenter CACHE_VERSION à chaque livraison. */
-const CACHE_VERSION = 'iqra-v6-20261209';
+const CACHE_VERSION = 'iqra-v7-20261211';
 const CACHE_EXT = 'iqra-ext-v1';                         // bibliothèques Firebase et polices : gardées hors connexion
 const COQUILLE = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon-maskable-192.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'favicon.png'];
 // Messages vocaux des rappels (voix off naturelle) : disponibles même sans Internet
@@ -15,7 +15,7 @@ self.addEventListener('fetch', e => {
     return;
   }
   if (url.origin !== location.origin) return;           // base Firebase, audio du Coran, texte : jamais interceptés ici
-  if (url.pathname.includes('/videos/')) return;         // vidéos d'aide : lues directement, jamais stockées
+  if (/\.mp4$/i.test(url.pathname) || url.pathname.includes('/videos/')) return;   // vidéos d'aide : lues directement, jamais stockées
   if (url.pathname.includes('/voix/')) {                 // messages vocaux : cache d'abord
     e.respondWith(caches.match(req, { ignoreSearch: true }).then(r => r || fetch(req).then(n => { if (n.ok) { const c2 = n.clone(); caches.open(CACHE_VERSION).then(c => c.put(req, c2)); } return n; })));
     return;
