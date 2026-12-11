@@ -116,6 +116,8 @@ a{color:var(--vert2)}
 .logo-iqra.grand img{width:136px;height:136px;object-fit:contain}
 .landing .verset{font-family:var(--quran);direction:rtl;text-align:center;color:var(--or);font-size:22px;margin:12px 0 18px}
 .landing .lien{background:none;border:0;color:var(--vert2);font-weight:600;cursor:pointer;padding:8px 0;text-decoration:underline}
+.demo{display:flex;align-items:center;gap:12px;margin-top:16px;padding:12px 14px;border-radius:14px;background:linear-gradient(135deg,#f6ecd4,#fffaf0);border:1px solid #e6d3a3;cursor:pointer}
+.demo:hover{filter:brightness(.98)}
 .pied{font-size:11.5px;color:var(--gris);text-align:center;margin-top:16px}
 
 /* ---------- Structure principale ---------- */
@@ -253,7 +255,7 @@ audio{width:100%;margin:8px 0}
    Application HTML mono-fichier · Firebase Realtime Database
    ===================================================================== */
 'use strict';
-const IQRA_VERSION = '2026.12.09-4';
+const IQRA_VERSION = '2026.12.09-5';
 
 /* ---------------------------------------------------------------------
    CONFIGURATION FIREBASE — projet « iqra-f7c12 » (Realtime Database, Europe-ouest)
@@ -799,6 +801,7 @@ function memoriserCentre(code, nom, login) {
 }
 
 /* ============================ ÉCRAN D'ACCUEIL ============================ */
+const blocDemo = () => `<div class="demo" onclick="ouvrirDemo()" role="button" tabindex="0"><div style="font-size:26px">🎬</div><div style="flex:1"><b>Démo : IQRA en vidéo</b><div class="aide">Créer un markaz · Inscrire un élève · Compte élève · Compte enseignant</div></div><span style="font-size:20px;color:var(--vert2)">▶</span></div>`;
 function logoHTML(compact) {
   if (!compact) return `<div class="logo-iqra grand"><img src="${LOGO_IQRA}" alt="IQRA — Apprendre le Coran en Ligne"></div>`;
   return `<div class="logo-iqra"><img class="m" src="${LOGO_IQRA}" alt="IQRA"><div><div class="t">IQRA</div><div class="s">Apprendre le Coran en Ligne</div></div></div>`;
@@ -815,6 +818,7 @@ function ecranAccueil(msg) {
     <button class="btn plein" id="btn-acceder">Accéder au centre</button>
     ${memo.length ? `<div class="mt"><div class="aide" style="margin-bottom:6px">Centres utilisés sur cet appareil :</div><div class="liste">${memo.map(m => `<button class="item" style="cursor:pointer;text-align:left" data-code="${esc(m.code)}"><div class="avatar">🕌</div><div class="corps"><div class="nom">${esc(m.nom)}</div><div class="sous">Code ${esc(m.code)}</div></div></button>`).join('')}</div></div>` : ''}
     <div style="text-align:center;margin-top:10px"><button class="lien" id="btn-creer">Créer un nouveau centre</button></div>
+    ${blocDemo()}
     <div class="pied">IQRA · version ${IQRA_VERSION}</div>
   </div></div>`;
   const inp = $('#code-centre');
@@ -854,6 +858,7 @@ function ecranConnexion(cid, info) {
     <button class="btn plein" id="cx-ok">Se connecter</button>
     <div style="text-align:center;margin-top:10px"><button class="lien" id="cx-retour">← Changer de centre</button></div>
     <div class="pied">Les élèves se connectent avec leur matricule et le mot de passe remis à l'inscription.</div>
+    ${blocDemo()}
   </div></div>`;
   const ok = async () => {
     const btn = $('#cx-ok'); btn.disabled = true; btn.textContent = 'Connexion…';
@@ -1104,7 +1109,8 @@ const MODULES = [
   { id: 'e_programme', lib: 'Mon programme', ico: '🗓️', eleve: 1, compteur: () => decisionsNonVues() },
   { id: 'e_paiements', lib: 'Mes paiements', ico: '🧾', eleve: 1 },
   { id: 'e_profil', lib: 'Mon profil', ico: '👤', eleve: 1 },
-  { id: 'compagnon', lib: 'Mon compagnon', ico: '🤲', tous: 1 }
+  { id: 'compagnon', lib: 'Mon compagnon', ico: '🤲', tous: 1 },
+  { id: 'aide', lib: "Vidéos d'aide", ico: '🎬', tous: 1 }
 ];
 function moduleVisible(m) {
   if (!S.u) return false;
@@ -1164,6 +1170,7 @@ function aller(vue, param = null) {
   if (S.vue === 'e_lecon' && vue !== 'e_lecon') Lecteur.arreter();
   if (S.vue === 'e_restitution' && vue !== 'e_restitution') Enregistreur.annuler();
   if (S.vue === 'e_revision' || S.vue === 'compagnon') Lecteur.arreter();
+  if (S.vue === 'aide') $$('#vue video').forEach(x => x.pause());
   S.vue = vue; S.param = param; fermerTiroir(); rendreVue(true); window.scrollTo(0, 0);
 }
 let _minuterieRendu = null, _renduEnAttente = false;
@@ -2348,36 +2355,24 @@ const nomParle = () => { const p = profilUtilisateur(); return `${capitaliser(p.
 const heureParlee = hhmm => { const [h, m] = hhmm.split(':').map(Number); return h + ' heures' + (m ? ' ' + m : ''); };
 const hm = dec => { let t = Math.round(dec * 60) % 1440; return pad(Math.floor(t / 60)) + ':' + pad(t % 60); };
 
-/* ---------- Voix (synthèse vocale de l'appareil) ---------- */
+/* ---------- Voix off naturelle : messages vocaux enregistrés (voix d'homme / voix de femme) ---------- */
 const Voix = {
-  liste: [], attente: null,
-  init() {
-    if (!('speechSynthesis' in window)) return;
-    const c = () => { this.liste = speechSynthesis.getVoices().filter(v => /^fr/i.test(v.lang)); }; c();
-    try { speechSynthesis.onvoiceschanged = c; } catch (e) { }
-  },
-  choisir(sexe) {
-    const H = /(thomas|paul|henri|claude|nicolas|daniel|antoine|jean|guillaume|mathieu|g[ée]rard|r[ée]mi|yves|fabrice|alain|jacques|\bmale\b|homme|frd|-m\d)/i;
-    const F = /(am[ée]lie|audrey|aur[ée]lie|marie|julie|denise|hortense|c[ée]line|sylvie|virginie|l[ée]a\b|chantal|[ée]lo[iï]se|vivienne|female|femme|frc|frf|vlf|-f\d)/i;
-    const fr = this.liste.length ? this.liste : ('speechSynthesis' in window ? speechSynthesis.getVoices().filter(v => /^fr/i.test(v.lang)) : []);
-    const v = fr.find(x => (sexe === 'F' ? F : H).test(x.name + ' ' + x.voiceURI));
-    return { voix: v || fr.find(x => /fr[-_]FR/i.test(x.lang)) || fr[0] || null, ajuste: !v };
-  },
-  dire(texte, sexe) {
-    if (!('speechSynthesis' in window) || !texte) return false;
+  audio: null, attente: null,
+  init() { },
+  genre: sexe => sexe === 'F' ? 'femme' : 'homme',
+  jouer(cle, sexe) {
+    if (!cle) return false;
     try {
-      speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(texte), c = this.choisir(sexe);
-      if (c.voix) u.voice = c.voix; u.lang = c.voix ? c.voix.lang : 'fr-FR'; u.rate = 0.9;
-      u.pitch = c.ajuste ? (sexe === 'F' ? 1.3 : 0.7) : 1;   // aucune voix du bon sexe installée : on adapte le timbre
-      let parti = false; u.onstart = () => { parti = true; };
-      speechSynthesis.speak(u);
-      // certains navigateurs refusent de parler avant un premier geste : on parlera au prochain toucher
-      setTimeout(() => { if (!parti && !speechSynthesis.speaking) { this.attente = [texte, sexe]; document.addEventListener('pointerdown', () => { const a = this.attente; this.attente = null; if (a) this.dire(a[0], a[1]); }, { once: true }); } }, 1500);
+      this.taire();
+      const a = this.audio = new Audio(`voix/${this.genre(sexe)}/${cle}.mp3`);
+      a.play().catch(() => {             // lecture refusée avant un premier geste : on jouera au prochain toucher
+        this.attente = [cle, sexe, Date.now()];
+        document.addEventListener('pointerdown', () => { const x = this.attente; this.attente = null; if (x && Date.now() - x[2] < 120000) this.jouer(x[0], x[1]); }, { once: true });
+      });
       return true;
     } catch (e) { return false; }
   },
-  taire() { try { speechSynthesis.cancel(); } catch (e) { } }
+  taire() { if (this.audio) { try { this.audio.pause(); } catch (e) { } this.audio = null; } }
 };
 
 /* ---------- Heures de prière (calcul astronomique, sans Internet) ---------- */
@@ -2408,7 +2403,7 @@ function heuresPriere(date, lat, lng, methode = 'MWL', hanafi = false, ajust = {
 }
 
 /* ---------- Réglages du compagnon (par utilisateur, suivent la personne sur tous ses appareils) ---------- */
-const REGLAGES_DEFAUT = { voix: true, accueil: true, revision: { actif: true, heures: ['07:00', '20:00'] }, priere: { actif: true, ville: 'Conakry', lat: 9.5370, lng: -13.6773, methode: 'MWL', hanafi: false, ajust: {} }, adhkar: { matin: true, soir: true } };
+const REGLAGES_DEFAUT = { voix: true, revision: { actif: true, heures: ['07:00', '20:00'] }, priere: { actif: true, ville: 'Conakry', lat: 9.5370, lng: -13.6773, methode: 'MWL', hanafi: false, ajust: {} }, adhkar: { matin: true, soir: true } };
 function reglagesCompagnon() {
   const r = (S.c && S.c.compagnon && S.c.compagnon[S.u.login]) || {};
   const d = clone(REGLAGES_DEFAUT);
@@ -2444,26 +2439,27 @@ function messageRappel(ev) {
   if (ev.type === 'revision') {
     const e = moi(), l = e && leconCourante(e.id), res = e && estJour(e, 'res');
     const lib = l ? `${souratesLecon(l).map(nomSourate).join(' et ')}, page ${l.page}, lignes ${l.de} à ${l.a}` : '';
-    return { titre: '📖 Révision de votre leçon', vue: 'e_lecon', court: lib ? 'Leçon : ' + lib : 'Ouvrez IQRA pour réviser.',
+    const app = e && estJour(e, 'app'), clip = app && res ? 'rev_app_res' : res ? 'rev_res' : app ? 'rev_app' : 'rev';
+    return { clip, titre: '📖 Révision de votre leçon', vue: 'e_lecon', court: lib ? 'Leçon : ' + lib : 'Ouvrez IQRA pour réviser.',
       texte: `Assalamou alaykoum ${nom}. C'est l'heure de réviser votre leçon${lib ? ' : ' + lib : ''}. ${res ? "Aujourd'hui est un jour de restitution : récitez votre leçon et envoyez-la à votre professeur." : 'Écoutez la lecture de référence, puis récitez de mémoire.'} Qu'Allah vous facilite.` };
   }
-  if (ev.type === 'priere') return { titre: `🕌 Prière de ${NOMS_PRIERE[ev.cle]} — ${ev.heure}`, vue: 'compagnon', court: "C'est l'heure de la prière.", texte: `Assalamou alaykoum ${nom}. C'est l'heure de la prière de ${NOMS_PRIERE[ev.cle].replace(' (Fajr)', '')}. Qu'Allah accepte votre prière.` };
-  if (ev.type === 'adhkar') return { titre: `🤲 Invocations du ${ev.moment}`, vue: 'compagnon', adhkar: ev.moment, court: `Le moment des invocations du ${ev.moment}.`, texte: `${nom}, c'est le moment des invocations du ${ev.moment}. Ouvrez IQRA pour les lire. Qu'Allah vous protège.` };
+  if (ev.type === 'priere') return { clip: 'pr_' + ev.cle, titre: `🕌 Prière de ${NOMS_PRIERE[ev.cle]} — ${ev.heure}`, vue: 'compagnon', court: "C'est l'heure de la prière.", texte: `Assalamou alaykoum ${nom}. C'est l'heure de la prière de ${NOMS_PRIERE[ev.cle].replace(' (Fajr)', '')}. Qu'Allah accepte votre prière.` };
+  if (ev.type === 'adhkar') return { clip: 'adh_' + ev.moment, titre: `🤲 Invocations du ${ev.moment}`, vue: 'compagnon', adhkar: ev.moment, court: `Le moment des invocations du ${ev.moment}.`, texte: `${nom}, c'est le moment des invocations du ${ev.moment}. Ouvrez IQRA pour les lire. Qu'Allah vous protège.` };
   const x = ev.entree, t = TYPES_EMPLOI[x.type] || 'Activité';
-  return { titre: `🗓️ ${t} : ${x.libelle || ''} à ${x.debut}`, vue: 'compagnon', court: `${t} à ${x.debut}${x.lieu ? ' — ' + x.lieu : ''}`, texte: `Assalamou alaykoum ${nom}. Votre ${t.toLowerCase()}${x.libelle ? ' « ' + x.libelle + ' »' : ''} commence à ${heureParlee(x.debut)}${num(x.rappel) ? ', dans ' + num(x.rappel) + ' minutes' : ''}. ${f ? 'Soyez prête' : 'Soyez prêt'}, qu'Allah vous facilite.` };
+  return { clip: 'emp_' + (TYPES_EMPLOI[x.type] ? x.type : 'autre'), titre: `🗓️ ${t} : ${x.libelle || ''} à ${x.debut}`, vue: 'compagnon', court: `${t} à ${x.debut}${x.lieu ? ' — ' + x.lieu : ''}`, texte: `Assalamou alaykoum ${nom}. Votre ${t.toLowerCase()}${x.libelle ? ' « ' + x.libelle + ' »' : ''} commence à ${heureParlee(x.debut)}${num(x.rappel) ? ', dans ' + num(x.rappel) + ' minutes' : ''}. ${f ? 'Soyez prête' : 'Soyez prêt'}, qu'Allah vous facilite.` };
 }
 
 /* ---------- Moteur de rappels (fonctionne tant que l'application est ouverte ou en arrière-plan) ---------- */
 const Compagnon = {
-  minuterie: null, accueilFait: false,
+  minuterie: null, debut: 0,
   cleFaits() { return `iqra_rappels_${S.cid}_${S.u.login}_${auj()}`; },
   faits() { try { return JSON.parse(localStorage.getItem(this.cleFaits()) || '[]'); } catch (e) { return []; } },
   marquer(id) { const f = this.faits(); f.push(id); try { localStorage.setItem(this.cleFaits(), JSON.stringify(f)); } catch (e) { } },
   demarrer() {
-    this.arreter(); Voix.init();
+    this.arreter(); Voix.init(); this.debut = Date.now();
     this.minuterie = setInterval(() => this.verifier(), 20000);
     this._vis = () => { if (!document.hidden) this.verifier(); }; document.addEventListener('visibilitychange', this._vis);
-    setTimeout(() => { this.accueil(); this.verifier(); }, 2500);
+    setTimeout(() => this.verifier(), 2500);
   },
   arreter() { clearInterval(this.minuterie); if (this._vis) document.removeEventListener('visibilitychange', this._vis); Voix.taire(); },
   verifier() {
@@ -2477,26 +2473,8 @@ const Compagnon = {
   declencher(ev) {
     const m = messageRappel(ev), cfg = reglagesCompagnon();
     carteRappel(m); notifierSysteme(m, ev.id);
-    if (cfg.voix) Voix.dire(m.texte, profilUtilisateur().sexe);
-  },
-  accueil(force = false) {
-    const cfg = reglagesCompagnon(); if (!force && (this.accueilFait || !cfg.accueil)) return; this.accueilFait = true;
-    const nom = nomParle(), parts = [`Assalamou alaykoum ${nom}.`];
-    if (estEleve()) {
-      const e = moi(), l = leconCourante(e.id);
-      if (S.horsLigne) parts.push("Vous êtes hors connexion : vous pouvez réviser vos leçons déjà téléchargées.");
-      else if (l) parts.push(`Votre leçon : ${souratesLecon(l).map(nomSourate).join(' et ')}, page ${l.page}, lignes ${l.de} à ${l.a}.`);
-      if (estJour(e, 'res')) parts.push("Aujourd'hui est un jour de restitution.");
-    }
-    if (estFondateur()) {
-      const auj_ = emploisDe(S.u.login).filter(x => +x.jour === new Date().getDay());
-      if (auj_.length) parts.push(`Aujourd'hui, ${auj_.length === 1 ? 'vous avez une activité' : 'vous avez ' + auj_.length + ' activités'} : ${auj_.map(x => (TYPES_EMPLOI[x.type] || '').toLowerCase() + ' à ' + heureParlee(x.debut)).join(', ')}.`);
-      const att = restitutionsAttente().length, dem = demandesAttente().length;
-      if (att) parts.push(`${att} restitution${att > 1 ? 's attendent' : ' attend'} une correction.`);
-      if (dem) parts.push(`${dem} demande${dem > 1 ? 's' : ''} d'élève${dem > 1 ? 's attendent' : ' attend'} votre approbation.`);
-    }
-    if (cfg.priere.actif) { const p = prochainePriere(); if (p) parts.push(`Prochaine prière : ${NOMS_PRIERE[p.cle].replace(' (Fajr)', '')} à ${heureParlee(p.heure)}.`); }
-    if (cfg.voix || force) Voix.dire(parts.join(' '), profilUtilisateur().sexe);
+    // la voix ne parle que pour un rappel qui arrive pendant l'utilisation — jamais au moment de la connexion
+    if (cfg.voix && ev.quand.getTime() >= (this.debut || 0) - 60000) Voix.jouer(m.clip, profilUtilisateur().sexe);
   }
 };
 window.Compagnon = Compagnon;
@@ -2512,7 +2490,7 @@ function carteRappel(m) {
   document.body.appendChild(z);
   const fermer = () => { z.remove(); };
   $('.fermer', z).onclick = fermer;
-  $('[data-reecouter]', z).onclick = () => Voix.dire(m.texte, profilUtilisateur().sexe);
+  $('[data-reecouter]', z).onclick = () => Voix.jouer(m.clip, profilUtilisateur().sexe);
   $('[data-ouvrir]', z).onclick = () => { fermer(); if (m.adhkar) { aller('compagnon'); setTimeout(() => ouvrirAdhkar(m.adhkar), 200); } else aller(m.vue); };
   setTimeout(() => { if (z.isConnected) z.remove(); }, 120000);
 }
@@ -2553,16 +2531,14 @@ VUES.compagnon = z => {
   const cfg = reglagesCompagnon(), p = profilUtilisateur(), t = prieresDuJour(), proch = prochainePriere();
   const perm = 'Notification' in window ? Notification.permission : 'indisponible';
   const faits = Compagnon.faits(), now = new Date(), evs = evenementsDuJour();
-  const voixInfo = Voix.choisir(p.sexe);
   z.innerHTML = `<div class="titre-vue"><h2>Mon compagnon</h2></div>
     <div class="carte" style="background:linear-gradient(135deg,#0f4c3a,#17694f);color:#fff"><div style="opacity:.85">Assalamou alaykoum</div><div style="font-size:22px;font-weight:700">${esc(nomParle())}</div>
       <div class="mt">🕌 Prochaine prière : <b>${NOMS_PRIERE[proch.cle]} à ${proch.heure}</b></div>
-      <div class="flex mt"><button class="btn petit or" id="cp-ecoute">🔊 Écouter mon message du jour</button></div></div>
+</div>
     <div class="carte" id="cp-gen"><h3>Voix et notifications</h3>
       <label class="flex"><input type="checkbox" name="voix" ${cfg.voix ? 'checked' : ''}> Lire les rappels à voix haute (voix ${p.sexe === 'F' ? 'féminine' : 'masculine'})</label>
-      <label class="flex mt"><input type="checkbox" name="accueil" ${cfg.accueil ? 'checked' : ''}> Message vocal d'accueil à l'ouverture</label>
-      <p class="aide">${!('speechSynthesis' in window) ? 'La lecture vocale n’est pas disponible sur ce navigateur.' : voixInfo.voix ? `Voix utilisée : ${esc(voixInfo.voix.name)}${voixInfo.ajuste ? ' (timbre adapté : aucune voix ' + (p.sexe === 'F' ? 'féminine' : 'masculine') + ' française installée)' : ''}.` : 'Aucune voix française installée : ajoutez-en une dans les réglages de synthèse vocale du téléphone.'}</p>
-      <div class="flex"><button class="btn petit sec" id="cp-test">🔊 Tester la voix</button>${perm === 'granted' ? '<span class="badge">🔔 Notifications autorisées</span>' : perm === 'denied' ? '<span class="badge rouge">Notifications bloquées dans le navigateur</span>' : perm === 'default' ? '<button class="btn petit" id="cp-notif">🔔 Autoriser les notifications</button>' : ''}</div>
+      <p class="aide">Les rappels sont dits par une voix off naturelle — ${p.sexe === 'F' ? 'voix de femme' : 'voix d’homme'} — et s'affichent aussi par écrit avec votre nom. Rien n'est lu automatiquement à la connexion.</p>
+      <div class="flex"><button class="btn petit sec" id="cp-test">🔊 Écouter un exemple</button>${perm === 'granted' ? '<span class="badge">🔔 Notifications autorisées</span>' : perm === 'denied' ? '<span class="badge rouge">Notifications bloquées dans le navigateur</span>' : perm === 'default' ? '<button class="btn petit" id="cp-notif">🔔 Autoriser les notifications</button>' : ''}</div>
       <div class="alerte info mt" style="margin-bottom:0">Les rappels sonnent quand IQRA est ouverte ou en arrière-plan sur votre téléphone. Gardez l'application ouverte (installée sur l'écran d'accueil) pour ne rien manquer.</div></div>
     ${estEleve() ? `<div class="carte" id="cp-rev"><h3>📖 Rappels de révision</h3><label class="flex"><input type="checkbox" name="actif" ${cfg.revision.actif ? 'checked' : ''}> Me rappeler de réviser ma leçon</label>
       <div class="grille mt"><div class="champ"><label>1er rappel</label><input type="time" name="h1" value="${esc(cfg.revision.heures[0] || '')}"></div><div class="champ"><label>2e rappel</label><input type="time" name="h2" value="${esc(cfg.revision.heures[1] || '')}"></div><div class="champ"><label>3e rappel (facultatif)</label><input type="time" name="h3" value="${esc(cfg.revision.heures[2] || '')}"></div></div></div>` : ''}
@@ -2579,8 +2555,7 @@ VUES.compagnon = z => {
       <div class="flex mt"><button class="btn petit" onclick="ouvrirAdhkar('matin')">☀️ Invocations du matin</button><button class="btn petit" onclick="ouvrirAdhkar('soir')">🌙 Invocations du soir</button></div></div>
     ${estFondateur() ? htmlEmploi() : ''}
     <div class="carte"><h3>Mes rappels d'aujourd'hui</h3><div class="liste">${evs.map(ev => { const m = messageRappel(ev), passe = ev.quand <= now; return `<div class="item" style="${passe ? 'opacity:.6' : ''}"><div class="avatar" style="width:52px;height:40px;border-radius:10px;font-size:13px">${pad(ev.quand.getHours())}:${pad(ev.quand.getMinutes())}</div><div class="corps"><div class="nom">${esc(m.titre)}</div><div class="sous">${esc(m.court || '')}</div></div>${faits.includes(ev.id) ? '<span class="badge">✔ Fait</span>' : passe ? '<span class="badge gris">Passé</span>' : '<span class="badge or">À venir</span>'}</div>`; }).join('') || '<div class="vide">Aucun rappel aujourd’hui.</div>'}</div></div>`;
-  $('#cp-ecoute', z).onclick = () => Compagnon.accueil(true);
-  $('#cp-test', z).onclick = () => Voix.dire(`Assalamou alaykoum ${nomParle()}. Je suis votre compagnon IQRA. Je vous rappellerai vos révisions, vos prières et vos invocations.`, p.sexe);
+  $('#cp-test', z).onclick = () => Voix.jouer('test', p.sexe);
   if ($('#cp-notif', z)) $('#cp-notif', z).onclick = async () => { try { const r = await Notification.requestPermission(); toast(r === 'granted' ? 'Notifications autorisées.' : 'Notifications refusées.', r === 'granted' ? 'ok' : 'err'); rendreVue(true); } catch (e) { } };
   const enreg = async maj => { if (await sauverReglages(maj)) toast('Réglage enregistré.', 'ok'); };
   $$('#cp-gen input', z).forEach(i => i.onchange = () => enreg({ [i.name]: i.checked }));
@@ -2759,6 +2734,33 @@ async function reviserLecon(l, rec) {
     etatLeconHorsLigne(l, rec).then(et => { const ze = $('#rv-etat', z); if (ze) ze.innerHTML = htmlEtatHL(et); if (enLigne() && et.n < et.total) telechargerLecon(l, rec, ze); });
   } catch (er) { $('#rv-texte', z).innerHTML = `<div class="alerte err">${esc(er.message)}</div>`; }
 }
+
+/* ============================ VIDÉOS D'AIDE ET DÉMO ============================
+   Les vidéos sont des fichiers à côté de l'application (dossier videos/), lus à la demande.
+   ============================================================================== */
+const VIDEOS_AIDE = [
+  { id: 'markaz', titre: 'Créer le compte de votre markaz', pour: 'Fondateurs', duree: '2 min 33', desc: 'Code de création, informations du centre et du fondateur, code du centre, première connexion, menu et paramètres.', roles: ['fondateur'] },
+  { id: 'inscription', titre: 'Inscrire un élève', pour: 'Fondateurs et secrétariat', duree: '3 min 03', desc: 'Identité, filiation, inscription et reçu, programme, accès de l’élève.', roles: ['fondateur', 'comptable', 'directeur'] },
+  { id: 'eleve', titre: 'Utiliser son compte élève', pour: 'Élèves et parents', duree: '3 min 34', desc: 'Leçon du jour, écoute du récitateur, restitution, corrections, révision hors connexion, programme, paiements, profil et compagnon.', roles: ['eleve', 'fondateur', 'enseignant', 'directeur', 'comptable'] },
+  { id: 'enseignant', titre: 'Utiliser son compte enseignant', pour: 'Enseignants', duree: '3 min 41', desc: 'Corriger les restitutions, suivre ses élèves, programmation, bulletins de paie et compagnon.', roles: ['enseignant', 'directeur', 'fondateur'] }
+];
+const fichierVideo = v => `videos/iqra-${v.id}.mp4`, afficheVideo = v => `videos/iqra-${v.id}.jpg`;
+function htmlVideos(liste) {
+  return `<div class="liste">${liste.map(v => `<div class="carte" style="margin-bottom:0"><div class="entre"><div><b>${esc(v.titre)}</b><div class="aide">${esc(v.pour)}${v.duree ? ' · ' + esc(v.duree) : ''}</div></div><span class="badge">🎬</span></div>
+    <video controls playsinline preload="none" poster="${afficheVideo(v)}" style="width:100%;max-height:70vh;background:#0a3428;border-radius:12px;margin-top:10px"><source src="${fichierVideo(v)}" type="video/mp4"></video>
+    <p class="aide mb0">${esc(v.desc)}</p></div>`).join('')}</div>`;
+}
+/* Démo : toutes les vidéos, depuis la page de connexion */
+function ouvrirDemo() {
+  ouvrirModale('🎬 Démo — IQRA en vidéo', `<p class="aide">Découvrez IQRA en quelques minutes : création d'un markaz, inscription d'un élève, compte de l'élève et compte de l'enseignant.</p>${htmlVideos(VIDEOS_AIDE)}`, { large: true, surFermeture: () => $$('#modales video').forEach(x => x.pause()) });
+}
+/* Dans l'application : les vidéos utiles au rôle de la personne */
+VUES.aide = z => {
+  const l = VIDEOS_AIDE.filter(v => v.roles.includes(S.u.role)).sort((a, b) => (b.roles[0] === S.u.role) - (a.roles[0] === S.u.role)), autres = VIDEOS_AIDE.filter(v => !l.includes(v));
+  z.innerHTML = `<div class="titre-vue"><h2>Vidéos d'aide</h2></div>
+    ${S.horsLigne ? '<div class="alerte att">Les vidéos se regardent avec une connexion Internet.</div>' : ''}
+    ${htmlVideos(l)}${estFondateur() || !autres.length ? '' : `<details class="mt"><summary class="aide" style="cursor:pointer">Autres vidéos</summary><div class="mt">${htmlVideos(autres)}</div></details>`}`;
+};
 
 /* ============================ MENSUALITÉS ============================ */
 function paiementsDe(eid) { return Object.entries((S.c.paiements && S.c.paiements[eid]) || {}).map(([id, p]) => Object.assign({ id, eleveId: eid }, p)).sort((a, b) => (b.date || '').localeCompare(a.date || '')); }

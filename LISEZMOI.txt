@@ -1,4 +1,4 @@
-IQRA — Apprendre le Coran en Ligne (version 2026.12.09-4)
+IQRA — Apprendre le Coran en Ligne (version 2026.12.09-5)
 ==========================================================
 
 Base de données : Firebase Realtime Database, projet « iqra-f7c12 »
@@ -9,7 +9,13 @@ Fichiers à déployer ensemble (Firebase Hosting ou tout hébergement HTTPS) :
   index.html, sw.js, manifest.json,
   icon-192.png, icon-512.png, icon-maskable-192.png, icon-maskable-512.png,
   apple-touch-icon.png, favicon.png
+  voix/   : messages vocaux des rappels (voix d'homme et voix de femme, 1,4 Mo)
+  videos/ : les 4 vidéos d'aide et leurs affiches (Démo de la page de connexion
+            et menu « Vidéos d'aide »)
   (les icônes portent le logo IQRA : c'est l'icône de l'application installée)
+Les dossiers voix/ et videos/ doivent rester à côté de index.html.
+Firebase Hosting gratuit (Spark) : 10 Go stockés, environ 360 Mo de vidéo servis
+par jour ; chaque vidéo regardée en entier consomme 9 à 13 Mo.
 logo-iqra.png : le logo en grand format (1024 px, fond transparent), pour vos impressions.
 
 À faire une seule fois :
