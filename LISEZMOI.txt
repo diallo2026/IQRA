@@ -1,4 +1,4 @@
-IQRA — Apprendre le Coran en Ligne (version 2026.12.17-3)
+IQRA — Apprendre le Coran en Ligne (version 2026.12.17-5)
 ==========================================================
 
 Base de données : Firebase Realtime Database, projet « iqra-f7c12 »
@@ -66,6 +66,12 @@ Sans cela, le concepteur ne peut pas enregistrer le tarif ni les factures de lic
    - Onglet « Licences » : tarif mensuel (le même pour tous) et mois de départ ; pour chaque
      markaz, « 🧾 Licence » liste les mois : « Marquer payée » (facture numérotée LIC-…,
      imprimable) ou « Marquer impayée ». Relance par WhatsApp.
+   - Identifiant et mot de passe de chaque fondateur : affichés dans la liste des centres ;
+     « 🔒 Mot de passe » permet de les envoyer par WhatsApp ou d'en définir un nouveau.
+     Les mots de passe sont chiffrés : seul le concepteur peut les lire (aucun mot de passe en
+     clair dans la base). Ceux créés avant cette version apparaissent à la prochaine connexion
+     du fondateur. Gardez bien le mot de passe concepteur : sans lui, le coffre ne s'ouvre pas
+     (il faudrait alors définir de nouveaux mots de passe aux fondateurs).
 2. Invocations et rappels sans Internet
    - Le fondateur et le personnel ont maintenant « Mon compagnon » hors connexion : rappels,
      voix off et invocations continuent.
@@ -92,3 +98,9 @@ Sans cela, le concepteur ne peut pas enregistrer le tarif ni les factures de lic
    - L'élève voit « 📚 Mes formations » : sa leçon, le lecteur du cours, « ✅ J'ai terminé ».
      Sans cours dans sa langue, le cours en arabe du même livre lui est proposé.
    Les cours restent sur leurs sites : il faut Internet pour les écouter.
+   - Formations → Réglages → « Nos savants sur Telegram et YouTube » : collez une fois le lien
+     du groupe Telegram et de la chaîne YouTube d'Oustaz Alhousseini Bah (Dakar), de
+     Dr Mamadou Oury Barry et de Dr Tahir Diallo. Les élèves de langue poular les retrouvent
+     dans « Mes formations ». Pour un livre, « ➕ Ajouter un cours » accepte aussi les liens
+     Telegram : un lien de groupe s'ouvre dans Telegram ; des liens de messages
+     (https://t.me/chaine/45, un par leçon) sont lus dans IQRA quand la chaîne est publique.

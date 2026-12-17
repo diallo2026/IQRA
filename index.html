@@ -87,6 +87,7 @@ a{color:var(--vert2)}
 .onglets button.actif{background:var(--vert);color:#fff;border-color:var(--vert)}
 .jauge{height:8px;border-radius:8px;background:var(--vert3);overflow:hidden;margin-top:6px}.jauge span{display:block;height:100%;background:var(--vert)}
 .cadre-cours{position:relative;width:100%;padding-top:62%;border-radius:12px;overflow:hidden;background:#000;margin:8px 0}.cadre-cours iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.cadre-tg{margin:8px 0;border-radius:12px;overflow:hidden;border:1px solid var(--ligne);background:#fff}.cadre-tg iframe{width:100%;height:420px;border:0;display:block}
 .jours{display:flex;gap:6px;flex-wrap:wrap}
 .jours label{display:flex;align-items:center;gap:4px;border:1px solid var(--ligne);border-radius:20px;padding:6px 11px;background:#fff;cursor:pointer;font-size:13px}
 .jours label.coche{background:var(--vert);color:#fff;border-color:var(--vert)}
@@ -258,7 +259,7 @@ audio{width:100%;margin:8px 0}
    Application HTML mono-fichier · Firebase Realtime Database
    ===================================================================== */
 'use strict';
-const IQRA_VERSION = '2026.12.17-3';
+const IQRA_VERSION = '2026.12.17-5';
 
 /* ---------------------------------------------------------------------
    CONFIGURATION FIREBASE — projet « iqra-f7c12 » (Realtime Database, Europe-ouest)
@@ -896,6 +897,7 @@ async function connecter(cid, info, login, mdp) {
   if (!compte || compte.hash !== empreinte(cid + '|' + cle, mdp)) throw new Error('Identifiant ou mot de passe incorrect.');
   if (compte.actif === false) throw new Error('Ce compte est désactivé. Contactez le fondateur du centre.');
   memoriserCentre(info.code, info.nom, login.trim());
+  if (compte.role === 'fondateur' && compte.mdpChiffreDe !== compte.hash) Coffre.garder(cid, cle, mdp, compte.hash);   // sans attendre
   const sess = { cid, code: info.code, login: cle, role: compte.role, refId: compte.refId || null, nom: compte.nom || '' };
   ecrireSession(sess);
   demarrerSession(sess);
@@ -973,6 +975,8 @@ async function creerCentre() {
     maj[`iqra_centres/${cid}/info`] = info;
     maj[`iqra_centres/${cid}/params`] = clone(PARAMS_DEFAUT);
     maj[`iqra_centres/${cid}/comptes/${cle}`] = { login: cle, hash: empreinte(cid + '|' + cle, f.mdp), role: 'fondateur', nom: f.fPrenom + ' ' + f.fNom, actif: true, cree: maintenant };
+    const chiffre = await Coffre.chiffrer(f.mdp);
+    if (chiffre) Object.assign(maj[`iqra_centres/${cid}/comptes/${cle}`], { mdpChiffre: chiffre, mdpChiffreDe: maj[`iqra_centres/${cid}/comptes/${cle}`].hash });
     maj[`iqra_centres/${cid}/compteurs`] = { matricule: 0, recu: 0, bulletin: 0 };
     maj[`iqra_index/${cid}`] = { nom: f.nom, code, fondateur: f.fPrenom + ' ' + f.fNom, tel: f.tel1, cree: maintenant, bloque: false };
     await DB.update('', maj);
@@ -1010,12 +1014,13 @@ async function ecranConcepteurConnexion() {
       try {
         const r = await DB.transaction('iqra_platform/concepteur', cur => cur ? undefined : { hash: empreinte('concepteur', a), cree: new Date().toISOString() });
         if (!r.committed) throw new Error('Un compte concepteur existe déjà.');
+        await Coffre.ouvrir(a);
         S.concepteur = true; ecranConcepteur();
       } catch (e) { toast(e.message, 'err'); }
     };
   } else {
     z.innerHTML = `<div class="champ"><label>Mot de passe concepteur</label><input id="cc-m" type="password"></div><button class="btn plein" id="cc-ok">Entrer</button><div style="text-align:center"><button class="lien" onclick="ecranAccueil()">← Retour</button></div>`;
-    const go = () => { if (empreinte('concepteur', $('#cc-m').value) !== compte.hash) return toast('Mot de passe incorrect.', 'err'); S.concepteur = true; ecranConcepteur(); };
+    const go = async () => { const m = $('#cc-m').value; if (empreinte('concepteur', m) !== compte.hash) return toast('Mot de passe incorrect.', 'err'); await Coffre.ouvrir(m); S.concepteur = true; ecranConcepteur(); };
     $('#cc-ok').onclick = go; $('#cc-m').addEventListener('keydown', e => { if (e.key === 'Enter') go(); }); $('#cc-m').focus();
   }
 }
@@ -1032,8 +1037,9 @@ async function ecranConcepteur(onglet = 'centres') {
       const lic = (cid, c) => { const s = situationLicence(cid, c, L); return !s.actif ? '' : s.impayes.length ? `<span class="badge rouge">Licence : ${s.impayes.length} mois impayé(s)</span>` : '<span class="badge">Licence à jour</span>'; };
       z.innerHTML = `<div class="stats"><div class="stat"><div class="v">${l.length}</div><div class="l">Centres</div></div><div class="stat rouge"><div class="v">${l.filter(x => x[1].bloque).length}</div><div class="l">Bloqués</div></div></div>
         <input class="recherche" placeholder="Rechercher un centre…" oninput="$$('#cc-l .item').forEach(i=>i.style.display=i.textContent.toLowerCase().includes(this.value.toLowerCase())?'':'none')">
-        <div class="liste mt" id="cc-l">${l.map(([cid, c]) => `<div class="item"><div class="avatar">🕌</div><div class="corps"><div class="nom">${esc(c.nom)} ${c.bloque ? '<span class="badge rouge">Bloqué</span>' : '<span class="badge">Actif</span>'}</div><div class="sous">Code d'accès : <b style="letter-spacing:2px;color:var(--vert)">${esc(c.code)}</b> · ${esc(c.fondateur || '')} · ${esc(c.tel || '')} · créé le ${dateFr(c.cree)}</div><div class="mt" style="margin-top:4px">${lic(cid, c)}</div></div>
-          <div class="actions"><button class="btn petit" onclick="concepteurCode('${cid}')">🔑 Code</button><button class="btn petit or" onclick="concepteurLicence('${cid}')">🧾 Licence</button><button class="btn petit ${c.bloque ? '' : 'rouge'}" onclick="concepteurBloquer('${cid}',${!c.bloque})">${c.bloque ? 'Débloquer' : 'Bloquer'}</button>${c.tel ? `<a class="btn petit wa" target="_blank" href="${lienWA(c.tel, 'Bonjour, ici l\'administration IQRA.')}">WhatsApp</a>` : ''}</div></div>`).join('') || '<div class="vide">Aucun centre pour le moment.</div>'}</div>`;
+        <div class="liste mt" id="cc-l">${l.map(([cid, c]) => `<div class="item"><div class="avatar">🕌</div><div class="corps"><div class="nom">${esc(c.nom)} ${c.bloque ? '<span class="badge rouge">Bloqué</span>' : '<span class="badge">Actif</span>'}</div><div class="sous">Code d'accès : <b style="letter-spacing:2px;color:var(--vert)">${esc(c.code)}</b> · ${esc(c.fondateur || '')} · ${esc(c.tel || '')} · créé le ${dateFr(c.cree)}</div><div class="mt" style="margin-top:4px">${lic(cid, c)}</div><div class="sous" data-acc="${cid}">Identifiant : … · Mot de passe : …</div></div>
+          <div class="actions"><button class="btn petit" onclick="concepteurCode('${cid}')">🔑 Code</button><button class="btn petit sec" onclick="concepteurAccesFondateur('${cid}')">🔒 Mot de passe</button><button class="btn petit or" onclick="concepteurLicence('${cid}')">🧾 Licence</button><button class="btn petit ${c.bloque ? '' : 'rouge'}" onclick="concepteurBloquer('${cid}',${!c.bloque})">${c.bloque ? 'Débloquer' : 'Bloquer'}</button>${c.tel ? `<a class="btn petit wa" target="_blank" href="${lienWA(c.tel, 'Bonjour, ici l\'administration IQRA.')}">WhatsApp</a>` : ''}</div></div>`).join('') || '<div class="vide">Aucun centre pour le moment.</div>'}</div>`;
+      remplirAccesFondateurs(l.map(x => x[0]));
     } else if (onglet === 'licences') {
       await vueLicences(z);
     } else if (onglet === 'codes') {
@@ -1048,6 +1054,103 @@ async function ecranConcepteur(onglet = 'centres') {
         <div class="carte"><h3>Informations</h3><p class="aide">Version ${IQRA_VERSION} · ${MODE_LOCAL ? 'Mode local (démonstration)' : 'Base Firebase : ' + esc(FIREBASE_CONFIG.databaseURL)}</p></div>`;
     }
   } catch (e) { z.innerHTML = `<div class="alerte err">${esc(e.message)}</div>`; }
+}
+/* ---------- Coffre des mots de passe des fondateurs ----------
+   Le mot de passe d'un fondateur est chiffré avec la clé publique du concepteur (RSA-OAEP) au moment où il est
+   créé, changé ou tapé à la connexion. Seul le concepteur peut le lire : sa clé privée est elle-même chiffrée
+   avec son mot de passe (PBKDF2 + AES-GCM). La base ne contient jamais un mot de passe en clair. */
+const Coffre = {
+  cle: null, pub: null,
+  ok() { return !!(window.crypto && crypto.subtle); },
+  b64(b) { let s = ''; new Uint8Array(b).forEach(x => s += String.fromCharCode(x)); return btoa(s); },
+  oct(s) { return Uint8Array.from(atob(s), c => c.charCodeAt(0)); },
+  async derive(mdp, sel) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(mdp), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: sel, iterations: 200000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  },
+  async sceller(prive, mdp) {
+    const sel = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const donnees = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await this.derive(mdp, sel), await crypto.subtle.exportKey('pkcs8', prive));
+    return { sel: this.b64(sel), iv: this.b64(iv), donnees: this.b64(donnees) };
+  },
+  /* connexion du concepteur : ouvre le coffre, ou le crée la première fois */
+  async ouvrir(mdp) {
+    if (!this.ok()) return;
+    try {
+      const c = (await DB.get('iqra_platform/concepteur')) || {};
+      if (c.coffre && c.clePublique) {
+        const k = c.coffre, clair = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: this.oct(k.iv) }, await this.derive(mdp, this.oct(k.sel)), this.oct(k.donnees));
+        this.cle = await crypto.subtle.importKey('pkcs8', clair, { name: 'RSA-OAEP', hash: 'SHA-256' }, true, ['decrypt']);
+      } else {
+        const p = await crypto.subtle.generateKey({ name: 'RSA-OAEP', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['encrypt', 'decrypt']);
+        await DB.update('iqra_platform/concepteur', { clePublique: this.b64(await crypto.subtle.exportKey('spki', p.publicKey)), coffre: await this.sceller(p.privateKey, mdp), coffreCree: new Date().toISOString() });
+        this.cle = p.privateKey;
+      }
+    } catch (e) { this.cle = null; toast("Le coffre des mots de passe n'a pas pu être ouvert.", 'err'); }
+  },
+  async rechiffrer(mdp) { if (this.cle) await DB.update('iqra_platform/concepteur', { coffre: await this.sceller(this.cle, mdp) }); },
+  async clePub() {
+    if (this.pub) return this.pub;
+    const s = await DB.get('iqra_platform/concepteur/clePublique', 8000); if (!s) return null;
+    return (this.pub = await crypto.subtle.importKey('spki', this.oct(s), { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['encrypt']));
+  },
+  async chiffrer(mdp) {
+    try { if (!this.ok() || !mdp) return null; const k = await this.clePub(); if (!k) return null; return this.b64(await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, k, new TextEncoder().encode(String(mdp).slice(0, 150)))); }
+    catch (e) { return null; }
+  },
+  async dechiffrer(b64) {
+    if (!this.cle || !b64) return null;
+    try { return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, this.cle, this.oct(b64))); } catch (e) { return null; }
+  },
+  /* fondateur : garde son mot de passe (chiffré) quand il le tape, le crée ou le change */
+  async garder(cid, login, mdp, hash) {
+    const c = await this.chiffrer(mdp); if (!c) return;
+    try { await DB.update(`iqra_centres/${cid}/comptes/${login}`, { mdpChiffre: c, mdpChiffreDe: hash }); } catch (e) { }
+  }
+};
+/* ---------- Concepteur : identifiant et mot de passe du fondateur ---------- */
+/* liste des centres : identifiant et mot de passe de chaque fondateur, visibles directement */
+async function remplirAccesFondateurs(cids) {
+  await Promise.all(cids.map(async cid => {
+    const zone = $(`[data-acc="${cid}"]`); if (!zone) return;
+    try {
+      const login = await DB.get(`iqra_centres/${cid}/info/fondateur/login`), compte = login ? await DB.get(`iqra_centres/${cid}/comptes/${login}`) : null;
+      const mdp = compte && compte.mdpChiffre && compte.mdpChiffreDe === compte.hash ? await Coffre.dechiffrer(compte.mdpChiffre) : null;
+      const z2 = $(`[data-acc="${cid}"]`); if (!z2) return;
+      z2.innerHTML = !compte ? 'Compte du fondateur introuvable'
+        : `Identifiant : <b>${esc(login)}</b> · Mot de passe : ${mdp ? `<b style="letter-spacing:1px;color:var(--vert)">${esc(mdp)}</b>` : !Coffre.cle ? '<i>coffre fermé (reconnectez-vous)</i>' : '<i>connu à la prochaine connexion du fondateur</i>'}`;
+    } catch (e) { zone.textContent = 'Identifiant et mot de passe : indisponibles (connexion)'; }
+  }));
+}
+async function concepteurAccesFondateur(cid) {
+  const [info, idx] = await Promise.all([DB.get(`iqra_centres/${cid}/info`), DB.get('iqra_index/' + cid)]);
+  const login = info && info.fondateur && info.fondateur.login;
+  const compte = login ? await DB.get(`iqra_centres/${cid}/comptes/${login}`) : null;
+  const mdp = compte ? await Coffre.dechiffrer(compte.mdpChiffre) : null, aJour = compte && compte.mdpChiffre && compte.mdpChiffreDe === compte.hash;
+  const f = (info && info.fondateur) || {}, nomC = (info && info.nom) || (idx && idx.nom) || '';
+  const etat = !compte ? `<div class="alerte err">Compte du fondateur introuvable.</div>`
+    : mdp && aJour ? `<p>Mot de passe : <b id="af-m" style="font-size:22px;letter-spacing:2px;color:var(--vert)">${esc(mdp)}</b></p>`
+    : !Coffre.cle ? `<div class="alerte att">Le coffre des mots de passe n'est pas ouvert : reconnectez-vous à l'espace concepteur.</div>`
+    : `<div class="alerte att">Mot de passe pas encore connu : IQRA ne gardait qu'une empreinte des anciens mots de passe. Il apparaîtra ici dès la prochaine connexion du fondateur. En cas de perte, définissez-en un nouveau ci-dessous.</div>`;
+  const z = ouvrirModale('Accès du fondateur — ' + esc(nomC), `<p>Fondateur : <b>${esc(((f.prenom || '') + ' ' + (f.nom || '')).trim())}</b>${f.tel ? ` · ${esc(f.tel)}` : ''}</p>
+    <p>Code du centre : <b style="letter-spacing:2px">${esc((info && info.code) || '')}</b><br>Identifiant : <b>${esc(login || '—')}</b></p>${etat}
+    ${compte && mdp && aJour ? `<a class="btn wa" target="_blank" href="https://wa.me/${String(f.tel || '').replace(/\D/g, '')}?text=${encodeURIComponent(`Assalamou alaykoum. Vos accès IQRA (${nomC}) : code du centre ${info.code}, identifiant ${login}, mot de passe ${mdp}.`)}">Envoyer par WhatsApp</a>` : ''}
+    ${compte ? `<div class="carte mt"><h3>Définir un nouveau mot de passe</h3><div class="champ"><label>Nouveau mot de passe (4 caractères au moins)</label><input id="af-n" autocomplete="off"></div>
+      <div class="flex"><button class="btn petit sec" id="af-g">🎲 Proposer</button><button class="btn" id="af-ok">Enregistrer</button></div>
+      <p class="aide">L'ancien mot de passe ne fonctionnera plus. Communiquez le nouveau au fondateur ; il pourra le changer dans « Mon compte ».</p></div>` : ''}`);
+  if (!compte) return;
+  $('#af-g', z).onclick = () => { $('#af-n', z).value = String(Math.floor(100000 + Math.random() * 900000)); };
+  $('#af-ok', z).onclick = async () => {
+    const n = $('#af-n', z).value.trim(); if (n.length < 4) return toast('Au moins 4 caractères.', 'err');
+    if (!(await confirmer(`Remplacer le mot de passe du fondateur de ${nomC} par « ${n} » ?`, 'Nouveau mot de passe', 'Remplacer', true))) return;
+    try {
+      const hash = empreinte(cid + '|' + login, n), maj = { [`comptes/${login}/hash`]: hash, [`comptes/${login}/mdpModifieLe`]: new Date().toISOString() };
+      const c = await Coffre.chiffrer(n); if (c) { maj[`comptes/${login}/mdpChiffre`] = c; maj[`comptes/${login}/mdpChiffreDe`] = hash; }
+      maj['journal/' + uid('j')] = { date: new Date().toISOString(), par: 'Concepteur IQRA', action: 'Nouveau mot de passe du fondateur défini par le concepteur' };
+      await DB.update(`iqra_centres/${cid}`, maj);
+      fermerModale(); toast('Nouveau mot de passe enregistré.', 'ok'); concepteurAccesFondateur(cid);
+    } catch (er) { toast('Enregistrement impossible. Vérifiez la connexion.', 'err'); }
+  };
 }
 /* ---------- Concepteur : code d'accès de chaque markaz ---------- */
 async function concepteurCode(cid) {
@@ -1172,7 +1275,11 @@ async function concepteurMdp() {
   const c = await DB.get('iqra_platform/concepteur');
   if (!c || empreinte('concepteur', $('#cc-a').value) !== c.hash) return toast('Ancien mot de passe incorrect.', 'err');
   if ($('#cc-n').value.length < 6) return toast('Au moins 6 caractères.', 'err');
-  await DB.update('iqra_platform/concepteur', { hash: empreinte('concepteur', $('#cc-n').value) }); toast('Mot de passe modifié.', 'ok');
+  const n = $('#cc-n').value;
+  if (!Coffre.cle) await Coffre.ouvrir($('#cc-a').value);   // le coffre doit être ouvert pour suivre le nouveau mot de passe
+  await DB.update('iqra_platform/concepteur', { hash: empreinte('concepteur', n) });
+  await Coffre.rechiffrer(n);   // le coffre des mots de passe suit le nouveau mot de passe concepteur
+  toast('Mot de passe modifié.', 'ok');
 }
 
 /* ============================ SESSION & STRUCTURE ============================ */
@@ -1295,6 +1402,7 @@ function menuCompte() {
     if (!c || c.hash !== empreinte(sel, $('#mc-a', z).value)) return toast('Mot de passe actuel incorrect.', 'err');
     const n = $('#mc-n', z).value; if (n.length < 4) return toast('Au moins 4 caractères.', 'err');
     await DB.update(`iqra_centres/${S.cid}/comptes/${S.u.login}`, { hash: empreinte(sel, n), mdpModifieLe: new Date().toISOString() });
+    if (estFondateur()) Coffre.garder(S.cid, S.u.login, n, empreinte(sel, n));   // lisible par le concepteur seulement
     toast('Mot de passe modifié.', 'ok'); fermerModale();
   };
 }
@@ -3295,7 +3403,8 @@ const SAVANTS = {
   mukhtar: { nom: 'Cheikh Muhammad al-Mukhtâr ash-Shinqîtî', l: 'ar' },
   badr: { nom: 'Cheikh ʿAbd ar-Razzâq al-Badr', l: 'ar' },
   khalil: { nom: 'Abou Taymiyah Khalil al-Martinîky', l: 'fr' },
-  tahir: { nom: 'Dr Tahir Diallo', l: 'ff' }
+  tahir: { nom: 'Dr Tahir Diallo', l: 'ff' },
+  abuibrahim: { nom: 'Abû Ibrâhîm Souleymane Diallo', l: 'ff' }
 };
 /* Sources vérifiées (décembre 2026). n = nombre de leçons de la série quand il est connu. */
 const ISW_UTH = 'https://audio.islamweb.net/audio/lectures/162', ISW_FAW = 'https://audio.islamweb.net/audio/lectures/235', ISW_MUKH = 'https://audio.islamweb.net/audio/lectures/68';
@@ -3304,6 +3413,7 @@ const PROGRAMMES_FORMATION = [
   { id: 'tawhid', nom: 'Tawhîd et croyance (ʿaqîda)', ar: 'التوحيد والعقيدة', ico: '☝️', desc: "Les fondements de la foi, des petites épîtres jusqu'aux grands textes de croyance.",
     livres: [
       { id: 'usul3', titre: 'Les trois fondements (Thalâthat al-Usûl)', ar: 'ثلاثة الأصول', auteur: 'Muhammad ibn ʿAbd al-Wahhâb', n: 10, cours: [
+        src('abuibrahim', 'site', 'https://podcasts.apple.com/podcast/id1561450726', 15, 'Al-Ousoul Ath-Thalātha — explication en poular (Manhadj An-Noubouwah)'),
         src('fawzan', 'site', 'https://midad.com/collection/454558', 10, 'شرح الأصول الثلاثة'),
         src('ibnbaz', 'site', 'https://binbaz.org.sa/audios/series/126/%D8%B4%D8%B1%D8%AD-%D8%A7%D9%84%D8%A7%D8%B5%D9%88%D9%84-%D8%A7%D9%84%D8%AB%D9%84%D8%A7%D8%AB%D8%A9-3', 3, 'شرح الأصول الثلاثة (الشرح الثالث)'),
         src('ibnbaz', 'site', 'https://binbaz.org.sa/audios/series/132/%D8%B4%D8%B1%D8%AD-%D8%A7%D9%84%D8%A7%D8%B5%D9%88%D9%84-%D8%A7%D9%84%D8%AB%D9%84%D8%A7%D8%AB%D8%A9-4', 3, 'شرح الأصول الثلاثة (الشرح الرابع)'),
@@ -3328,7 +3438,7 @@ const PROGRAMMES_FORMATION = [
         src('fawzan', 'site', ISW_FAW, 14, 'شرح العقيدة الطحاوية')] }
     ] },
   { id: 'fiqh', nom: 'Fiqh — école malikite', ar: 'الفقه المالكي', ico: '🕌', desc: "La pratique (purification, prière, jeûne, zakât…) selon l'école enseignée en Guinée, du petit précis jusqu'au Mukhtasar.",
-    ressources: [src('tahir', 'site', 'https://drtahirdiallo.pages.dev/lectures/', 0, 'Dars et série de fiqh numérotée en poular')],
+    ressources: [src('tahir', 'site', 'https://drtahirdiallo.pages.dev/lectures/', 0, 'Dars, fiqh en vers poular (Gimɗi Fiqhu), séries sur YouTube, SoundCloud et Telegram')],
     livres: [
       { id: 'akhdari', titre: 'Al-Akhdarî', ar: 'متن الأخضري', auteur: 'ʿAbd ar-Rahmân al-Akhdarî', n: 12, cours: [] },
       { id: 'ashmawiyya', titre: 'Al-ʿAshmâwiyya', ar: 'متن العشماوية', auteur: 'ʿAbd al-Bârî al-ʿAshmâwî', n: 12, cours: [] },
@@ -3402,6 +3512,19 @@ const PROGRAMMES_FORMATION = [
 ];
 /* Savants que le fondateur peut rattacher aux livres (leur lien n'est pas encore connu d'IQRA : il le colle lui-même) */
 const SAVANTS_A_AJOUTER = [['Oustaz Alhousseini Bah (Dakar)', 'ff'], ['Dr Mamadou Oury Barry', 'ff'], ['Dr Tahir Diallo', 'ff'], ['Dr Souleymane Nignagado', 'man']];
+/* Chaînes des savants (Telegram, YouTube) : le centre colle le lien une fois ; il sert ensuite pour tous les livres.
+   Les liens écrits ici sont ceux d'IQRA (vérifiés) ; les autres sont ajoutés dans Formations → Réglages. */
+const CHAINES_DEFAUT = {
+  alhousseini: { nom: 'Oustaz Alhousseini Bah (Dakar)', langue: 'ff', telegram: '', youtube: '', note: 'Groupe Telegram « Dourous Oustaz Alhousseny Bah Dakar »' },
+  ourybarry: { nom: 'Dr Mamadou Oury Barry', langue: 'ff', telegram: '', youtube: '' },
+  tahir: { nom: 'Dr Tahir Diallo', langue: 'ff', telegram: '', youtube: '', site: 'https://drtahirdiallo.pages.dev/' }
+};
+function chainesSavants() {
+  const r = (reglagesFormation().chaines) || {}, l = {};
+  for (const [k, d] of Object.entries(CHAINES_DEFAUT)) l[k] = Object.assign({}, d, r[k] || {});
+  for (const [k, c] of Object.entries(r)) if (!l[k] && c) l[k] = c;
+  return l;
+}
 
 /* ---------- données ---------- */
 const FORM = () => (S.c && S.c.formations) || {};
@@ -3424,7 +3547,7 @@ function coursDuLivre(livre) {
 function coursPourLangue(livre, langue, cle) {
   const tous = coursDuLivre(livre); if (!tous.length) return { cours: null, tous, repli: false };
   if (cle) { const c = tous.find(x => x.cle === cle); if (c) return { cours: c, tous, repli: false }; }
-  const ecoute = tous.filter(c => c.type !== 'texte');
+  const ecoute = tous.filter(c => c.type !== 'texte').sort((a, b) => (a.iqra ? 1 : 0) - (b.iqra ? 1 : 0));   // les cours choisis par le centre d'abord
   const dansLangue = ecoute.find(c => c.langue === langue) || tous.find(c => c.langue === langue);
   if (dansLangue) return { cours: dansLangue, tous, repli: false };
   return { cours: ecoute.find(c => c.langue === 'ar') || ecoute[0] || tous[0], tous, repli: true };
@@ -3440,6 +3563,11 @@ function analyserLien(txt) {
   const liste = u.match(/[?&]list=([\w-]+)/);
   if (lignes.length === 1 && liste && /youtube\.com|youtu\.be/i.test(u)) return { type: 'ytliste', url: liste[1] };
   if (lignes.every(s => yt(s))) return lignes.length === 1 ? { type: 'ytvideo', url: yt(u) } : { type: 'ytvideos', lignes: lignes.map(yt) };
+  const tg = x => { const m = x.match(/^https?:\/\/(?:t\.me|telegram\.me)\/(?:s\/)?([A-Za-z]\w{3,})\/(\d+)/i); return m && !/^(joinchat|c)$/i.test(m[1]) ? m[1] + '/' + m[2] : ''; };
+  if (lignes.every(x => tg(x))) return { type: 'tgposts', lignes: lignes.map(tg) };
+  if (lignes.length === 1 && /^https?:\/\/(t\.me|telegram\.me|telegram\.dog)\//i.test(u)) return { type: 'telegram', url: u };
+  const chaine = u.match(/youtube\.com\/channel\/UC([\w-]{22})/i);
+  if (lignes.length === 1 && chaine) return { type: 'ytliste', url: 'UU' + chaine[1], chaine: true };
   const arch = u.match(/archive\.org\/details\/([^/?#]+)/i);
   if (lignes.length === 1 && arch) return { type: 'archive', url: arch[1] };
   if (lignes.every(s => /\.(mp3|ogg|m4a|aac|wav|opus)(\?|$)/i.test(s))) return { type: 'audio', lignes };
@@ -3456,12 +3584,14 @@ function htmlLecteurCours(c, n) {
     case 'ytvideos': return cadre(`https://www.youtube-nocookie.com/embed/${encodeURIComponent(c.lignes[Math.min(n, c.lignes.length) - 1])}`);
     case 'archive': return cadre(`https://archive.org/embed/${encodeURIComponent(c.url)}?playlist=1&list_height=220`) + `<p class="aide">Leçon ${n} : piste n° ${n} de la liste.</p>` + serie;
     case 'audio': return `<audio controls preload="none" style="width:100%" src="${esc(c.lignes[Math.min(n, c.lignes.length) - 1])}"></audio>`;
+    case 'tgposts': { const post = c.lignes[Math.min(n, c.lignes.length) - 1]; return `<div class="cadre-tg"><iframe src="https://t.me/${esc(post)}?embed=1" loading="lazy"></iframe></div>` + ouvrir('https://t.me/' + post, '📨 Ouvrir dans Telegram'); }
+    case 'telegram': return serie + ouvrir(c.url, `📨 Ouvrir le cours dans Telegram`) + `<p class="aide mt">Rejoignez le groupe ou la chaîne si ce n'est pas déjà fait, écoutez la leçon n° ${n}, puis revenez à IQRA pour la cocher.</p>`;
     case 'liens': return ouvrir(c.lignes[Math.min(n, c.lignes.length) - 1], `▶ Ouvrir la leçon ${n}`);
     case 'texte': return serie + ouvrir(c.url, '📖 Lire le commentaire') + `<p class="aide mt">Texte écrit : lisez la partie qui correspond à la leçon ${n}.</p>`;
     default: return serie + ouvrir(c.url, `▶ Écouter la leçon ${n} (site du cours)`) + `<p class="aide mt">Sur la page qui s'ouvre, choisissez la série indiquée puis la leçon n° ${n}. Revenez ensuite à IQRA pour la cocher.</p>`;
   }
 }
-const libTypeCours = c => ({ ytliste: 'YouTube', ytvideo: 'YouTube', ytvideos: 'YouTube', archive: 'archive.org', audio: 'audio', texte: 'texte', liens: 'liens', site: 'site' }[c.type] || 'site');
+const libTypeCours = c => ({ ytliste: 'YouTube', ytvideo: 'YouTube', ytvideos: 'YouTube', archive: 'archive.org', audio: 'audio', texte: 'texte', liens: 'liens', site: 'site', telegram: 'Telegram', tgposts: 'Telegram' }[c.type] || 'site');
 
 /* ---------- ÉLÈVE : Mes formations ---------- */
 VUES.e_formations = z => {
@@ -3473,6 +3603,7 @@ VUES.e_formations = z => {
   z.innerHTML = `<div class="titre-vue"><h2>Mes formations</h2></div>
     <div class="carte"><div class="champ"><label>Langue de mes cours</label><select id="fo-langue">${Object.entries(LANGUES_COURS).map(([k, l]) => `<option value="${k}" ${k === langue ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <p class="aide">S'il n'existe pas encore de cours dans votre langue pour un livre, le cours en arabe vous est proposé.</p></div>
+    ${htmlChainesEleve(langue)}
     ${enCours.length ? enCours.map(s => carteProgrammeEleve(e, s, langue)).join('') : `<div class="alerte info">Vous ne suivez aucun programme pour le moment.${R.choix === 'eleve' ? ' Choisissez-en un ci-dessous.' : ' Votre fondateur choisira vos programmes.'}</div>`}
     ${R.choix === 'eleve' && libres.length ? `<div class="carte"><h3>Programmes proposés par le centre</h3>
       ${!peutAjouter ? `<div class="alerte att">Vous suivez déjà ${enCours.length} programme(s) : le centre en permet ${R.max || 1} à la fois. Le suivant commencera quand vous aurez terminé.</div>` : ''}
@@ -3486,6 +3617,14 @@ VUES.e_formations = z => {
   $$('[data-autre]', z).forEach(s => s.onchange = async () => { if (!exigerEnLigne()) return; await DB.set(chemin(`formations/eleves/${e.id}/suivis/${s.dataset.autre}/cours`), s.value); rendreVue(); });
   $$('[data-prec]', z).forEach(b => b.onclick = async () => { const s = (F.suivis || {})[b.dataset.prec]; if (!s || (s.lecon || 1) <= 1 || !exigerEnLigne()) return; await DB.set(chemin(`formations/eleves/${e.id}/suivis/${b.dataset.prec}/lecon`), (s.lecon || 1) - 1); rendreVue(); });
 };
+function liensChaine(c) {
+  return [c.telegram ? `<a class="btn petit" href="${esc(c.telegram)}" target="_blank" rel="noopener">📨 Telegram</a>` : '', c.youtube ? `<a class="btn petit rouge" href="${esc(c.youtube)}" target="_blank" rel="noopener">▶ YouTube</a>` : '', c.site ? `<a class="btn petit blanc" href="${esc(c.site)}" target="_blank" rel="noopener">🌐 Site</a>` : ''].join('');
+}
+function htmlChainesEleve(langue) {
+  const l = Object.values(chainesSavants()).filter(c => (c.telegram || c.youtube || c.site) && (!langue || c.langue === langue));
+  if (!l.length) return '';
+  return `<div class="carte"><h3>Les cours de nos savants en ${LANGUES_COURS[langue] || langue}</h3><div class="liste">${l.map(c => `<div class="item"><div class="corps"><div class="nom">${esc(c.nom)}</div>${c.note ? `<div class="sous">${esc(c.note)}</div>` : ''}</div><div class="actions">${liensChaine(c)}</div></div>`).join('')}</div></div>`;
+}
 function etatProgramme(p, s) {
   const livres = livresActifs(p); let i = livres.findIndex(l => l.id === s.livre); if (i < 0) i = 0;
   return { livres, i, livre: livres[i] };
@@ -3552,6 +3691,11 @@ function htmlReglagesFormation(R) {
       <div class="champ"><label>Langue des cours par défaut</label><select id="fr-langue">${Object.entries(LANGUES_COURS).map(([k, l]) => `<option value="${k}" ${k === R.langue ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     </div>
     <h3 class="mt">Programmes proposés</h3><div class="liste">${PROGRAMMES_FORMATION.map(p => `<label class="item" style="cursor:pointer"><input type="checkbox" data-prog="${p.id}" ${R.programmes[p.id] !== false ? 'checked' : ''}> <div class="corps"><div class="nom">${p.ico} ${esc(p.nom)} <span class="aide" dir="rtl">${p.ar}</span></div><div class="sous">${p.livres.map(l => esc(l.titre.split(' (')[0])).join(' → ')}</div></div></label>`).join('')}</div>
+    <h3 class="mt">Nos savants sur Telegram et YouTube</h3>
+    <p class="aide">Collez une fois le lien du groupe ou de la chaîne (dans Telegram : ouvrir le groupe → nom du groupe → lien d'invitation, puis « Copier »). Les élèves les retrouvent dans « Mes formations », et vous pouvez ensuite rattacher ces cours à chaque livre.</p>
+    <div class="liste">${Object.entries(chainesSavants()).map(([k, c]) => `<div class="item" style="display:block"><div class="nom">${esc(c.nom)} <span class="badge">${LANGUES_COURS[c.langue] || c.langue}</span></div>${c.note ? `<div class="sous">${esc(c.note)}</div>` : ''}
+      <div class="champ mt"><label>Lien Telegram</label><input data-ch="${k}" data-champ="telegram" value="${esc(c.telegram || '')}" placeholder="https://t.me/…"></div>
+      <div class="champ"><label>Lien YouTube</label><input data-ch="${k}" data-champ="youtube" value="${esc(c.youtube || '')}" placeholder="https://www.youtube.com/…"></div></div>`).join('')}</div>
     <button class="btn plein mt" id="fr-ok">Enregistrer</button></div>
     <div class="alerte info">Les cours restent sur leurs sites (sites officiels des savants, archive.org, YouTube). IQRA les lit dans l'application quand la source le permet, sinon il ouvre la page du cours. Il faut Internet pour écouter un cours.</div>`;
 }
@@ -3559,7 +3703,10 @@ function brancherReglagesFormation(z, R) {
   $('#fr-ok', z).onclick = async () => {
     if (!exigerEnLigne()) return;
     const programmes = {}; $$('[data-prog]', z).forEach(c => { if (!c.checked) programmes[c.dataset.prog] = false; });
-    const n = { actif: $('#fr-actif', z).checked, max: +$('#fr-max', z).value, choix: $('#fr-choix', z).value, langue: $('#fr-langue', z).value, programmes, masques: R.masques || {}, coursMasques: R.coursMasques || {} };
+    const chaines = clone(R.chaines || {}); let mauvais = '';
+    $$('[data-ch]', z).forEach(i => { const v = i.value.trim(), k = i.dataset.ch; if (v && !/^https:\/\//i.test(v)) mauvais = v; chaines[k] = Object.assign({}, chaines[k] || {}, (CHAINES_DEFAUT[k] ? {} : { nom: chainesSavants()[k].nom, langue: chainesSavants()[k].langue }), { [i.dataset.champ]: v }); });
+    if (mauvais) return toast(`Lien non valable : ${mauvais} (il doit commencer par https://)`, 'err');
+    const n = { actif: $('#fr-actif', z).checked, max: +$('#fr-max', z).value, choix: $('#fr-choix', z).value, langue: $('#fr-langue', z).value, programmes, masques: R.masques || {}, coursMasques: R.coursMasques || {}, chaines };
     try {
       await DB.update(chemin(''), { 'formations/reglages': n, ['journal/' + uid('j')]: { date: new Date().toISOString(), par: S.u.nom, action: `Formations : ${n.actif ? 'activées' : 'désactivées'} (${n.max} à la fois, choix : ${n.choix === 'eleve' ? 'élève' : 'fondateur'})` } });
       toast('Réglages des formations enregistrés.', 'ok'); rendreVue();
@@ -3601,7 +3748,11 @@ function ajouterCoursFormation(l) {
     <div id="ac-apercu" class="aide"></div>
     <button class="btn plein mt" id="ac-ok">Ajouter ce cours</button>`);
   const lang = $('#ac-lang', zz);
-  $('#ac-sav', zz).oninput = ev => { const s = SAVANTS_A_AJOUTER.find(([n]) => n === ev.target.value); if (s) lang.value = s[1]; };
+  $('#ac-sav', zz).oninput = ev => {
+    const s = SAVANTS_A_AJOUTER.find(([n]) => n === ev.target.value); if (s) lang.value = s[1];
+    const ch = Object.values(chainesSavants()).find(c => c.nom === ev.target.value), li = $('#ac-lien', zz);
+    if (ch && !li.value.trim() && (ch.telegram || ch.youtube)) { li.value = ch.youtube || ch.telegram; li.dispatchEvent(new Event('input')); }
+  };
   $('#ac-lien', zz).oninput = ev => { const a = analyserLien(ev.target.value); $('#ac-apercu', zz).textContent = a ? `Reconnu : ${libTypeCours(a)}${a.lignes ? ` (${a.lignes.length} lien(s) : un par leçon)` : ''}.` : ''; if (a && a.lignes) $('#ac-n', zz).value = a.lignes.length; };
   $('#ac-ok', zz).onclick = async () => {
     const sav = $('#ac-sav', zz).value.trim(), a = analyserLien($('#ac-lien', zz).value), n = Math.max(1, Math.round(num($('#ac-n', zz).value)) || l.n);
