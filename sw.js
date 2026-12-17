@@ -1,10 +1,10 @@
 /* IQRA — service worker. Incrémenter CACHE_VERSION à chaque livraison. */
-const CACHE_VERSION = 'iqra-v10-20261211';
+const CACHE_VERSION = 'iqra-v12-20261217';
 const CACHE_EXT = 'iqra-ext-v1';                         // bibliothèques Firebase et polices : gardées hors connexion
 const COQUILLE = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon-maskable-192.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'favicon.png'];
 // Messages vocaux des rappels (voix off naturelle) : disponibles même sans Internet
 const VOIX = ['voix/homme/test.mp3', 'voix/homme/pr_fajr.mp3', 'voix/homme/pr_dhuhr.mp3', 'voix/homme/pr_asr.mp3', 'voix/homme/pr_maghrib.mp3', 'voix/homme/pr_isha.mp3', 'voix/homme/rev.mp3', 'voix/homme/rev_app.mp3', 'voix/homme/rev_res.mp3', 'voix/homme/rev_app_res.mp3', 'voix/homme/adh_matin.mp3', 'voix/homme/adh_soir.mp3', 'voix/homme/emp_cours.mp3', 'voix/homme/emp_restitution.mp3', 'voix/homme/emp_reunion.mp3', 'voix/homme/emp_autre.mp3', 'voix/femme/test.mp3', 'voix/femme/pr_fajr.mp3', 'voix/femme/pr_dhuhr.mp3', 'voix/femme/pr_asr.mp3', 'voix/femme/pr_maghrib.mp3', 'voix/femme/pr_isha.mp3', 'voix/femme/rev.mp3', 'voix/femme/rev_app.mp3', 'voix/femme/rev_res.mp3', 'voix/femme/rev_app_res.mp3', 'voix/femme/adh_matin.mp3', 'voix/femme/adh_soir.mp3', 'voix/femme/emp_cours.mp3', 'voix/femme/emp_restitution.mp3', 'voix/femme/emp_reunion.mp3', 'voix/femme/emp_autre.mp3', 'voix/homme/adh_matin_lu.mp3', 'voix/homme/adh_soir_lu.mp3', 'voix/femme/adh_matin_lu.mp3', 'voix/femme/adh_soir_lu.mp3'];
-self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE_VERSION).then(c => c.addAll(COQUILLE).then(() => c.addAll(VOIX))).catch(() => {})); });
+self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE_VERSION).then(c => c.addAll(COQUILLE).then(() => Promise.all(VOIX.map(v => c.add(v).catch(() => { }))))).catch(() => {})); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE_VERSION && x !== CACHE_EXT).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
   const req = e.request;

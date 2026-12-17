@@ -85,6 +85,8 @@ a{color:var(--vert2)}
 .onglets{display:flex;gap:6px;overflow-x:auto;margin-bottom:12px;padding-bottom:2px}
 .onglets button{border:1px solid var(--ligne);background:#fff;border-radius:20px;padding:7px 14px;white-space:nowrap;cursor:pointer;font-weight:600;font-size:13px}
 .onglets button.actif{background:var(--vert);color:#fff;border-color:var(--vert)}
+.jauge{height:8px;border-radius:8px;background:var(--vert3);overflow:hidden;margin-top:6px}.jauge span{display:block;height:100%;background:var(--vert)}
+.cadre-cours{position:relative;width:100%;padding-top:62%;border-radius:12px;overflow:hidden;background:#000;margin:8px 0}.cadre-cours iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 .jours{display:flex;gap:6px;flex-wrap:wrap}
 .jours label{display:flex;align-items:center;gap:4px;border:1px solid var(--ligne);border-radius:20px;padding:6px 11px;background:#fff;cursor:pointer;font-size:13px}
 .jours label.coche{background:var(--vert);color:#fff;border-color:var(--vert)}
@@ -256,7 +258,7 @@ audio{width:100%;margin:8px 0}
    Application HTML mono-fichier · Firebase Realtime Database
    ===================================================================== */
 'use strict';
-const IQRA_VERSION = '2026.12.11-4';
+const IQRA_VERSION = '2026.12.17-3';
 
 /* ---------------------------------------------------------------------
    CONFIGURATION FIREBASE — projet « iqra-f7c12 » (Realtime Database, Europe-ouest)
@@ -711,7 +713,7 @@ function htmlPage(d, opt = {}) {
       const courte = mots.length < 6 && d.p > 2;
       h += `<div class="qligne ${courte ? 'courte' : ''} ${lec.length && !opt.seulementLecon ? (dansLecon ? 'lecon' : 'hors') : ''}" data-l="${n}"><span class="no">${n}</span>`;
       mots.forEach((w, i) => {
-        const cm = n + '_' + i;
+        const cm = (opt.prefixe || '') + n + '_' + i;
         if (w.f) h += `<span class="fin" data-k="${w.k}">${esc(w.t)}</span>`;
         else {
           const e = opt.erreurs && opt.erreurs[cm];
@@ -729,8 +731,9 @@ function htmlPage(d, opt = {}) {
 }
 /* Insère une page et ajuste la taille du texte pour que chaque ligne du Mushaf tienne sur une seule ligne */
 function insererPage(zone, d, opt) { zone.innerHTML = htmlPage(d, opt); ajusterMushaf(zone); }
-function ajusterMushaf(zone) {
-  const m = $('.mushaf', zone); if (!m || S.tailleManuelle) return;
+function ajusterMushaf(zone) { $$('.mushaf', zone).forEach(ajusterUnMushaf); }
+function ajusterUnMushaf(m) {
+  if (!m || S.tailleManuelle) return;
   m.classList.add('ajuste');
   const calc = () => {
     const base = Math.min(34, Math.max(18, m.clientWidth / 14)); m.style.setProperty('--qtaille', base + 'px');
@@ -742,7 +745,20 @@ function ajusterMushaf(zone) {
 }
 /* Sourates d'une leçon : enregistrées à sa création, sinon déduites de la page */
 const souratesLecon = l => (l && l.sourates && l.sourates.length) ? l.sourates : souratesDePage(l.page);
-const libLecon = l => l ? `Page ${l.page} · lignes ${l.de} à ${l.a}` : '';
+const libLecon = l => !l ? '' : l.lecons && l.lecons.length > 1 ? `${l.lecons.length} leçons : ` + l.lecons.map(x => `p. ${x.page} l. ${x.de}–${x.a}`).join(' ; ') : `Page ${l.page} · lignes ${l.de} à ${l.a}`;
+/* pages d'une restitution (une ou plusieurs leçons), regroupées par page dans l'ordre des leçons */
+async function pagesDeRestitution(r) {
+  const src = r.lecons && r.lecons.length ? r.lecons : [{ page: r.page, lignes: r.lignes }], g = [];
+  for (const x of src) { let y = g.find(z => z.page === x.page); if (!y) g.push(y = { page: x.page, lignes: [] }); (x.lignes || []).forEach(n => { if (!y.lignes.includes(n)) y.lignes.push(n); }); }
+  for (const y of g) { y.d = await QURAN.page(y.page); y.lignes.sort((a, b) => a - b); }
+  return g;
+}
+function insererPages(zone, groupes, opt = {}) {
+  const multi = groupes.length > 1;   // une seule page : mêmes repères qu'avant (corrections déjà enregistrées)
+  zone.innerHTML = groupes.map(y => htmlPage(y.d, Object.assign({}, opt, { lecon: y.lignes, prefixe: multi ? `p${y.page}:` : '' }))).join('');
+  ajusterMushaf(zone);
+}
+const versetsDeGroupes = groupes => groupes.flatMap(y => QURAN.versetsDesLignes(y.d, y.lignes));
 
 /* ============================ PARAMÈTRES PAR DÉFAUT ============================ */
 const BAREME_DEFAUT = [
@@ -844,6 +860,7 @@ async function accederCentre(code) {
     if (!cid) throw new Error('Aucun centre ne correspond à ce code.');
     const info = await DB.get(`iqra_centres/${cid}/info`);
     if (!info) throw new Error('Centre introuvable.');
+    if (info.code && info.code !== code) throw new Error("Ce code n'est plus valable : demandez le nouveau code du centre.");
     if (info.bloque) throw new Error("L'accès à ce centre est suspendu. Contactez l'administrateur de la plateforme.");
     ecranConnexion(cid, info);
   } catch (e) { toast(e.message, 'err'); if (b) { b.disabled = false; b.textContent = 'Accéder au centre'; } }
@@ -1006,16 +1023,19 @@ async function ecranConcepteurConnexion() {
 async function ecranConcepteur(onglet = 'centres') {
   if (!S.concepteur) return ecranAccueil();
   $('#racine').innerHTML = `<header class="topbar"><div class="centre">Espace concepteur IQRA<small>Gestion de la plateforme</small></div><button onclick="S.concepteur=false;ecranAccueil()">Quitter</button></header>
-    <div class="vue" style="margin:0 auto"><div class="onglets">${[['centres', 'Centres'], ['codes', 'Codes de création'], ['compte', 'Compte']].map(([k, l]) => `<button class="${k === onglet ? 'actif' : ''}" onclick="ecranConcepteur('${k}')">${l}</button>`).join('')}</div><div id="cc-vue">Chargement…</div></div>`;
+    <div class="vue" style="margin:0 auto"><div class="onglets">${[['centres', 'Centres'], ['licences', 'Licences'], ['codes', 'Codes de création'], ['compte', 'Compte']].map(([k, l]) => `<button class="${k === onglet ? 'actif' : ''}" onclick="ecranConcepteur('${k}')">${l}</button>`).join('')}</div><div id="cc-vue">Chargement…</div></div>`;
   const z = $('#cc-vue');
   try {
     if (onglet === 'centres') {
-      const idx = (await DB.get('iqra_index')) || {};
+      const idx = (await DB.get('iqra_index')) || {}, L = await lireLicences();
       const l = Object.entries(idx).sort((a, b) => (b[1].cree || '').localeCompare(a[1].cree || ''));
+      const lic = (cid, c) => { const s = situationLicence(cid, c, L); return !s.actif ? '' : s.impayes.length ? `<span class="badge rouge">Licence : ${s.impayes.length} mois impayé(s)</span>` : '<span class="badge">Licence à jour</span>'; };
       z.innerHTML = `<div class="stats"><div class="stat"><div class="v">${l.length}</div><div class="l">Centres</div></div><div class="stat rouge"><div class="v">${l.filter(x => x[1].bloque).length}</div><div class="l">Bloqués</div></div></div>
         <input class="recherche" placeholder="Rechercher un centre…" oninput="$$('#cc-l .item').forEach(i=>i.style.display=i.textContent.toLowerCase().includes(this.value.toLowerCase())?'':'none')">
-        <div class="liste mt" id="cc-l">${l.map(([cid, c]) => `<div class="item"><div class="avatar">🕌</div><div class="corps"><div class="nom">${esc(c.nom)} ${c.bloque ? '<span class="badge rouge">Bloqué</span>' : '<span class="badge">Actif</span>'}</div><div class="sous">Code ${esc(c.code)} · ${esc(c.fondateur || '')} · ${esc(c.tel || '')} · créé le ${dateFr(c.cree)}</div></div>
-          <div class="actions"><button class="btn petit ${c.bloque ? '' : 'rouge'}" onclick="concepteurBloquer('${cid}',${!c.bloque})">${c.bloque ? 'Débloquer' : 'Bloquer'}</button>${c.tel ? `<a class="btn petit wa" target="_blank" href="${lienWA(c.tel, 'Bonjour, ici l\'administration IQRA.')}">WhatsApp</a>` : ''}</div></div>`).join('') || '<div class="vide">Aucun centre pour le moment.</div>'}</div>`;
+        <div class="liste mt" id="cc-l">${l.map(([cid, c]) => `<div class="item"><div class="avatar">🕌</div><div class="corps"><div class="nom">${esc(c.nom)} ${c.bloque ? '<span class="badge rouge">Bloqué</span>' : '<span class="badge">Actif</span>'}</div><div class="sous">Code d'accès : <b style="letter-spacing:2px;color:var(--vert)">${esc(c.code)}</b> · ${esc(c.fondateur || '')} · ${esc(c.tel || '')} · créé le ${dateFr(c.cree)}</div><div class="mt" style="margin-top:4px">${lic(cid, c)}</div></div>
+          <div class="actions"><button class="btn petit" onclick="concepteurCode('${cid}')">🔑 Code</button><button class="btn petit or" onclick="concepteurLicence('${cid}')">🧾 Licence</button><button class="btn petit ${c.bloque ? '' : 'rouge'}" onclick="concepteurBloquer('${cid}',${!c.bloque})">${c.bloque ? 'Débloquer' : 'Bloquer'}</button>${c.tel ? `<a class="btn petit wa" target="_blank" href="${lienWA(c.tel, 'Bonjour, ici l\'administration IQRA.')}">WhatsApp</a>` : ''}</div></div>`).join('') || '<div class="vide">Aucun centre pour le moment.</div>'}</div>`;
+    } else if (onglet === 'licences') {
+      await vueLicences(z);
     } else if (onglet === 'codes') {
       const codes = (await DB.get('iqra_platform/codesCreation')) || {};
       const l = Object.entries(codes).sort((a, b) => (b[1].cree || '').localeCompare(a[1].cree || ''));
@@ -1028,6 +1048,113 @@ async function ecranConcepteur(onglet = 'centres') {
         <div class="carte"><h3>Informations</h3><p class="aide">Version ${IQRA_VERSION} · ${MODE_LOCAL ? 'Mode local (démonstration)' : 'Base Firebase : ' + esc(FIREBASE_CONFIG.databaseURL)}</p></div>`;
     }
   } catch (e) { z.innerHTML = `<div class="alerte err">${esc(e.message)}</div>`; }
+}
+/* ---------- Concepteur : code d'accès de chaque markaz ---------- */
+async function concepteurCode(cid) {
+  const c = (await DB.get('iqra_index/' + cid)) || {};
+  const z = ouvrirModale("Code d'accès — " + esc(c.nom || ''), `<p>Code actuel : <b style="font-size:22px;letter-spacing:4px;color:var(--vert)">${esc(c.code || '')}</b></p>
+    <div class="champ"><label>Nouveau code (5 à 8 lettres ou chiffres)</label><input id="cd-n" maxlength="8" style="text-transform:uppercase;letter-spacing:3px;font-weight:700" placeholder="Ex. : KND24"></div>
+    <div class="flex"><button class="btn petit sec" id="cd-g">🎲 Proposer un code</button></div>
+    <div class="alerte att mt">Après le changement, l'ancien code n'ouvre plus le centre : communiquez le nouveau code au fondateur, au personnel et aux élèves. Les comptes et mots de passe ne changent pas.</div>
+    <div class="flex mt"><button class="btn" id="cd-ok">Enregistrer le nouveau code</button><button class="btn blanc" onclick="fermerModale()">Annuler</button></div>`);
+  const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  $('#cd-g', z).onclick = () => { $('#cd-n', z).value = Array.from({ length: 5 }, () => A[Math.floor(Math.random() * A.length)]).join(''); };
+  $('#cd-ok', z).onclick = async () => {
+    const n = $('#cd-n', z).value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (n.length < 5 || n.length > 8) return toast('Le code doit avoir de 5 à 8 lettres ou chiffres.', 'err');
+    if (n === c.code) return toast("C'est déjà le code de ce centre.", 'err');
+    try {
+      const pris = await DB.get('iqra_codes/' + n);
+      if (pris && pris !== cid) return toast('Ce code est déjà utilisé par un autre centre.', 'err');
+      if (!pris) await DB.set('iqra_codes/' + n, cid);
+      await DB.update('', { [`iqra_centres/${cid}/info/code`]: n, [`iqra_index/${cid}/code`]: n });
+      fermerModale(); toast('Nouveau code du centre : ' + n, 'ok'); ecranConcepteur('centres');
+    } catch (e) { toast("Le code n'a pas pu être changé. Vérifiez la connexion puis réessayez.", 'err'); }
+  };
+}
+
+/* ---------- Concepteur : licences (même tarif mensuel pour tous les markaz) ----------
+   iqra_platform/licence = { mensuel, depuis (AAAA-MM), compteur } ; iqra_platform/licences/<centre>/<AAAA-MM> = facture payée.
+   Un mois sans facture payée est « impayé ». */
+function moisEntre(debut, fin) {
+  const l = []; let [a, m] = debut.split('-').map(Number); const [fa, fm] = fin.split('-').map(Number);
+  while ((a < fa || (a === fa && m <= fm)) && l.length < 240) { l.push(a + '-' + pad(m)); if (++m > 12) { m = 1; a++; } }
+  return l;
+}
+async function lireLicences() {
+  const [tarif, paye] = await Promise.all([DB.get('iqra_platform/licence').catch(() => null), DB.get('iqra_platform/licences').catch(() => null)]);
+  return { tarif: tarif || {}, paye: paye || {} };
+}
+function situationLicence(cid, c, L) {
+  const t = L.tarif || {}; if (!num(t.mensuel)) return { actif: false, mois: [], impayes: [], du: 0 };
+  const debut = [String(c.cree || '').slice(0, 7) || moisCle(), t.depuis || '0000-00'].sort().pop();
+  const p = (L.paye || {})[cid] || {};
+  const mois = moisEntre(debut, moisCle()).map(m => ({ mois: m, f: p[m] && p[m].statut === 'payee' ? p[m] : null }));
+  const impayes = mois.filter(x => !x.f);
+  return { actif: true, mois, impayes, du: impayes.length * num(t.mensuel) };
+}
+const argentGNF = n => Math.round(num(n)).toLocaleString('fr-FR').replace(/ | /g, ' ') + ' GNF';
+async function vueLicences(z) {
+  const L = await lireLicences(), idx = (await DB.get('iqra_index')) || {}, t = L.tarif;
+  const l = Object.entries(idx).map(([cid, c]) => ({ cid, c, s: situationLicence(cid, c, L) })).sort((a, b) => b.s.impayes.length - a.s.impayes.length);
+  const enRetard = l.filter(x => x.s.impayes.length), total = enRetard.reduce((a, x) => a + x.s.du, 0);
+  const payeMois = l.filter(x => x.s.mois.some(m => m.mois === moisCle() && m.f)).length;
+  z.innerHTML = `<div class="carte"><h3>Tarif de la licence</h3><p class="aide">Même tarif mensuel pour tous les markaz. Chaque mois, une facture est due par centre ; elle reste « impayée » tant que vous ne la marquez pas « payée ».</p>
+      <div class="grille2"><div class="champ"><label>Montant mensuel (GNF)</label><input id="lt-m" type="number" min="0" step="1000" value="${num(t.mensuel) || ''}" placeholder="Ex. : 100000"></div>
+      <div class="champ"><label>Facturer à partir du mois</label><input id="lt-d" type="month" value="${esc(t.depuis || moisCle())}"></div></div>
+      <button class="btn" id="lt-ok">Enregistrer le tarif</button></div>
+    ${num(t.mensuel) ? `<div class="stats"><div class="stat"><div class="v">${payeMois}</div><div class="l">Centres ayant payé ${esc(moisLib(moisCle()))}</div></div><div class="stat rouge"><div class="v">${enRetard.length}</div><div class="l">Centres en retard</div></div><div class="stat or"><div class="v">${argentGNF(total)}</div><div class="l">Total impayé</div></div></div>
+    <div class="liste">${l.map(({ cid, c, s }) => `<div class="item"><div class="avatar">🕌</div><div class="corps"><div class="nom">${esc(c.nom)} ${s.impayes.length ? `<span class="badge rouge">${s.impayes.length} mois impayé(s)</span>` : '<span class="badge">À jour</span>'}</div><div class="sous">Code ${esc(c.code)} · ${s.impayes.length ? 'Impayés : ' + s.impayes.map(x => moisLib(x.mois)).join(', ') + ' · ' + argentGNF(s.du) : 'Tous les mois sont payés'}</div></div>
+      <div class="actions"><button class="btn petit or" onclick="concepteurLicence('${cid}')">🧾 Factures</button>${c.tel && s.impayes.length ? `<a class="btn petit wa" target="_blank" href="${lienWA(c.tel, `Assalamou alaykoum. La licence IQRA du centre ${c.nom} n'est pas réglée pour : ${s.impayes.map(x => moisLib(x.mois)).join(', ')} (${argentGNF(s.du)}). Merci de régulariser. — Administration IQRA`)}">Relancer</a>` : ''}</div></div>`).join('') || '<div class="vide">Aucun centre.</div>'}</div>` : '<div class="vide">Enregistrez d’abord le tarif mensuel.</div>'}`;
+  $('#lt-ok', z).onclick = async () => {
+    const m = num($('#lt-m', z).value), d = $('#lt-d', z).value;
+    if (!(m > 0)) return toast('Indiquez le montant mensuel.', 'err');
+    try { await DB.update('iqra_platform/licence', { mensuel: m, depuis: d || moisCle() }); toast('Tarif enregistré.', 'ok'); ecranConcepteur('licences'); }
+    catch (e) { toast("Enregistrement refusé : publiez les nouvelles règles de la base (voir LISEZMOI).", 'err'); }
+  };
+}
+async function concepteurLicence(cid) {
+  const [L, c] = await Promise.all([lireLicences(), DB.get('iqra_index/' + cid)]);
+  if (!num(L.tarif.mensuel)) { toast("Enregistrez d'abord le tarif mensuel (onglet Licences).", 'err'); return ecranConcepteur('licences'); }
+  const s = situationLicence(cid, c || {}, L);
+  const z = ouvrirModale('Licence — ' + esc((c || {}).nom || ''), `<div class="${s.impayes.length ? 'alerte err' : 'alerte ok'}">${s.impayes.length ? `${s.impayes.length} mois impayé(s) : <b>${argentGNF(s.du)}</b>` : 'Licence à jour : tous les mois sont payés.'}</div>
+    <div class="liste">${s.mois.slice().reverse().map(x => `<div class="item"><div class="corps"><div class="nom">${esc(moisLib(x.mois))} ${x.f ? '<span class="badge">Payée</span>' : '<span class="badge rouge">Impayée</span>'}</div><div class="sous">${x.f ? `Facture ${esc(x.f.no)} · ${argentGNF(x.f.montant)} · payée le ${dateFr(x.f.payeLe)}${x.f.mode ? ' · ' + esc(x.f.mode) : ''}` : argentGNF(L.tarif.mensuel) + ' à payer'}</div></div>
+      <div class="actions"><button class="btn petit sec" data-fac="${x.mois}">🖨 Facture</button>${x.f ? `<button class="btn petit rouge" data-imp="${x.mois}">Marquer impayée</button>` : `<button class="btn petit" data-pay="${x.mois}">Marquer payée</button>`}</div></div>`).join('')}</div>`, { large: true });
+  $$('[data-fac]', z).forEach(b => b.onclick = () => { const m = s.mois.find(x => x.mois === b.dataset.fac); imprimer(htmlFactureLicence(c, m, L.tarif)); });
+  $$('[data-imp]', z).forEach(b => b.onclick = async () => {
+    if (!(await confirmer(`Marquer la licence de ${moisLib(b.dataset.imp)} comme impayée ? La facture payée sera retirée.`, 'Licence', 'Marquer impayée', true))) return;
+    try { await DB.remove(`iqra_platform/licences/${cid}/${b.dataset.imp}`); fermerToutes(); toast('Mois marqué impayé.', 'ok'); concepteurLicence(cid); }
+    catch (e) { toast("Modification refusée : publiez les nouvelles règles de la base (voir LISEZMOI).", 'err'); }
+  });
+  $$('[data-pay]', z).forEach(b => b.onclick = () => payerLicence(cid, c, b.dataset.pay, L.tarif));
+}
+function payerLicence(cid, c, mois, tarif) {
+  const z = ouvrirModale('Paiement de la licence — ' + esc(moisLib(mois)), `<div class="grille2"><div class="champ"><label>Montant reçu (GNF)</label><input id="pl-m" type="number" value="${num(tarif.mensuel)}"></div>
+    <div class="champ"><label>Date du paiement</label><input id="pl-d" type="date" value="${new Date().toISOString().slice(0, 10)}"></div>
+    <div class="champ"><label>Mode</label><select id="pl-o"><option>Espèces</option><option>Orange Money</option><option>MTN Mobile Money</option><option>Virement</option><option>Autre</option></select></div>
+    <div class="champ"><label>Note</label><input id="pl-n" placeholder="Facultatif"></div></div>
+    <div class="flex"><button class="btn" id="pl-ok">Enregistrer le paiement</button><button class="btn blanc" onclick="fermerModale()">Annuler</button></div>`);
+  $('#pl-ok', z).onclick = async () => {
+    const montant = num($('#pl-m', z).value); if (!(montant > 0)) return toast('Indiquez le montant reçu.', 'err');
+    try {
+      const r = await DB.transaction('iqra_platform/licence/compteur', n => (n || 0) + 1);
+      const n = num(r.value) || 1;
+      const f = { statut: 'payee', mois, montant, payeLe: new Date($('#pl-d', z).value || Date.now()).toISOString(), mode: $('#pl-o', z).value, note: $('#pl-n', z).value.trim(), no: `LIC-${mois.slice(0, 4)}-${String(n).padStart(4, '0')}`, enregistreLe: new Date().toISOString() };
+      await DB.set(`iqra_platform/licences/${cid}/${mois}`, f);
+      fermerToutes(); toast('Licence de ' + moisLib(mois) + ' marquée payée.', 'ok');
+      imprimer(htmlFactureLicence(c, { mois, f }, tarif)); concepteurLicence(cid);
+    } catch (e) { toast("Enregistrement refusé : publiez les nouvelles règles de la base (voir LISEZMOI).", 'err'); }
+  };
+}
+function htmlFactureLicence(c, x, tarif) {
+  const f = x.f, montant = f ? f.montant : tarif.mensuel;
+  return `<div class="doc"><div class="exemplaire"><div class="entete-doc"><img src="${LOGO_IQRA}" alt="IQRA"><div><div class="nomc">IQRA — Apprendre le Coran en Ligne</div><div class="coord">Administration de la plateforme · licence d'utilisation</div></div></div>
+    <div class="titre-doc">FACTURE DE LICENCE ${f ? 'N° ' + esc(f.no) : ''} — ${f ? 'PAYÉE' : 'IMPAYÉE'}</div>
+    <div class="grille2" style="margin-bottom:8px"><div><span>Centre :</span> <b>${esc(c.nom || '')}</b></div><div><span>Code du centre :</span> <b>${esc(c.code || '')}</b></div><div><span>Fondateur :</span> <b>${esc(c.fondateur || '')}</b></div><div><span>Téléphone :</span> <b>${esc(c.tel || '')}</b></div></div>
+    <table><tr><th>Désignation</th><th class="num">Montant</th></tr><tr><td>Licence IQRA — ${esc(moisLib(x.mois))}</td><td class="num">${argentGNF(montant)}</td></tr><tr class="total"><td>${f ? 'TOTAL PAYÉ' : 'TOTAL À PAYER'}</td><td class="num">${argentGNF(montant)}</td></tr></table>
+    <div class="lettres">Arrêtée la présente facture à la somme de : <b>${montantLettres(montant)}</b>.</div>
+    <div style="font-size:12px;margin-top:6px">${f ? `Payée le <b>${dateFr(f.payeLe)}</b> · Mode : <b>${esc(f.mode || '')}</b>${f.note ? ' · ' + esc(f.note) : ''}` : 'Statut : <b>impayée</b> à la date du ' + dateFr(new Date().toISOString())}</div>
+    <div class="signatures"><div>L'administration IQRA</div><div>Le fondateur du centre</div></div></div></div>`;
 }
 async function concepteurBloquer(cid, bloque) {
   if (!(await confirmer(bloque ? 'Bloquer ce centre ? Plus personne ne pourra y accéder.' : 'Débloquer ce centre ?'))) return;
@@ -1059,8 +1186,8 @@ function demarrerSession(sess) {
   const base = `iqra_centres/${sess.cid}`;
   if (sess.role === 'eleve') {
     const e = sess.refId;
-    S.c = { info: null, params: null, eleves: {}, lecons: {}, restitutions: {}, paiements: {}, demandes: {}, comptes: {}, compagnon: {}, _charges: 0 };
-    const attendus = 9;
+    S.c = { info: null, params: null, eleves: {}, lecons: {}, restitutions: {}, paiements: {}, demandes: {}, comptes: {}, compagnon: {}, formations: { reglages: null, cours: {}, eleves: {} }, _charges: 0 };
+    const attendus = 12;
     const sub = (ch, fn) => { let premier = true; S.abonnements.push(DB.on(base + '/' + ch, v => { fn(v); if (premier) { premier = false; S.c._charges++; } donneesRecues(S.c._charges >= attendus); })); };
     sub('info', v => S.c.info = v);
     sub('params', v => S.c.params = v);
@@ -1071,6 +1198,9 @@ function demarrerSession(sess) {
     sub('demandes/' + e, v => S.c.demandes = { [e]: v || {} });
     sub('compagnon/' + sess.login, v => S.c.compagnon = { [sess.login]: v || {} });
     sub('comptes/' + sess.login, v => S.c.comptes = { [sess.login]: v });
+    sub('formations/reglages', v => S.c.formations.reglages = v);
+    sub('formations/cours', v => S.c.formations.cours = v || {});
+    sub('formations/eleves/' + e, v => S.c.formations.eleves = { [e]: v || {} });
   } else {
     S.abonnements.push(DB.on(base, v => { S.c = v || {}; donneesRecues(true); }));
   }
@@ -1087,7 +1217,7 @@ function donneesRecues(pret) {
   if (S.u.role === 'eleve' && !(S.c.eleves && S.c.eleves[S.u.refId])) return deconnexionForcee('Fiche élève introuvable.');
   if (!S._shell) { construireShell(); S._shell = true; rendreVue(true); if (estFondateur()) setTimeout(purgerAudios, 4000); Compagnon.demarrer(); }
   else planifierRendu();
-  sauverInstantane();
+  sauverInstantane(); sauverCompagnon();
   if (window.RappelsWeb) RappelsWeb.bientot();      // rappels application fermée : met à jour les heures envoyées au service
 }
 function deconnexionForcee(msg) { if (window.RappelsWeb) RappelsWeb.quitter(); ecrireSession(null); arreterAbonnements(); fermerToutes(); ecranAccueil(msg); }
@@ -1097,6 +1227,7 @@ const MODULES = [
   { id: 'eleves', lib: 'Élèves', ico: '👥', perm: 'eleves' },
   { id: 'inscription', lib: 'Nouvelle inscription', ico: '📝', perm: 'inscriptions' },
   { id: 'programmation', lib: 'Programmation', ico: '🗓️', perm: 'programmation' },
+  { id: 'formations', lib: 'Formations', ico: '📚', fondateur: 1 },
   { id: 'demandes', lib: 'Demandes des élèves', ico: '📨', fondateur: 1, compteur: () => demandesAttente().length },
   { id: 'corrections', lib: 'Corrections', ico: '🎧', perm: 'corrections', compteur: () => restitutionsAttente().length },
   { id: 'mensualites', lib: 'Mensualités', ico: '💳', perm: 'mensualites' },
@@ -1110,6 +1241,7 @@ const MODULES = [
   { id: 'e_restitution', lib: 'Restitution', ico: '🎙️', eleve: 1 },
   { id: 'e_corrections', lib: 'Mes corrections', ico: '✅', eleve: 1, compteur: () => mesCorrectionsNonLues() },
   { id: 'e_programme', lib: 'Mon programme', ico: '🗓️', eleve: 1, compteur: () => decisionsNonVues() },
+  { id: 'e_formations', lib: 'Mes formations', ico: '📚', eleve: 1, si: () => formationsActives() },
   { id: 'e_paiements', lib: 'Mes paiements', ico: '🧾', eleve: 1 },
   { id: 'e_profil', lib: 'Mon profil', ico: '👤', eleve: 1 },
   { id: 'compagnon', lib: 'Mon compagnon', ico: '🤲', tous: 1 },
@@ -1117,6 +1249,8 @@ const MODULES = [
 ];
 function moduleVisible(m) {
   if (!S.u) return false;
+  if (S.compagnonSeul) return m.id === 'compagnon' || m.id === 'aide';   // hors connexion (fondateur, personnel)
+  if (m.si && !m.si()) return false;
   if (m.tous) return true;
   if (estEleve()) return !!m.eleve;
   if (m.eleve) return false;
@@ -1132,7 +1266,7 @@ function construireShell() {
     <header class="topbar"><button id="btn-menu" aria-label="Menu">☰</button>
       ${info.logo ? `<img src="${info.logo}" style="width:34px;height:34px;border-radius:8px;object-fit:contain;background:#fff">` : ''}
       <div class="centre">${esc(info.nom)}<small>${esc(S.u.nom)} · ${libRole(S.u.role)}</small></div>
-      <span class="reseau ${S.horsLigne ? 'off' : ''}" id="reseau">${S.horsLigne ? 'Hors connexion · jusqu’à ' + heureFr(new Date(S.horsLigneJusqua).toISOString()) : MODE_LOCAL ? 'Mode local' : '…'}</span>
+      <span class="reseau ${S.horsLigne ? 'off' : ''}" id="reseau">${S.horsLigne ? (S.horsLigneJusqua ? 'Hors connexion · jusqu’à ' + heureFr(new Date(S.horsLigneJusqua).toISOString()) : 'Hors connexion') : MODE_LOCAL ? 'Mode local' : '…'}</span>
       <button id="btn-installer" class="hidden" title="Installer l'application">⬇︎</button>
       <button onclick="menuCompte()" title="Mon compte">👤</button>
     </header>
@@ -1166,7 +1300,7 @@ function menuCompte() {
 }
 
 /* Vues qui ne doivent pas être redessinées par une mise à jour (formulaires, lecteur, micro) */
-const VUES_STATIQUES = new Set(['inscription', 'parametres', 'e_lecon', 'e_restitution', 'e_programme', 'e_profil', 'e_revision', 'compagnon']);
+const VUES_STATIQUES = new Set(['inscription', 'parametres', 'e_lecon', 'e_restitution', 'e_programme', 'e_profil', 'e_revision', 'compagnon', 'formations', 'e_formations']);   // formations : le lecteur de cours ne doit pas s'arrêter
 function aller(vue, param = null) {
   const m = MODULES.find(x => x.id === vue);
   if (m && !moduleVisible(m)) return toast("Vous n'avez pas accès à cet élément.", 'err');
@@ -1569,6 +1703,8 @@ function prochainJour(e, t) {
   for (let i = 1; i <= 7; i++) { const d = new Date(); d.setDate(d.getDate() + i); if (l.includes(d.getDay())) return JOURS[d.getDay()] + ' ' + dateFr(d.toISOString().slice(0, 10)); }
   return null;
 }
+const chaqueJour = e => !!(e && e.prog && e.prog.chaqueJour);   // mode « une nouvelle leçon chaque jour d'apprentissage »
+const memeJour = (iso, d = new Date()) => !!iso && new Date(iso).toDateString() === d.toDateString();
 const programmeDefini = e => e && e.prog && joursDe(e, 'app').length && joursDe(e, 'res').length;
 function leconCourante(eid) { const l = leconsDe(eid).filter(x => ['en_cours', 'soumise', 'a_reprendre'].includes(x.statut)); return l.length ? l[l.length - 1] : null; }
 const derniereValidee = eid => leconsDe(eid).filter(x => x.statut === 'validee').pop() || null;
@@ -1600,6 +1736,7 @@ async function positionApres(prog, lecon) {
   return { page, ligne, termine: page < 1 || page > 604 };
 }
 async function obtenirLecon(e, creer = true) {
+  if (chaqueJour(e)) return obtenirLeconQuotidienne(e, creer);
   const c = leconCourante(e.id); if (c) return { lecon: c };
   if (!programmeDefini(e)) return { raison: 'programme' };
   if (e.prog.termine) return { raison: 'termine' };
@@ -1614,6 +1751,36 @@ async function obtenirLecon(e, creer = true) {
   if (!S.c.lecons) S.c.lecons = {}; if (!S.c.lecons[e.id]) S.c.lecons[e.id] = {};
   S.c.lecons[e.id][lid] = l;
   return { lecon: Object.assign({ id: lid }, l), nouvelle: true };
+}
+/* Mode « une leçon chaque jour » : chaque jour d'apprentissage, une nouvelle leçon arrive, même si les précédentes
+   ne sont pas encore récitées ; la position du programme avance aussitôt. Les jours de restitution,
+   l'élève récite toutes les leçons reçues depuis sa dernière restitution. */
+async function obtenirLeconQuotidienne(e, creer) {
+  const toutes = leconsDe(e.id), derniere = toutes[toutes.length - 1] || null, enCours = leconCourante(e.id);
+  if (derniere && memeJour(derniere.creeLe)) return { lecon: derniere };            // leçon du jour déjà reçue
+  const garder = raison => enCours ? { lecon: enCours } : { raison };
+  if (!programmeDefini(e)) return garder('programme');
+  if (e.prog.termine) return garder('termine');
+  if (S.horsLigne) return garder('horsligne');
+  if (!estJour(e, 'app')) return garder('jour');
+  if (!creer) return garder('aucune');
+  const calc = await calculerLecon(e.prog);
+  if (calc.fin) return garder('termine');
+  const lid = uid('l'), maint = new Date().toISOString();
+  const l = { page: calc.page, lignes: calc.lignes, sourates: calc.sourates, de: calc.de, a: calc.a, statut: 'en_cours', tentatives: 0, creeLe: maint, lignesParJour: e.prog.lignesParJour, sens: e.prog.sens, quotidienne: true };
+  const pos = await positionApres(e.prog, Object.assign({ id: lid }, l));
+  const maj = { [`lecons/${e.id}/${lid}`]: l, [`eleves/${e.id}/prog/page`]: Math.max(1, Math.min(604, pos.page)), [`eleves/${e.id}/prog/ligne`]: pos.ligne };
+  if (pos.termine) maj[`eleves/${e.id}/prog/termine`] = true;
+  await DB.update(chemin(''), maj);
+  if (!S.c.lecons) S.c.lecons = {}; if (!S.c.lecons[e.id]) S.c.lecons[e.id] = {};
+  S.c.lecons[e.id][lid] = l; Object.assign(e.prog, { page: maj[`eleves/${e.id}/prog/page`], ligne: pos.ligne }, pos.termine ? { termine: true } : {});
+  return { lecon: Object.assign({ id: lid }, l), nouvelle: true };
+}
+/* leçons à réciter le jour de restitution (mode quotidien) : toutes celles reçues et pas encore récitées */
+function leconsAReciter(e) {
+  const att = restitutionsDe(e.id).find(x => x.statut === 'en_attente' && x.lecons);
+  if (att) return { att, liste: leconsDe(e.id).filter(x => att.lecons.some(y => y.id === x.id)) };
+  return { att: null, liste: leconsDe(e.id).filter(x => ['en_cours', 'a_reprendre'].includes(x.statut)) };
 }
 
 /* ============================ LECTEUR DE RÉFÉRENCE ============================ */
@@ -1812,7 +1979,7 @@ VUES.e_lecon = async z => {
     return;
   }
   const l = r.lecon;
-  const rests = restitutionsDe(e.id).filter(x => x.leconId === l.id);
+  const rests = restitutionsDe(e.id).filter(x => x.leconId === l.id || (x.lecons || []).some(y => y.id === l.id));
   const derCorr = rests.find(x => x.statut === 'corrigee');
   zz.innerHTML = `<div class="carte"><div class="entre"><div><h3 class="mb0">Ma leçon : ${libLecon(l)}</h3><div class="aide">${l.lignes.length} ligne(s) · ${esc(souratesLecon(l).map(nomSourate).join(', '))} · Juz ${juzDePage(l.page)}${l.tentatives ? ' · tentative n° ' + (l.tentatives + 1) : ''}</div></div>${libEtatLecon(l)}</div>
       ${r.nouvelle ? '<div class="alerte ok mt">Nouvelle leçon attribuée aujourd’hui. Écoutez la lecture de référence plusieurs fois, puis récitez de mémoire.</div>' : ''}
@@ -1843,6 +2010,7 @@ VUES.e_restitution = async z => {
   const e = moi(); if (!e) return;
   z.innerHTML = `<div class="titre-vue"><h2>Restitution</h2></div>${bandeauJour(e)}<div id="rs-zone"><p class="aide">Chargement…</p></div>`;
   const zz = $('#rs-zone', z);
+  if (chaqueJour(e)) return vueRestitutionQuotidienne(e, zz);
   let r; try { r = await obtenirLecon(e, false); } catch (er) { zz.innerHTML = `<div class="alerte err">${esc(er.message)}</div>`; return; }
   if (S.vue !== 'e_restitution') return;
   S._sigVue = signatureEleve();
@@ -1868,7 +2036,31 @@ VUES.e_restitution = async z => {
     ok: (res, btn) => envoyerRestitution(e, l, res, btn, enAttente)
   });
 };
-async function envoyerRestitution(e, l, res, btn, remplace) {
+/* Restitution en mode « une leçon chaque jour » : toutes les leçons reçues depuis la dernière restitution */
+async function vueRestitutionQuotidienne(e, zz) {
+  S._sigVue = signatureEleve();
+  const { att, liste } = leconsAReciter(e);
+  if (!liste.length) { zz.innerHTML = `<div class="carte"><p>Aucune leçon à réciter pour le moment. Chaque jour d'apprentissage, une nouvelle leçon arrive dans « Ma leçon du jour ».</p></div>`; return; }
+  const permis = estJour(e, 'res') || P().restitutionHorsJours;
+  zz.innerHTML = `<div class="carte"><h3>Leçons à réciter (${liste.length})</h3>
+      <div class="liste">${liste.map(l => `<div class="item"><div class="corps"><div class="nom">${libLecon(l)}</div><div class="sous">reçue le ${dateFr(l.creeLe)} · ${esc(souratesLecon(l).map(nomSourate).join(', '))}</div></div>${libEtatLecon(l)}</div>`).join('')}</div>
+      ${att ? `<div class="alerte or mt" style="background:var(--or2)">Restitution envoyée le ${dateHeure(att.envoyeLe)} — en attente de correction. Vous pouvez la remplacer tant qu'elle n'est pas corrigée.</div>` : ''}
+      ${!permis ? `<div class="alerte att mt">Aujourd'hui n'est pas un jour de restitution. Prochaine restitution : <b>${esc(prochainJour(e, 'res') || '—')}</b>. Vous pouvez vous entraîner et vous réécouter.</div>` : ''}
+      <label class="flex mt"><input type="checkbox" id="rs-voir"> Afficher le texte (normalement, on récite de mémoire)</label>
+      <div id="rs-texte" class="hidden mt"></div></div>
+    <div class="carte"><h3>${att ? 'Remplacer mon enregistrement' : 'Réciter toutes ces leçons avec ma propre voix'}</h3><div id="rs-enreg"></div></div>`;
+  $('#rs-voir', zz).onchange = async ev => {
+    const t = $('#rs-texte', zz); t.classList.toggle('hidden', !ev.target.checked);
+    if (ev.target.checked && !t.innerHTML) { try { insererPages(t, await pagesDeRestitution({ lecons: liste }), { seulementLecon: true }); } catch (er) { t.innerHTML = esc(er.message); } }
+  };
+  composantEnregistreur($('#rs-enreg', zz), {
+    consigne: 'Appuyez sur le micro, récitez de mémoire toutes les leçons ci-dessus à la suite, puis appuyez à nouveau pour arrêter.',
+    libEnvoi: '📤 Envoyer au professeur',
+    envoiDesactive: permis ? '' : "L'envoi au professeur n'est possible que les jours de restitution programmés.",
+    ok: (res, btn) => envoyerRestitution(e, liste[liste.length - 1], res, btn, att, liste)
+  });
+}
+async function envoyerRestitution(e, l, res, btn, remplace, plusieurs) {
   try {
     if (S.horsLigne || (!MODE_LOCAL && !DB.connecte)) throw new Error("Pas de connexion Internet : l'enregistrement n'a pas été envoyé. Réessayez dès que le réseau revient.");
     btn.disabled = true; btn.textContent = 'Envoi en cours…';
@@ -1876,13 +2068,16 @@ async function envoyerRestitution(e, l, res, btn, remplace) {
     if (data.length > 9.5e6) throw new Error('Enregistrement trop long pour être envoyé. Récitez en plusieurs fois ou réduisez la leçon.');
     const aid = uid('a'), rid = uid('r'), maintenant = new Date().toISOString();
     await DB.setConfirme(`iqra_audio/${S.cid}/${aid}`, { data, mime: res.mime, duree: res.duree, cree: maintenant, eleveId: e.id });
-    const rest = { leconId: l.id, page: l.page, lignes: l.lignes, de: l.de, a: l.a, tentative: (l.tentatives || 0) + 1, envoyeLe: maintenant, audioId: aid, duree: res.duree, statut: 'en_attente', enseignantId: e.enseignantId || '' };
-    const maj = {}; maj[`restitutions/${e.id}/${rid}`] = rest; maj[`lecons/${e.id}/${l.id}/statut`] = 'soumise'; maj[`lecons/${e.id}/${l.id}/derniereRestitution`] = rid;
+    const groupe = plusieurs || null;   // mode « une leçon chaque jour » : toutes les leçons de la période
+    const rest = { leconId: l.id, page: l.page, lignes: l.lignes, de: l.de, a: l.a, tentative: Math.max(...(groupe || [l]).map(x => x.tentatives || 0)) + 1, envoyeLe: maintenant, audioId: aid, duree: res.duree, statut: 'en_attente', enseignantId: e.enseignantId || '' };
+    if (groupe) rest.lecons = groupe.map(x => ({ id: x.id, page: x.page, lignes: x.lignes, de: x.de, a: x.a }));
+    const maj = {}; maj[`restitutions/${e.id}/${rid}`] = rest;
+    for (const x of (groupe || [l])) { maj[`lecons/${e.id}/${x.id}/statut`] = 'soumise'; maj[`lecons/${e.id}/${x.id}/derniereRestitution`] = rid; }
     if (remplace) { maj[`restitutions/${e.id}/${remplace.id}`] = null; }
     await DB.update(chemin(''), maj);
     // mise à jour immédiate de l'affichage (sans attendre le retour de la base)
     const R = S.c.restitutions[e.id] = S.c.restitutions[e.id] || {}; R[rid] = rest; if (remplace) delete R[remplace.id];
-    const LL = (S.c.lecons[e.id] = S.c.lecons[e.id] || {}); if (LL[l.id]) Object.assign(LL[l.id], { statut: 'soumise', derniereRestitution: rid });
+    const LL = (S.c.lecons[e.id] = S.c.lecons[e.id] || {}); for (const x of (groupe || [l])) if (LL[x.id]) Object.assign(LL[x.id], { statut: 'soumise', derniereRestitution: rid });
     if (remplace && remplace.audioId) DB.remove(`iqra_audio/${S.cid}/${remplace.audioId}`);
     toast('Restitution envoyée au professeur. Barakallahou fik !', 'ok');
     aller('e_lecon');
@@ -1948,6 +2143,7 @@ function programmerEleve(id) {
     <div class="champ"><label>Jours d'apprentissage</label>${joursHTML('joursApp', pr.joursApp, '', !modifJours)}</div>
     <div class="champ"><label>Jours de restitution</label>${joursHTML('joursRes', pr.joursRes, 'res', !modifJours)}</div>
     ${estFondateur() && verrou ? `<label class="flex"><input type="checkbox" name="deverrouiller"> Déverrouiller (l'élève ou l'enseignant pourra programmer à nouveau)</label>` : ''}
+    ${estFondateur() ? `<label class="flex mt item" style="cursor:pointer"><input type="checkbox" name="chaqueJour" ${pr.chaqueJour ? 'checked' : ''}> <span>📅 <b>Une nouvelle leçon chaque jour d'apprentissage</b><br><span class="aide">Sans attendre la correction ; les jours de restitution, l'élève récite toutes les leçons reçues depuis sa dernière restitution.</span></span></label>` : pr.chaqueJour ? `<div class="alerte info mt">📅 Mode « une nouvelle leçon chaque jour » activé par le fondateur.</div>` : ''}
     <button class="btn plein mt" id="pe-ok">Enregistrer le programme</button></div>`);
   brancherJours(z);
   $('#pe-s', z).onchange = async ev => { const s = +ev.target.value; if (!s) return; const pg = DEBUT_SOURATE[s - 1]; $('[name=page]', z).value = pg; $('[name=ligne]', z).value = 1; try { const d = await QURAN.page(pg); for (const n of QURAN.lignesTexte(d)) if (d.lignes[n].some(w => w.k === s + ':1')) { $('[name=ligne]', z).value = n; break; } } catch (er) { } };
@@ -1965,6 +2161,7 @@ function programmerEleve(id) {
       if (change || !verrou) { Object.assign(np, { joursApp: ja, joursRes: jr, verrouille: true, verrouillePar: S.u.nom, verrouilleLe: maintenant }); actions.push('jours : apprentissage ' + ja.map(j => JOURS_C[j]).join(' ') + ' / restitution ' + jr.map(j => JOURS_C[j]).join(' ')); }
       if (f.deverrouiller) { np.verrouille = false; actions.push('jours déverrouillés'); }
     }
+    if (estFondateur() && !!f.chaqueJour !== !!pr.chaqueJour) { np.chaqueJour = !!f.chaqueJour; actions.push(np.chaqueJour ? 'une nouvelle leçon chaque jour : activé' : 'une nouvelle leçon chaque jour : désactivé'); }
     let soumis = false;
     if (!estFondateur() && np.lignesParJour > (+pr.lignesParJour || 0)) {          // augmentation : approbation du fondateur
       const demande = demandeAugmentationPersonnel(e, np.lignesParJour, maintenant);
@@ -2043,15 +2240,15 @@ async function ouvrirCorrection(eid, rid) {
       <div class="champ mt"><label>Commentaire pour l'élève</label><textarea id="co-com" placeholder="Conseils, règles à revoir…"></textarea></div>
       <details><summary class="aide" style="cursor:pointer">🎙️ Ajouter une correction vocale (facultatif)</summary><div id="co-voix"></div></details>
       <button class="btn plein mt" id="co-ok" style="min-height:50px">Enregistrer la correction</button></div>`, { large: true, surFermeture: () => { Lecteur.arreter(); Enregistreur.annuler(); }, fixe: true });
-  let page = null, voix = null;
+  let groupes = null, voix = null;
   const dessinerTexte = () => {
-    if (!page) return;
+    if (!groupes) return;
     const marq = {}; erreurs.forEach(x => { if (x.m) marq[x.m] = x.pts >= 1 || x.hifz ? 'grave' : 'leger'; });
-    insererPage($('#co-texte', z), page, { lecon: r.lignes, seulementLecon: true, erreurs: marq });
+    insererPages($('#co-texte', z), groupes, { seulementLecon: true, erreurs: marq });
     Lecteur.zoneTexte = $('#co-texte', z);
     $$('#co-texte .w', z).forEach(w => w.onclick = () => {
       const deja = erreurs.filter(x => x.m === w.dataset.m);
-      const ajouter = () => choisirErreur('Erreur sur « ' + w.textContent + ' »', (t, prec) => { erreurs.push({ m: w.dataset.m, mot: w.textContent, k: w.dataset.k, ligne: +w.closest('.qligne').dataset.l, type: t.id, lib: t.lib, pts: t.pts, hifz: t.hifz ? 1 : 0, prec }); toutDessiner(); });
+      const ajouter = () => choisirErreur('Erreur sur « ' + w.textContent + ' »', (t, prec) => { erreurs.push({ m: w.dataset.m, mot: w.textContent, k: w.dataset.k, ligne: +w.closest('.qligne').dataset.l, page: groupes.length > 1 ? +w.dataset.m.slice(1).split(':')[0] : undefined, type: t.id, lib: t.lib, pts: t.pts, hifz: t.hifz ? 1 : 0, prec }); toutDessiner(); });
       if (!deja.length) return ajouter();
       const zz = ouvrirModale('« ' + esc(w.textContent) + ' »', deja.map(x => `<div class="entre item"><span>${esc(x.lib)} (−${x.pts})</span><button class="btn petit rouge" data-sup="${erreurs.indexOf(x)}">Retirer</button></div>`).join('') + `<button class="btn mt" id="aj">+ Autre erreur sur ce mot</button>`);
       $$('[data-sup]', zz).forEach(b => b.onclick = () => { erreurs.splice(+b.dataset.sup, 1); fermerModale(); toutDessiner(); });
@@ -2059,7 +2256,7 @@ async function ouvrirCorrection(eid, rid) {
     });
   };
   const dessinerErreurs = () => {
-    $('#co-err', z).innerHTML = erreurs.length ? erreurs.map((x, i) => `<div class="e"><div>${x.mot ? `<span class="mot">${esc(x.mot)}</span> · ligne ${x.ligne} · ` : '<b>Générale</b> · '}${esc(x.lib)}${x.prec ? ` <i>(${esc(x.prec)})</i>` : ''}</div><div class="flex"><b class="moins">−${x.pts}</b><button class="btn petit blanc" data-x="${i}">✕</button></div></div>`).join('') : '<p class="aide">Aucune erreur relevée pour le moment.</p>';
+    $('#co-err', z).innerHTML = erreurs.length ? erreurs.map((x, i) => `<div class="e"><div>${x.mot ? `<span class="mot">${esc(x.mot)}</span> · ${x.page ? 'p. ' + x.page + ' ' : ''}ligne ${x.ligne} · ` : '<b>Générale</b> · '}${esc(x.lib)}${x.prec ? ` <i>(${esc(x.prec)})</i>` : ''}</div><div class="flex"><b class="moins">−${x.pts}</b><button class="btn petit blanc" data-x="${i}">✕</button></div></div>`).join('') : '<p class="aide">Aucune erreur relevée pour le moment.</p>';
     $$('[data-x]', z).forEach(b => b.onclick = () => { erreurs.splice(+b.dataset.x, 1); toutDessiner(); });
   };
   let decisionForcee = null;
@@ -2077,10 +2274,10 @@ async function ouvrirCorrection(eid, rid) {
   composantEnregistreur($('#co-voix', z), { consigne: 'Enregistrez la bonne prononciation ou vos conseils (facultatif).', maxMin: 4, surResultat: res => { voix = res; } });
   toutDessiner();
   chargerAudio(r.audioId).then(src => { $('#co-audio', z).innerHTML = src ? `<audio controls src="${src}"></audio><div class="aide">Durée ${fmtDuree(r.duree || 0)}</div>` : '<div class="alerte err">Enregistrement introuvable.</div>'; }).catch(er => $('#co-audio', z).innerHTML = `<div class="alerte err">${esc(er.message)}</div>`);
-  QURAN.page(r.page).then(d => { page = d; dessinerTexte(); Lecteur.charger(QURAN.versetsDesLignes(d, r.lignes), (e.prog && e.prog.recitateur) || P().recitateur, $('#co-ref', z), $('#co-texte', z)); }).catch(er => $('#co-texte', z).innerHTML = `<div class="alerte err">${esc(er.message)}</div>`);
+  pagesDeRestitution(r).then(g => { groupes = g; dessinerTexte(); Lecteur.charger(versetsDeGroupes(g), (e.prog && e.prog.recitateur) || P().recitateur, $('#co-ref', z), $('#co-texte', z)); }).catch(er => $('#co-texte', z).innerHTML = `<div class="alerte err">${esc(er.message)}</div>`);
   $('#co-ok', z).onclick = async () => {
     const btn = $('#co-ok', z), n = calculNote(erreurs), dec = decisionForcee || n.propose;
-    if (!(await confirmer(`Note : ${n.note}/${n.noteMax}\nDécision : ${dec === 'valide' ? 'leçon VALIDÉE — passage à la leçon suivante' : 'leçon À REPRENDRE'}\n\nEnregistrer la correction ?`))) return;
+    if (!(await confirmer(`Note : ${n.note}/${n.noteMax}\nDécision : ${dec === 'valide' ? (r.lecons ? 'leçons VALIDÉES' : 'leçon VALIDÉE — passage à la leçon suivante') : (r.lecons ? 'leçons À REPRENDRE (les nouvelles leçons continuent chaque jour)' : 'leçon À REPRENDRE')}\n\nEnregistrer la correction ?`))) return;
     btn.disabled = true; btn.textContent = 'Enregistrement…';
     try {
       const maint = new Date().toISOString();
@@ -2093,7 +2290,13 @@ async function ouvrirCorrection(eid, rid) {
       maj[`restitutions/${eid}/${rid}/correction`] = corr;
       maj[`restitutions/${eid}/${rid}/lu`] = false;
       const lec = ((S.c.lecons || {})[eid] || {})[r.leconId];
-      if (lec) {
+      if (r.lecons) {                       // mode « une leçon chaque jour » : toutes les leçons récitées
+        for (const x of r.lecons) {
+          const lx = ((S.c.lecons || {})[eid] || {})[x.id]; if (!lx) continue;
+          if (dec === 'valide') { maj[`lecons/${eid}/${x.id}/statut`] = 'validee'; maj[`lecons/${eid}/${x.id}/valideLe`] = maint; maj[`lecons/${eid}/${x.id}/note`] = n.note; }
+          else { maj[`lecons/${eid}/${x.id}/statut`] = 'a_reprendre'; maj[`lecons/${eid}/${x.id}/tentatives`] = (lx.tentatives || 0) + 1; }
+        }
+      } else if (lec) {
         if (dec === 'valide') {
           maj[`lecons/${eid}/${r.leconId}/statut`] = 'validee'; maj[`lecons/${eid}/${r.leconId}/valideLe`] = maint; maj[`lecons/${eid}/${r.leconId}/note`] = n.note;
           const pos = await positionApres(e.prog || {}, Object.assign({ id: r.leconId }, lec));
@@ -2107,7 +2310,7 @@ async function ouvrirCorrection(eid, rid) {
       Lecteur.arreter(); fermerToutes();
       const cp = contactParent(e);
       const msg = `Assalamou alaykoum. ${S.c.info.nom} : restitution de ${nomEleve(e)} (${libLecon(r)}) corrigée le ${dateFr(maint)}. Note ${n.note}/${n.noteMax} — ${dec === 'valide' ? 'leçon validée, passage à la leçon suivante. Barakallahou fihi !' : 'leçon à reprendre.'}${corr.commentaire ? ' Commentaire : ' + corr.commentaire : ''}`;
-      const zz = ouvrirModale('Correction enregistrée', `<div class="alerte ${dec === 'valide' ? 'ok' : 'att'}">${dec === 'valide' ? '✅ Leçon validée. L’élève passe à la leçon suivante.' : '🔁 L’élève reprend la même leçon.'}</div>${cp.tel ? `<a class="btn wa plein" target="_blank" href="${lienWA(cp.tel, msg)}">Informer le parent par WhatsApp</a>` : ''}<button class="btn sec plein mt" onclick="fermerModale()">Fermer</button>`);
+      const zz = ouvrirModale('Correction enregistrée', `<div class="alerte ${dec === 'valide' ? 'ok' : 'att'}">${dec === 'valide' ? (r.lecons ? '✅ Leçons validées.' : '✅ Leçon validée. L’élève passe à la leçon suivante.') : (r.lecons ? '🔁 Leçons à reprendre au prochain jour de restitution ; les nouvelles leçons continuent chaque jour.' : '🔁 L’élève reprend la même leçon.')}</div>${cp.tel ? `<a class="btn wa plein" target="_blank" href="${lienWA(cp.tel, msg)}">Informer le parent par WhatsApp</a>` : ''}<button class="btn sec plein mt" onclick="fermerModale()">Fermer</button>`);
     } catch (er) { toast(er.message, 'err'); btn.disabled = false; btn.textContent = 'Enregistrer la correction'; }
   };
 }
@@ -2121,10 +2324,10 @@ async function voirCorrection(eid, rid) {
     <p class="aide">${r.statut === 'corrigee' ? `Corrigée le ${dateHeure(c.corrigeLe)} par ${esc(c.corrigePar || '')}` : ''} · tentative ${r.tentative || 1}</p>
     ${c.commentaire ? `<div class="alerte info"><b>Commentaire du professeur :</b> ${esc(c.commentaire)}</div>` : ''}
     ${c.audioId ? `<div class="carte"><h3>Correction vocale du professeur</h3><div id="vc-prof"><p class="aide">Chargement…</p></div></div>` : ''}
-    <div class="carte"><h3>Erreurs relevées (${(c.erreurs || []).length})</h3><div class="err-liste">${(c.erreurs || []).map(x => `<div class="e"><div>${x.mot ? `<span class="mot">${esc(x.mot)}</span> · ligne ${x.ligne} · ` : '<b>Générale</b> · '}${esc(x.lib)}${x.prec ? ` <i>(${esc(x.prec)})</i>` : ''}</div><b class="moins">−${x.pts}</b></div>`).join('') || '<p class="aide">Aucune erreur. Machâ Allah !</p>'}</div>
+    <div class="carte"><h3>Erreurs relevées (${(c.erreurs || []).length})</h3><div class="err-liste">${(c.erreurs || []).map(x => `<div class="e"><div>${x.mot ? `<span class="mot">${esc(x.mot)}</span> · ${x.page ? 'p. ' + x.page + ' ' : ''}ligne ${x.ligne} · ` : '<b>Générale</b> · '}${esc(x.lib)}${x.prec ? ` <i>(${esc(x.prec)})</i>` : ''}</div><b class="moins">−${x.pts}</b></div>`).join('') || '<p class="aide">Aucune erreur. Machâ Allah !</p>'}</div>
       <div id="vc-texte" class="mt"></div></div>
     <div class="carte"><h3>Mon enregistrement</h3><div id="vc-eleve">${r.audioPurge ? '<p class="aide">Enregistrement archivé (supprimé après le délai de conservation).</p>' : '<button class="btn petit sec" id="vc-ch">▶ Charger l’enregistrement</button>'}</div></div>`, { large: true });
-  QURAN.page(r.page).then(d => { const marq = {}; (c.erreurs || []).forEach(x => { if (x.m) marq[x.m] = x.pts >= 1 || x.hifz ? 'grave' : 'leger'; }); insererPage($('#vc-texte', z), d, { lecon: r.lignes, seulementLecon: true, erreurs: marq }); brancherMots($('#vc-texte', z)); }).catch(() => { });
+  pagesDeRestitution(r).then(g => { const marq = {}; (c.erreurs || []).forEach(x => { if (x.m) marq[x.m] = x.pts >= 1 || x.hifz ? 'grave' : 'leger'; }); insererPages($('#vc-texte', z), g, { seulementLecon: true, erreurs: marq }); brancherMots($('#vc-texte', z)); }).catch(() => { });
   if (c.audioId) chargerAudio(c.audioId).then(src => { $('#vc-prof', z).innerHTML = src ? `<audio controls src="${src}"></audio>` : '<p class="aide">Indisponible.</p>'; });
   const b = $('#vc-ch', z); if (b) b.onclick = async () => { b.textContent = 'Chargement…'; const src = await chargerAudio(r.audioId).catch(() => null); $('#vc-eleve', z).innerHTML = src ? `<audio controls autoplay src="${src}"></audio>` : '<p class="aide">Enregistrement introuvable.</p>'; };
 }
@@ -2463,6 +2666,7 @@ const Compagnon = {
     this.arreter(); Voix.init(); this.debut = Date.now();
     // IQRA ouverte en touchant une notification de rappel : page du rappel et lecture automatique
     const hr = location.hash.match(/^#rappel=(.+)$/);
+    setTimeout(() => prechargerAdhkar(), 9000);   // versets des invocations stockés pour la lecture sans Internet
     if (hr) { try { history.replaceState(null, '', location.pathname + location.search); const r = JSON.parse(decodeURIComponent(hr[1])); setTimeout(() => RappelsWeb.ouvrirRappel(r), 1200); } catch (e) { } }
     this.minuterie = setInterval(() => this.verifier(), 20000);
     this._vis = () => { if (!document.hidden) this.verifier(); }; document.addEventListener('visibilitychange', this._vis);
@@ -2546,6 +2750,7 @@ VUES.compagnon = z => {
     <div class="carte" style="background:linear-gradient(135deg,#0f4c3a,#17694f);color:#fff"><div style="opacity:.85">Assalamou alaykoum</div><div style="font-size:22px;font-weight:700">${esc(nomParle())}</div>
       <div class="mt">🕌 Prochaine prière : <b>${NOMS_PRIERE[proch.cle]} à ${proch.heure}</b></div>
 </div>
+    ${S.compagnonSeul ? '<div class="alerte att">Hors connexion : seul « Mon compagnon » est disponible. Les rappels, la voix off et les invocations continuent ; tout se recharge au retour d’Internet.</div>' : ''}
     ${RappelsWeb.htmlCarte()}
     <div class="carte" id="cp-gen"><h3>Voix et notifications</h3>
       <label class="flex"><input type="checkbox" name="voix" ${cfg.voix ? 'checked' : ''}> Lire les rappels à voix haute (voix ${p.sexe === 'F' ? 'féminine' : 'masculine'})</label>
@@ -2564,7 +2769,8 @@ VUES.compagnon = z => {
     <div class="carte" id="cp-adh"><h3>🤲 Invocations du matin et du soir</h3>
       <label class="flex"><input type="checkbox" name="matin" ${cfg.adhkar.matin ? 'checked' : ''}> Me rappeler et me lire les invocations du matin (après Soubh, vers ${hm(t.fajr + 0.25)})</label>
       <label class="flex mt"><input type="checkbox" name="soir" ${cfg.adhkar.soir ? 'checked' : ''}> Me rappeler et me lire les invocations du soir (après Asr, vers ${hm(t.asr + 0.25)})</label>
-      <div class="flex mt"><button class="btn petit" onclick="ouvrirAdhkar('matin')">☀️ Invocations du matin</button><button class="btn petit" onclick="ouvrirAdhkar('soir')">🌙 Invocations du soir</button></div></div>
+      <div class="flex mt"><button class="btn petit" onclick="ouvrirAdhkar('matin')">☀️ Invocations du matin</button><button class="btn petit" onclick="ouvrirAdhkar('soir')">🌙 Invocations du soir</button><button class="btn petit sec" onclick="testerVoixArabe()">🔊 Tester la voix arabe</button></div>
+      <p class="aide mb0">Sans Internet : les versets sont lus par le récitateur (stockés sur l'appareil) et les invocations par la voix arabe du téléphone.</p></div>
     ${estFondateur() ? htmlEmploi() : ''}
     <div class="carte"><h3>Mes rappels d'aujourd'hui</h3><div class="liste">${evs.map(ev => { const m = messageRappel(ev), passe = ev.quand <= now; return `<div class="item" style="${passe ? 'opacity:.6' : ''}"><div class="avatar" style="width:52px;height:40px;border-radius:10px;font-size:13px">${pad(ev.quand.getHours())}:${pad(ev.quand.getMinutes())}</div><div class="corps"><div class="nom">${esc(m.titre)}</div><div class="sous">${esc(m.court || '')}</div></div>${faits.includes(ev.id) ? '<span class="badge">✔ Fait</span>' : passe ? '<span class="badge gris">Passé</span>' : '<span class="badge or">À venir</span>'}</div>`; }).join('') || '<div class="vide">Aucun rappel aujourd’hui.</div>'}</div></div>`;
   $('#cp-test', z).onclick = () => Voix.jouer('test', p.sexe);
@@ -2748,6 +2954,32 @@ async function reviserLecon(l, rec) {
   } catch (er) { $('#rv-texte', z).innerHTML = `<div class="alerte err">${esc(er.message)}</div>`; }
 }
 
+/* ---------- Mon compagnon hors connexion (fondateur et personnel) ----------
+   Une petite copie (réglages du compagnon, emploi du temps, profil, heures de prière) est gardée sur l'appareil :
+   sans Internet, « Mon compagnon » s'ouvre et les rappels, la voix off et les invocations continuent. */
+const cleCmp = (cid, login) => `cmp_${cid}_${login}`;
+let _minCmp = null;
+function sauverCompagnon() {
+  if (MODE_LOCAL || !S.u || estEleve() || S.horsLigne || !S.c) return;
+  clearTimeout(_minCmp);
+  _minCmp = setTimeout(() => {
+    if (!S.c || S.horsLigne || !S.u) return;
+    const L = S.u.login, c = S.c;
+    const mini = { info: c.info || null, params: c.params || null, compagnon: { [L]: (c.compagnon || {})[L] || null }, emplois: { [L]: (c.emplois || {})[L] || null }, personnel: {}, eleves: {}, lecons: {}, restitutions: {}, paiements: {}, demandes: {}, comptes: {} };
+    if (S.u.refId && c.personnel && c.personnel[S.u.refId]) mini.personnel[S.u.refId] = c.personnel[S.u.refId];
+    IDB.set(cleCmp(S.cid, L), { c: clone(mini), u: clone(S.u), synchro: Date.now() });
+  }, 2000);
+}
+async function demarrerCompagnonHorsLigne(sess) {
+  const snap = await IDB.get(cleCmp(sess.cid, sess.login));
+  if (!snap || !snap.c) return false;
+  arreterAbonnements(); S.cid = sess.cid; S.u = Object.assign({}, snap.u); S.c = snap.c; S.horsLigne = true; S.compagnonSeul = true; S.vue = 'compagnon';
+  construireShell(); S._shell = true; rendreVue(true);
+  if (window.Compagnon) setTimeout(() => Compagnon.demarrer(), 800);
+  window.addEventListener('online', () => setTimeout(() => location.reload(), 2000), { once: true });   // Internet revenu : tout recharger
+  return true;
+}
+
 /* ============================ VIDÉOS D'AIDE ET DÉMO ============================
    Les vidéos sont des fichiers à côté de l'application, lus à la demande. Elles sont trouvées
    dans le dossier videos/ ou directement à côté de index.html (selon l'endroit où elles ont été déposées).
@@ -2821,6 +3053,12 @@ async function leconsAJouer(e) {
   if (!e || !programmeDefini(e) || e.prog.termine) return r;
   const vers = async l => QURAN.versetsDesLignes(await QURAN.page(l.page), l.lignes);
   try {
+    if (chaqueJour(e)) {                 // mode « une leçon chaque jour » : leçon du jour, sinon celle qui arrivera
+      const der = leconsDe(e.id).slice(-1)[0];
+      if (der && memeJour(der.creeLe)) { r.actuelle = { lecon: der, versets: await vers(der) }; return r; }
+      const calc = await calculerLecon(e.prog); if (!calc.fin) r.actuelle = { lecon: calc, versets: await vers(calc), nouvelle: true };
+      return r;
+    }
     const c = leconCourante(e.id);
     if (c) {
       r.lid = c.id; r.actuelle = { lecon: c, versets: await vers(c) };
@@ -2845,12 +3083,23 @@ const LectureAuto = {
   },
   arreter() { this.jeton++; this.actif = false; if (this.audio) { try { this.audio.pause(); } catch (e) { } this.audio = null; } try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) { } this.barre(null); },
   sonner(src) { return new Promise(res => { const a = this.audio = new Audio(src); a.onended = () => res(true); a.onerror = () => res(false); a.play().catch(() => res(false)); }); },
-  dire(texte) {
+  /* voix arabe du téléphone (sans Internet si la voix arabe est installée) : on attend que le téléphone ait chargé ses voix */
+  voixArabe() {
     return new Promise(res => {
       try {
-        const v = (speechSynthesis.getVoices() || []).find(x => /^ar/i.test(x.lang)); if (!v) return res(false);
-        const u = new SpeechSynthesisUtterance(texte); u.voice = v; u.lang = v.lang; u.rate = 0.85; u.onend = () => res(true); u.onerror = () => res(false); speechSynthesis.speak(u);
-      } catch (e) { res(false); }
+        const choisir = () => { const l = (speechSynthesis.getVoices() || []).filter(x => /^ar/i.test(x.lang)); return l.find(x => x.localService) || l[0] || null; };
+        const v = choisir(); if (v) return res(v);
+        const t = setTimeout(() => res(choisir()), 2500);
+        speechSynthesis.addEventListener('voiceschanged', () => { const w = choisir(); if (w) { clearTimeout(t); res(w); } });
+      } catch (e) { res(null); }
+    });
+  },
+  async dire(texte) {
+    if (!window.speechSynthesis) return false;
+    const v = await this.voixArabe(); if (!v) return false;
+    return new Promise(res => {
+      try { const u = new SpeechSynthesisUtterance(texte); u.voice = v; u.lang = v.lang; u.rate = 0.85; u.onend = () => res(true); u.onerror = () => res(false); speechSynthesis.cancel(); speechSynthesis.speak(u); }
+      catch (e) { res(false); }
     });
   },
   async jouer(titre, clip, sexe, etapes, rec) {
@@ -3003,6 +3252,389 @@ const RappelsWeb = {
   }
 };
 window.RappelsWeb = RappelsWeb;
+
+/* ---------- Invocations disponibles sans Internet ----------
+   Les versets des invocations (Âyat al-Kursî, les trois dernières sourates) sont stockés sur l'appareil
+   dès qu'Internet est là ; ensuite ils se lisent hors connexion. */
+async function prechargerAdhkar() {
+  try {
+    if (!S.u || !S.c || S.horsLigne || !enLigne()) return;
+    const cfg = reglagesCompagnon(); if (!(cfg.adhkar.matin || cfg.adhkar.soir)) return;
+    const rec = recitateurAdhkar(), cle = 'iqra_adhkar_' + rec;
+    if (Date.now() - (+localStorage.getItem(cle) || 0) < 864e5) return;
+    const ks = [...new Set(etapesAdhkar('soir').filter(x => x.k).map(x => x.k))];
+    let ok = 0;
+    for (const k of ks) { if (!enLigne()) return; if (await AudioLocal.telecharger(rec, k)) ok++; }
+    if (ok === ks.length) localStorage.setItem(cle, String(Date.now()));
+  } catch (e) { }
+}
+/* essai de la voix arabe du téléphone (invocations hors connexion) */
+async function testerVoixArabe() {
+  const ok = await LectureAuto.dire('سُبْحَانَ اللهِ وَبِحَمْدِهِ');
+  if (!ok) ouvrirModale('Voix arabe du téléphone', `<p>Le téléphone n'a pas de voix arabe utilisable : les invocations en arabe ne peuvent pas être lues sans elle (les versets, eux, sont lus par le récitateur).</p>
+    <ol class="aide"><li>Ouvrez les <b>Réglages</b> du téléphone, puis <b>Accessibilité</b> (ou Gestion générale) → <b>Synthèse vocale</b>.</li><li>Choisissez le moteur <b>Google</b> → ⚙️ → <b>Installer les données vocales</b> → <b>Arabe</b>, et téléchargez-la.</li><li>Revenez dans IQRA et touchez à nouveau « Tester la voix arabe ».</li></ol>
+    <button class="btn" onclick="fermerModale()">Compris</button>`);
+  else toast('Voix arabe disponible : les invocations seront lues, même sans Internet.', 'ok');
+}
+
+/* ============================ FORMATIONS (SCIENCES RELIGIEUSES) ============================
+   Programmes d'étude progressifs, livre après livre (mutûn), tels que les savants les recommandent :
+   on commence par les petits textes, puis on monte. Le fondateur active le module, choisit les programmes
+   proposés et combien un élève peut en suivre à la fois (1 ou 2) ; sinon, les programmes se suivent.
+   Chaque livre a ses cours (explications des savants) par langue. Si aucun cours n'existe dans la langue
+   de l'élève pour ce livre, ce sont les mêmes cours (en arabe) qui lui sont proposés.
+   Les enregistrements restent chez leurs sources (sites officiels, archive.org, YouTube) : IQRA les lit
+   dans l'application quand la source le permet (YouTube, archive.org, fichiers audio), sinon il ouvre la page du cours.
+   Données : iqra_centres/<cid>/formations/{reglages, cours/<livre>/<clé>, eleves/<élève>}
+   ========================================================================================== */
+const LANGUES_COURS = { ar: 'Arabe', ff: 'Poular', fr: 'Français', en: 'Anglais', sus: 'Soussou', man: 'Malinké' };
+const SAVANTS = {
+  ibnbaz: { nom: 'Cheikh ʿAbd al-ʿAzîz Ibn Bâz', l: 'ar' },
+  uthaymin: { nom: 'Cheikh Muhammad Ibn ʿUthaymîn', l: 'ar' },
+  fawzan: { nom: 'Cheikh Sâlih al-Fawzân', l: 'ar' },
+  mukhtar: { nom: 'Cheikh Muhammad al-Mukhtâr ash-Shinqîtî', l: 'ar' },
+  badr: { nom: 'Cheikh ʿAbd ar-Razzâq al-Badr', l: 'ar' },
+  khalil: { nom: 'Abou Taymiyah Khalil al-Martinîky', l: 'fr' },
+  tahir: { nom: 'Dr Tahir Diallo', l: 'ff' }
+};
+/* Sources vérifiées (décembre 2026). n = nombre de leçons de la série quand il est connu. */
+const ISW_UTH = 'https://audio.islamweb.net/audio/lectures/162', ISW_FAW = 'https://audio.islamweb.net/audio/lectures/235', ISW_MUKH = 'https://audio.islamweb.net/audio/lectures/68';
+const src = (sav, type, url, n, serie) => ({ sav, type, url, n: n || 0, serie: serie || '' });
+const PROGRAMMES_FORMATION = [
+  { id: 'tawhid', nom: 'Tawhîd et croyance (ʿaqîda)', ar: 'التوحيد والعقيدة', ico: '☝️', desc: "Les fondements de la foi, des petites épîtres jusqu'aux grands textes de croyance.",
+    livres: [
+      { id: 'usul3', titre: 'Les trois fondements (Thalâthat al-Usûl)', ar: 'ثلاثة الأصول', auteur: 'Muhammad ibn ʿAbd al-Wahhâb', n: 10, cours: [
+        src('fawzan', 'site', 'https://midad.com/collection/454558', 10, 'شرح الأصول الثلاثة'),
+        src('ibnbaz', 'site', 'https://binbaz.org.sa/audios/series/126/%D8%B4%D8%B1%D8%AD-%D8%A7%D9%84%D8%A7%D8%B5%D9%88%D9%84-%D8%A7%D9%84%D8%AB%D9%84%D8%A7%D8%AB%D8%A9-3', 3, 'شرح الأصول الثلاثة (الشرح الثالث)'),
+        src('ibnbaz', 'site', 'https://binbaz.org.sa/audios/series/132/%D8%B4%D8%B1%D8%AD-%D8%A7%D9%84%D8%A7%D8%B5%D9%88%D9%84-%D8%A7%D9%84%D8%AB%D9%84%D8%A7%D8%AB%D8%A9-4', 3, 'شرح الأصول الثلاثة (الشرح الرابع)'),
+        src('badr', 'archive', 'Sharh_3_Osool_al-Badr', 0, 'شرح ثلاثة الأصول'),
+        src('uthaymin', 'texte', 'https://shamela.ws/book/11257', 0, 'شرح ثلاثة الأصول (texte écrit)')] },
+      { id: 'qawaid4', titre: 'Les quatre règles (al-Qawâʿid al-Arbaʿ)', ar: 'القواعد الأربع', auteur: 'Muhammad ibn ʿAbd al-Wahhâb', n: 2, cours: [
+        src('ibnbaz', 'site', 'https://binbaz.org.sa/audios/series/40/%D8%AF%D8%B1%D9%88%D8%B3-%D9%81%D9%8A-%D8%A7%D9%84%D8%B9%D9%82%D9%8A%D8%AF%D8%A9', 0, 'دروس في العقيدة ← شرح القواعد الأربع')] },
+      { id: 'nawaqid', titre: "Les annulatifs de l'islam (Nawâqid al-Islâm)", ar: 'نواقض الإسلام', auteur: 'Muhammad ibn ʿAbd al-Wahhâb', n: 5, cours: [
+        src('fawzan', 'site', ISW_FAW, 5, 'شرح كتاب نواقض الإسلام')] },
+      { id: 'kashf', titre: 'Dissiper les ambiguïtés (Kashf ash-Shubuhât)', ar: 'كشف الشبهات', auteur: 'Muhammad ibn ʿAbd al-Wahhâb', n: 5, cours: [
+        src('ibnbaz', 'site', 'https://binbaz.org.sa/audios/series/99/%D8%B4%D8%B1%D8%AD-%D9%83%D8%AA%D8%A7%D8%A8-%D9%83%D8%B4%D9%81-%D8%A7%D9%84%D8%B4%D8%A8%D9%87%D8%A7%D8%AA', 0, 'شرح كتاب كشف الشبهات'),
+        src('fawzan', 'site', ISW_FAW, 5, 'شرح كشف الشبهات')] },
+      { id: 'kittawhid', titre: "Le Livre de l'unicité (Kitâb at-Tawhîd)", ar: 'كتاب التوحيد', auteur: 'Muhammad ibn ʿAbd al-Wahhâb', n: 54, cours: [
+        src('ibnbaz', 'site', 'https://binbaz.org.sa/audios/series/83/%D8%B4%D8%B1%D8%AD-%D9%83%D8%AA%D8%A7%D8%A8-%D8%A7%D9%84%D8%AA%D9%88%D8%AD%D9%8A%D8%AF', 0, 'شرح كتاب التوحيد'),
+        src('uthaymin', 'site', ISW_UTH, 54, 'سلسلة شرح كتاب التوحيد'),
+        src('fawzan', 'archive', '029_20200218', 0, 'شرح كتاب التوحيد (إذاعة القرآن الكريم)'),
+        src('fawzan', 'site', ISW_FAW, 59, 'شرح كتاب التوحيد')] },
+      { id: 'wasitiyya', titre: 'Al-ʿAqîda al-Wâsitiyya', ar: 'العقيدة الواسطية', auteur: 'Ibn Taymiyya', n: 32, cours: [
+        src('uthaymin', 'site', ISW_UTH, 32, 'شرح العقيدة الواسطية'),
+        src('fawzan', 'site', ISW_FAW, 30, 'شرح كتاب العقيدة الواسطية')] },
+      { id: 'tahawiyya', titre: 'Al-ʿAqîda at-Tahâwiyya', ar: 'العقيدة الطحاوية', auteur: 'Abû Jaʿfar at-Tahâwî', n: 14, cours: [
+        src('fawzan', 'site', ISW_FAW, 14, 'شرح العقيدة الطحاوية')] }
+    ] },
+  { id: 'fiqh', nom: 'Fiqh — école malikite', ar: 'الفقه المالكي', ico: '🕌', desc: "La pratique (purification, prière, jeûne, zakât…) selon l'école enseignée en Guinée, du petit précis jusqu'au Mukhtasar.",
+    ressources: [src('tahir', 'site', 'https://drtahirdiallo.pages.dev/lectures/', 0, 'Dars et série de fiqh numérotée en poular')],
+    livres: [
+      { id: 'akhdari', titre: 'Al-Akhdarî', ar: 'متن الأخضري', auteur: 'ʿAbd ar-Rahmân al-Akhdarî', n: 12, cours: [] },
+      { id: 'ashmawiyya', titre: 'Al-ʿAshmâwiyya', ar: 'متن العشماوية', auteur: 'ʿAbd al-Bârî al-ʿAshmâwî', n: 12, cours: [] },
+      { id: 'ibnashir', titre: 'Le guide (al-Murshid al-Muʿîn — Ibn ʿÂshir)', ar: 'المرشد المعين', auteur: 'Ibn ʿÂshir', n: 20, cours: [] },
+      { id: 'risala', titre: 'Ar-Risâla', ar: 'الرسالة', auteur: 'Ibn Abî Zayd al-Qayrawânî', n: 40, cours: [] },
+      { id: 'khalil', titre: 'Mukhtasar Khalîl', ar: 'مختصر خليل', auteur: 'Khalîl ibn Ishâq', n: 60, cours: [] }
+    ] },
+  { id: 'fiqh_dalil', nom: 'Fiqh avec les preuves (autre école)', ar: 'الفقه بالدليل', ico: '📗', desc: "Pour les centres qui le souhaitent : les précis expliqués par les savants cités (école hanbalite) et le livre d'al-Albânî.",
+    livres: [
+      { id: 'sifat', titre: 'La description de la prière du Prophète ﷺ', ar: 'صفة صلاة النبي ﷺ', auteur: 'Muhammad Nâsir ad-Dîn al-Albânî', n: 10, cours: [] },
+      { id: 'umdafiqh', titre: 'ʿUmdat al-Fiqh', ar: 'عمدة الفقه', auteur: 'Ibn Qudâma', n: 30, cours: [src('fawzan', 'archive', 'Sharh_Omda__Fawzan', 0, 'شرح كتاب العمدة في الفقه')] },
+      { id: 'zad', titre: 'Zâd al-Mustaqniʿ', ar: 'زاد المستقنع', auteur: 'al-Hajjâwî', n: 417, cours: [
+        src('mukhtar', 'site', ISW_MUKH, 417, 'شرح زاد المستقنع'),
+        src('uthaymin', 'site', ISW_UTH, 0, 'سلسلة شرح زاد المستقنع')] }
+    ] },
+  { id: 'hadith', nom: 'Hadith', ar: 'الحديث', ico: '📜', desc: 'Les recueils de hadiths que les savants font étudier en premier, du plus court au plus complet.',
+    livres: [
+      { id: 'arbain', titre: 'Les quarante hadiths (al-Arbaʿûn an-Nawawiyya)', ar: 'الأربعون النووية', auteur: 'an-Nawawî', n: 42, cours: [src('fawzan', 'site', ISW_FAW, 4, 'شرح الأربعون النووية')] },
+      { id: 'umdaahkam', titre: 'ʿUmdat al-Ahkâm', ar: 'عمدة الأحكام', auteur: 'ʿAbd al-Ghanî al-Maqdisî', n: 30, cours: [src('uthaymin', 'site', ISW_UTH, 0, 'سلسلة شرح عمدة الأحكام')] },
+      { id: 'bulugh', titre: 'Bulûgh al-Marâm', ar: 'بلوغ المرام', auteur: 'Ibn Hajar al-ʿAsqalânî', n: 91, cours: [src('uthaymin', 'site', ISW_UTH, 20, 'الشرح المختصر لبلوغ المرام'), src('fawzan', 'site', ISW_FAW, 91, 'سلسلة شرح بلوغ المرام')] }
+    ] },
+  { id: 'mustalah', nom: 'Sciences du hadith (mustalah)', ar: 'مصطلح الحديث', ico: '🔎', desc: 'Les règles qui permettent de juger un hadith authentique ou faible.',
+    livres: [
+      { id: 'bayquniyya', titre: 'Al-Manzûma al-Bayqûniyya', ar: 'المنظومة البيقونية', auteur: 'al-Bayqûnî', n: 6, cours: [src('uthaymin', 'site', ISW_UTH, 0, 'شرح البيقونية')] },
+      { id: 'nukhba', titre: 'Nukhbat al-Fikar', ar: 'نخبة الفكر', auteur: 'Ibn Hajar al-ʿAsqalânî', n: 17, cours: [src('uthaymin', 'site', ISW_UTH, 17, 'شرح نخبة الفكر')] }
+    ] },
+  { id: 'usul', nom: 'Usûl al-fiqh', ar: 'أصول الفقه', ico: '⚖️', desc: 'La méthode pour tirer les règles du Coran et de la Sunna.',
+    livres: [
+      { id: 'waraqat', titre: 'Al-Waraqât', ar: 'الورقات', auteur: 'al-Juwaynî', n: 8, cours: [src('uthaymin', 'site', ISW_UTH, 8, 'شرح نظم الورقات')] },
+      { id: 'usulmin', titre: "Les fondements de la science des fondements (al-Usûl min ʿIlm al-Usûl)", ar: 'الأصول من علم الأصول', auteur: 'Muhammad Ibn ʿUthaymîn', n: 22, cours: [src('uthaymin', 'site', ISW_UTH, 22, 'الأصول من علم الأصول')] },
+      { id: 'mudhakkira', titre: 'Mudhakkira fî Usûl al-Fiqh', ar: 'مذكرة في أصول الفقه', auteur: 'Muhammad al-Amîn ash-Shinqîtî', n: 30, cours: [] }
+    ] },
+  { id: 'lugha', nom: 'Langue arabe', ar: 'اللغة العربية', ico: '🔤', desc: "Apprendre à lire, comprendre et parler l'arabe avec la méthode de l'Université islamique de Médine.",
+    livres: [
+      { id: 'madina1', titre: 'Durûs al-Lugha al-ʿArabiyya — tome 1 (Médine)', ar: 'دروس اللغة العربية ١', auteur: 'Dr V. ʿAbd ar-Rahîm', n: 23, cours: [] },
+      { id: 'madina2', titre: 'Durûs al-Lugha al-ʿArabiyya — tome 2 (Médine)', ar: 'دروس اللغة العربية ٢', auteur: 'Dr V. ʿAbd ar-Rahîm', n: 31, cours: [] },
+      { id: 'madina3', titre: 'Durûs al-Lugha al-ʿArabiyya — tome 3 (Médine)', ar: 'دروس اللغة العربية ٣', auteur: 'Dr V. ʿAbd ar-Rahîm', n: 30, cours: [src('khalil', 'archive', 'kitabmadina3', 0, 'Explication du tome 3 (en français)')] }
+    ] },
+  { id: 'nahw', nom: 'Nahw (grammaire)', ar: 'النحو', ico: '✍️', desc: "La grammaire, du petit texte d'Ibn Âjurrûm jusqu'à l'Alfiyya.",
+    livres: [
+      { id: 'ajurrumiyya', titre: 'Al-Âjurrûmiyya', ar: 'المقدمة الآجرومية', auteur: 'Ibn Âjurrûm', n: 16, cours: [src('uthaymin', 'site', ISW_UTH, 16, 'شرح المقدمة الآجرومية'), src('uthaymin', 'site', 'https://podnews.net/podcast/ifnxs', 16, 'شرح متن الآجرومية (podcast)')] },
+      { id: 'mulha', titre: 'Mulhat al-Iʿrâb', ar: 'ملحة الإعراب', auteur: 'al-Harîrî', n: 20, cours: [] },
+      { id: 'qatr', titre: 'Qatr an-Nadâ', ar: 'قطر الندى', auteur: 'Ibn Hishâm', n: 30, cours: [] },
+      { id: 'alfiyya', titre: "L'Alfiyya d'Ibn Mâlik", ar: 'ألفية ابن مالك', auteur: 'Ibn Mâlik', n: 70, cours: [src('uthaymin', 'site', ISW_UTH, 70, 'شرح ألفية ابن مالك'), src('uthaymin', 'texte', 'https://shamela.ws/book/36954', 70, 'شرح ألفية ابن مالك (texte des 70 leçons)')] }
+    ] },
+  { id: 'sarf', nom: 'Sarf (morphologie)', ar: 'الصرف', ico: '🧩', desc: 'Les schèmes et la formation des mots arabes.',
+    livres: [
+      { id: 'bina', titre: 'Matn al-Binâ’', ar: 'متن البناء', auteur: 'anonyme (texte classique)', n: 12, cours: [] },
+      { id: 'lamiyya_afal', titre: 'Lâmiyyat al-Afʿâl', ar: 'لامية الأفعال', auteur: 'Ibn Mâlik', n: 20, cours: [] }
+    ] },
+  { id: 'balagha', nom: 'Balâgha (rhétorique)', ar: 'البلاغة', ico: '🌙', desc: "L'éloquence : le sens, l'expression et les figures de style, pour goûter le Coran.",
+    livres: [
+      { id: 'durusbalagha', titre: 'Durûs al-Balâgha', ar: 'دروس البلاغة', auteur: 'Hifnî Nâsif et al.', n: 20, cours: [src('uthaymin', 'site', ISW_UTH, 0, 'شرح البلاغة')] },
+      { id: 'jawhar', titre: 'Al-Jawhar al-Maknûn', ar: 'الجوهر المكنون', auteur: 'ʿAbd ar-Rahmân al-Akhdarî', n: 25, cours: [] }
+    ] },
+  { id: 'shir', nom: 'Poésie arabe (ʿarûd et qawâfî)', ar: 'العروض والقوافي', ico: '🪶', desc: 'La métrique et la rime : reconnaître les mètres, composer et corriger un vers.',
+    livres: [
+      { id: 'mizan', titre: "Mîzân adh-Dhahab (la balance d'or)", ar: 'ميزان الذهب في صناعة شعر العرب', auteur: 'Ahmad al-Hâshimî', n: 20, cours: [] },
+      { id: 'khazrajiyya', titre: 'Al-Khazrajiyya (ar-Râmiza)', ar: 'الخزرجية', auteur: 'Diyâ’ ad-Dîn al-Khazrajî', n: 15, cours: [] }
+    ] },
+  { id: 'tajwid', nom: 'Tajwîd', ar: 'التجويد', ico: '🎙️', desc: 'Les règles de récitation, en complément de la mémorisation du Coran.',
+    livres: [
+      { id: 'tuhfa', titre: 'Tuhfat al-Atfâl', ar: 'تحفة الأطفال', auteur: 'Sulaymân al-Jamzûrî', n: 10, cours: [] },
+      { id: 'jazariyya', titre: 'Al-Muqaddima al-Jazariyya', ar: 'المقدمة الجزرية', auteur: 'Ibn al-Jazarî', n: 20, cours: [] }
+    ] },
+  { id: 'adab', nom: "Éducation de l'étudiant et spiritualité", ar: 'الآداب والرقائق', ico: '🌿', desc: "Le comportement de l'étudiant en science et les invocations.",
+    livres: [
+      { id: 'hilya', titre: "L'ornement de l'étudiant (Hilyat Tâlib al-ʿIlm)", ar: 'حلية طالب العلم', auteur: 'Bakr Abû Zayd', n: 12, cours: [src('uthaymin', 'site', ISW_UTH, 0, 'شرح حلية طالب العلم')] },
+      { id: 'wabil', titre: 'Al-Wâbil as-Sayyib', ar: 'الوابل الصيب من الكلم الطيب', auteur: 'Ibn al-Qayyim', n: 10, cours: [src('ibnbaz', 'archive', 'wabel_saib.ibnbaz', 0, 'شرح كتاب الوابل الصيب')] }
+    ] }
+];
+/* Savants que le fondateur peut rattacher aux livres (leur lien n'est pas encore connu d'IQRA : il le colle lui-même) */
+const SAVANTS_A_AJOUTER = [['Oustaz Alhousseini Bah (Dakar)', 'ff'], ['Dr Mamadou Oury Barry', 'ff'], ['Dr Tahir Diallo', 'ff'], ['Dr Souleymane Nignagado', 'man']];
+
+/* ---------- données ---------- */
+const FORM = () => (S.c && S.c.formations) || {};
+function reglagesFormation() { return Object.assign({ actif: false, max: 1, choix: 'eleve', langue: 'ff', programmes: {}, masques: {} }, FORM().reglages || {}); }
+const formationsActives = () => !!reglagesFormation().actif;
+const programmeFormation = pid => PROGRAMMES_FORMATION.find(p => p.id === pid);
+const programmesProposes = () => { const R = reglagesFormation(); return PROGRAMMES_FORMATION.filter(p => R.programmes[p.id] !== false); };
+const livresActifs = p => { const R = reglagesFormation(); return p.livres.filter(l => !(R.masques || {})[l.id]); };
+function suiviFormation(eid) { return Object.assign({ langue: '', suivis: {} }, ((FORM().eleves || {})[eid]) || {}); }
+const programmesEnCours = eid => Object.entries(suiviFormation(eid).suivis || {}).filter(([, s]) => s && !s.termineLe).map(([pid, s]) => Object.assign({ pid }, s));
+const programmesTermines = eid => Object.entries(suiviFormation(eid).suivis || {}).filter(([, s]) => s && s.termineLe).map(([pid, s]) => Object.assign({ pid }, s));
+/* cours d'un livre : ceux d'IQRA + ceux ajoutés par le fondateur */
+function coursDuLivre(livre) {
+  const R = reglagesFormation(), caches = (R.coursMasques || {});
+  const base = livre.cours.map((c, i) => Object.assign({ cle: 'q' + i, iqra: true, nomSavant: (SAVANTS[c.sav] || {}).nom || c.sav, langue: (SAVANTS[c.sav] || {}).l || 'ar' }, c)).filter(c => !caches[livre.id + ':' + c.cle]);
+  const ajouts = Object.entries(((FORM().cours || {})[livre.id]) || {}).map(([cle, c]) => Object.assign({ cle, nomSavant: c.savant, langue: c.langue || 'ar' }, c));
+  return base.concat(ajouts);
+}
+/* le cours proposé à l'élève : sa langue, sinon les mêmes cours en arabe, sinon ce qui existe */
+function coursPourLangue(livre, langue, cle) {
+  const tous = coursDuLivre(livre); if (!tous.length) return { cours: null, tous, repli: false };
+  if (cle) { const c = tous.find(x => x.cle === cle); if (c) return { cours: c, tous, repli: false }; }
+  const ecoute = tous.filter(c => c.type !== 'texte');
+  const dansLangue = ecoute.find(c => c.langue === langue) || tous.find(c => c.langue === langue);
+  if (dansLangue) return { cours: dansLangue, tous, repli: false };
+  return { cours: ecoute.find(c => c.langue === 'ar') || ecoute[0] || tous[0], tous, repli: true };
+}
+const nbLecons = (livre, cours) => Math.max(1, (cours && (cours.n || (cours.lignes && cours.lignes.length))) || livre.n || 1);
+
+/* ---------- lecture d'un cours ---------- */
+function analyserLien(txt) {
+  const lignes = String(txt || '').split(/\s*[\n,]\s*/).map(s => s.trim()).filter(s => /^https?:\/\//i.test(s));
+  if (!lignes.length) return null;
+  const u = lignes[0];
+  const yt = s => { const m = s.match(/(?:youtu\.be\/|[?&]v=|\/embed\/|\/shorts\/|\/live\/)([\w-]{11})/); return m ? m[1] : ''; };
+  const liste = u.match(/[?&]list=([\w-]+)/);
+  if (lignes.length === 1 && liste && /youtube\.com|youtu\.be/i.test(u)) return { type: 'ytliste', url: liste[1] };
+  if (lignes.every(s => yt(s))) return lignes.length === 1 ? { type: 'ytvideo', url: yt(u) } : { type: 'ytvideos', lignes: lignes.map(yt) };
+  const arch = u.match(/archive\.org\/details\/([^/?#]+)/i);
+  if (lignes.length === 1 && arch) return { type: 'archive', url: arch[1] };
+  if (lignes.every(s => /\.(mp3|ogg|m4a|aac|wav|opus)(\?|$)/i.test(s))) return { type: 'audio', lignes };
+  return lignes.length === 1 ? { type: 'site', url: u } : { type: 'liens', lignes };
+}
+function htmlLecteurCours(c, n) {
+  if (!c) return '';
+  const cadre = s => `<div class="cadre-cours"><iframe src="${esc(s)}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
+  const ouvrir = (u, lib) => `<a class="btn plein" href="${esc(u)}" target="_blank" rel="noopener">${lib}</a>`;
+  const serie = c.serie ? `<p class="aide" dir="auto">Série : <b>${esc(c.serie)}</b></p>` : '';
+  switch (c.type) {
+    case 'ytliste': return cadre(`https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(c.url)}&index=${n - 1}`) + `<p class="aide">Leçon ${n} : vidéo n° ${n} de la liste.</p>`;
+    case 'ytvideo': return cadre(`https://www.youtube-nocookie.com/embed/${encodeURIComponent(c.url)}`);
+    case 'ytvideos': return cadre(`https://www.youtube-nocookie.com/embed/${encodeURIComponent(c.lignes[Math.min(n, c.lignes.length) - 1])}`);
+    case 'archive': return cadre(`https://archive.org/embed/${encodeURIComponent(c.url)}?playlist=1&list_height=220`) + `<p class="aide">Leçon ${n} : piste n° ${n} de la liste.</p>` + serie;
+    case 'audio': return `<audio controls preload="none" style="width:100%" src="${esc(c.lignes[Math.min(n, c.lignes.length) - 1])}"></audio>`;
+    case 'liens': return ouvrir(c.lignes[Math.min(n, c.lignes.length) - 1], `▶ Ouvrir la leçon ${n}`);
+    case 'texte': return serie + ouvrir(c.url, '📖 Lire le commentaire') + `<p class="aide mt">Texte écrit : lisez la partie qui correspond à la leçon ${n}.</p>`;
+    default: return serie + ouvrir(c.url, `▶ Écouter la leçon ${n} (site du cours)`) + `<p class="aide mt">Sur la page qui s'ouvre, choisissez la série indiquée puis la leçon n° ${n}. Revenez ensuite à IQRA pour la cocher.</p>`;
+  }
+}
+const libTypeCours = c => ({ ytliste: 'YouTube', ytvideo: 'YouTube', ytvideos: 'YouTube', archive: 'archive.org', audio: 'audio', texte: 'texte', liens: 'liens', site: 'site' }[c.type] || 'site');
+
+/* ---------- ÉLÈVE : Mes formations ---------- */
+VUES.e_formations = z => {
+  const e = moi(); if (!e) return;
+  const R = reglagesFormation(), F = suiviFormation(e.id), langue = F.langue || R.langue || 'ff';
+  const enCours = programmesEnCours(e.id), finis = programmesTermines(e.id);
+  const libres = programmesProposes().filter(p => !(F.suivis || {})[p.id]);
+  const peutAjouter = R.choix === 'eleve' && enCours.length < (R.max || 1);
+  z.innerHTML = `<div class="titre-vue"><h2>Mes formations</h2></div>
+    <div class="carte"><div class="champ"><label>Langue de mes cours</label><select id="fo-langue">${Object.entries(LANGUES_COURS).map(([k, l]) => `<option value="${k}" ${k === langue ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <p class="aide">S'il n'existe pas encore de cours dans votre langue pour un livre, le cours en arabe vous est proposé.</p></div>
+    ${enCours.length ? enCours.map(s => carteProgrammeEleve(e, s, langue)).join('') : `<div class="alerte info">Vous ne suivez aucun programme pour le moment.${R.choix === 'eleve' ? ' Choisissez-en un ci-dessous.' : ' Votre fondateur choisira vos programmes.'}</div>`}
+    ${R.choix === 'eleve' && libres.length ? `<div class="carte"><h3>Programmes proposés par le centre</h3>
+      ${!peutAjouter ? `<div class="alerte att">Vous suivez déjà ${enCours.length} programme(s) : le centre en permet ${R.max || 1} à la fois. Le suivant commencera quand vous aurez terminé.</div>` : ''}
+      <div class="liste">${libres.map(p => `<div class="item"><div class="corps"><div class="nom">${p.ico} ${esc(p.nom)} <span class="aide" dir="rtl">${p.ar}</span></div><div class="sous">${esc(p.desc)} · ${livresActifs(p).length} livre(s)</div></div>
+        <div class="actions"><button class="btn petit" data-voir="${p.id}">Livres</button>${peutAjouter ? `<button class="btn petit or" data-commencer="${p.id}">Commencer</button>` : ''}</div></div>`).join('')}</div></div>` : ''}
+    ${finis.length ? `<div class="carte"><h3>Programmes terminés</h3><div class="liste">${finis.map(s => { const p = programmeFormation(s.pid); return p ? `<div class="item"><div class="corps"><div class="nom">✅ ${esc(p.nom)}</div><div class="sous">du ${dateFr(s.debut)} au ${dateFr(s.termineLe)}</div></div></div>` : ''; }).join('')}</div></div>` : ''}`;
+  $('#fo-langue', z).onchange = async ev => { if (!exigerEnLigne('Changer la langue')) return; await DB.set(chemin(`formations/eleves/${e.id}/langue`), ev.target.value); rendreVue(); };
+  $$('[data-voir]', z).forEach(b => b.onclick = () => voirProgrammeFormation(b.dataset.voir));
+  $$('[data-commencer]', z).forEach(b => b.onclick = () => commencerProgramme(e.id, b.dataset.commencer));
+  $$('[data-fini]', z).forEach(b => b.onclick = () => leconFormationTerminee(e.id, b.dataset.fini, b));
+  $$('[data-autre]', z).forEach(s => s.onchange = async () => { if (!exigerEnLigne()) return; await DB.set(chemin(`formations/eleves/${e.id}/suivis/${s.dataset.autre}/cours`), s.value); rendreVue(); });
+  $$('[data-prec]', z).forEach(b => b.onclick = async () => { const s = (F.suivis || {})[b.dataset.prec]; if (!s || (s.lecon || 1) <= 1 || !exigerEnLigne()) return; await DB.set(chemin(`formations/eleves/${e.id}/suivis/${b.dataset.prec}/lecon`), (s.lecon || 1) - 1); rendreVue(); });
+};
+function etatProgramme(p, s) {
+  const livres = livresActifs(p); let i = livres.findIndex(l => l.id === s.livre); if (i < 0) i = 0;
+  return { livres, i, livre: livres[i] };
+}
+function carteProgrammeEleve(e, s, langue) {
+  const p = programmeFormation(s.pid); if (!p) return '';
+  const { livres, i, livre } = etatProgramme(p, s); if (!livre) return '';
+  const { cours, tous, repli } = coursPourLangue(livre, langue, s.cours), total = nbLecons(livre, cours), n = Math.min(s.lecon || 1, total);
+  const pct = Math.round(100 * (i + (n - 1) / total) / livres.length);
+  return `<div class="carte"><div class="flex" style="justify-content:space-between"><h3>${p.ico} ${esc(p.nom)}</h3><span class="badge">${pct} %</span></div>
+    <div class="jauge"><span style="width:${pct}%"></span></div>
+    <p class="mt"><b>Livre ${i + 1} / ${livres.length} : ${esc(livre.titre)}</b> <span dir="rtl">${livre.ar}</span><br><span class="aide">${esc(livre.auteur)}</span></p>
+    <div class="alerte info"><b>Leçon ${n} / ${total}</b>${cours ? ` · ${esc(cours.nomSavant)} (${LANGUES_COURS[cours.langue] || cours.langue})` : ''}</div>
+    ${repli ? `<div class="alerte att">Pas encore de cours en ${LANGUES_COURS[langue] || langue} pour ce livre : voici le cours en arabe.</div>` : ''}
+    ${cours ? htmlLecteurCours(cours, n) : `<div class="alerte att">Le centre n'a pas encore ajouté de cours pour ce livre. Étudiez-le avec votre enseignant, puis cochez chaque leçon.</div>`}
+    ${tous.length > 1 ? `<div class="champ"><label>Autre explication</label><select data-autre="${s.pid}">${tous.map(c => `<option value="${c.cle}" ${cours && c.cle === cours.cle ? 'selected' : ''}>${esc(c.nomSavant)} — ${LANGUES_COURS[c.langue] || c.langue} (${libTypeCours(c)})</option>`).join('')}</select></div>` : ''}
+    ${(p.ressources || []).length ? `<p class="aide mt">Cours complémentaires : ${p.ressources.map(r => `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc((SAVANTS[r.sav] || {}).nom || r.sav)} — ${esc(r.serie)}</a>`).join(' · ')}</p>` : ''}
+    <div class="flex mt"><button class="btn" data-fini="${s.pid}">✅ J'ai terminé la leçon ${n}</button>${n > 1 ? `<button class="btn blanc petit" data-prec="${s.pid}">↩︎ Leçon précédente</button>` : ''}</div></div>`;
+}
+async function commencerProgramme(eid, pid, parFondateur) {
+  const R = reglagesFormation(), p = programmeFormation(pid); if (!p || !exigerEnLigne('Commencer un programme')) return false;
+  if (programmesEnCours(eid).length >= (R.max || 1)) { toast(`Le centre permet ${R.max || 1} programme(s) à la fois.`, 'err'); return false; }
+  const l = livresActifs(p)[0]; if (!l) { toast('Ce programme n’a aucun livre actif.', 'err'); return false; }
+  if (!parFondateur && !(await confirmer(`Commencer le programme « ${p.nom} » ?\nPremier livre : ${l.titre}.`, 'Nouveau programme', 'Commencer'))) return false;
+  const maint = new Date().toISOString();
+  await DB.update(chemin(''), { [`formations/eleves/${eid}/suivis/${pid}`]: { debut: maint, livre: l.id, lecon: 1, cours: '', par: S.u.nom }, ['journal/' + uid('j')]: { date: maint, par: S.u.nom, eleveId: eid, action: `Formation commencée : ${p.nom}` } });
+  if (!parFondateur) { toast('Programme commencé. Bonne étude !', 'ok'); rendreVue(); }
+  return true;
+}
+async function leconFormationTerminee(eid, pid, btn) {
+  if (!exigerEnLigne('Cocher une leçon')) return;
+  const F = suiviFormation(eid), s = (F.suivis || {})[pid], p = programmeFormation(pid); if (!s || !p) return;
+  const langue = F.langue || reglagesFormation().langue || 'ff';
+  const { livres, i, livre } = etatProgramme(p, s), { cours } = coursPourLangue(livre, langue, s.cours), total = nbLecons(livre, cours), n = Math.min(s.lecon || 1, total);
+  btn.disabled = true; const maint = new Date().toISOString(), base = `formations/eleves/${eid}/suivis/${pid}`, maj = {};
+  maj[`${base}/faits/${livre.id}_${n}`] = maint; maj[`${base}/dernier`] = maint;
+  let msg;
+  if (n < total) { maj[`${base}/lecon`] = n + 1; msg = `Leçon ${n} terminée. Prochaine : leçon ${n + 1}.`; }
+  else if (i + 1 < livres.length) { maj[`${base}/livre`] = livres[i + 1].id; maj[`${base}/lecon`] = 1; maj[`${base}/cours`] = ''; maj[`${base}/livres/${livre.id}`] = maint; msg = `Livre terminé : ${livre.titre}. Livre suivant : ${livres[i + 1].titre}.`; maj['journal/' + uid('j')] = { date: maint, par: S.u.nom, eleveId: eid, action: `Formation ${p.nom} : livre terminé (${livre.titre})` }; }
+  else { maj[`${base}/livres/${livre.id}`] = maint; maj[`${base}/termineLe`] = maint; msg = `Programme « ${p.nom} » terminé. Félicitations !`; maj['journal/' + uid('j')] = { date: maint, par: S.u.nom, eleveId: eid, action: `Formation terminée : ${p.nom}` }; }
+  try { await DB.update(chemin(''), maj); toast(msg, 'ok'); rendreVue(); } catch (er) { btn.disabled = false; toast('Enregistrement impossible. Vérifiez la connexion.', 'err'); }
+}
+function voirProgrammeFormation(pid) {
+  const p = programmeFormation(pid); if (!p) return;
+  ouvrirModale(`${p.ico} ${esc(p.nom)}`, `<p class="aide">${esc(p.desc)}</p><div class="liste">${livresActifs(p).map((l, i) => `<div class="item"><div class="corps"><div class="nom">${i + 1}. ${esc(l.titre)}</div><div class="sous"><span dir="rtl">${l.ar}</span> · ${esc(l.auteur)} · ${coursDuLivre(l).length} cours</div></div></div>`).join('')}</div>`);
+}
+
+/* ---------- FONDATEUR : réglages, programmes, cours, suivi des élèves ---------- */
+VUES.formations = z => {
+  const R = reglagesFormation(), ong = S._ongForm || 'reglages';
+  const corps = ong === 'reglages' ? htmlReglagesFormation(R) : ong === 'programmes' ? htmlProgrammesFormation(R) : htmlSuiviFormation(R);
+  z.innerHTML = `<div class="titre-vue"><h2>Formations</h2></div>
+    <div class="onglets">${[['reglages', 'Réglages'], ['programmes', 'Programmes et cours'], ['eleves', 'Élèves']].map(([k, l]) => `<button class="${k === ong ? 'actif' : ''}" data-o="${k}">${l}</button>`).join('')}</div>${corps}`;
+  $$('.onglets [data-o]', z).forEach(b => b.onclick = () => { S._ongForm = b.dataset.o; rendreVue(); });
+  if (ong === 'reglages') brancherReglagesFormation(z, R);
+  if (ong === 'programmes') brancherProgrammesFormation(z, R);
+  if (ong === 'eleves') $$('[data-gerer]', z).forEach(b => b.onclick = () => gererFormationsEleve(b.dataset.gerer));
+};
+function htmlReglagesFormation(R) {
+  return `<div class="carte"><label class="flex item" style="cursor:pointer"><input type="checkbox" id="fr-actif" ${R.actif ? 'checked' : ''}> <span><b>Activer les formations pour les élèves</b><br><span class="aide">Tawhîd, fiqh, hadith, langue arabe, nahw, sarf, balâgha, poésie, usûl, tajwîd… en plus du Coran. Les élèves voient alors « Mes formations ».</span></span></label>
+    <div class="grille mt">
+      <div class="champ"><label>Programmes suivis en même temps</label><select id="fr-max"><option value="1" ${R.max == 1 ? 'selected' : ''}>1 programme (les autres après)</option><option value="2" ${R.max == 2 ? 'selected' : ''}>2 programmes à la fois</option></select></div>
+      <div class="champ"><label>Qui choisit les programmes ?</label><select id="fr-choix"><option value="eleve" ${R.choix === 'eleve' ? 'selected' : ''}>L'élève, parmi ceux proposés</option><option value="fondateur" ${R.choix === 'fondateur' ? 'selected' : ''}>Le fondateur seulement</option></select></div>
+      <div class="champ"><label>Langue des cours par défaut</label><select id="fr-langue">${Object.entries(LANGUES_COURS).map(([k, l]) => `<option value="${k}" ${k === R.langue ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    </div>
+    <h3 class="mt">Programmes proposés</h3><div class="liste">${PROGRAMMES_FORMATION.map(p => `<label class="item" style="cursor:pointer"><input type="checkbox" data-prog="${p.id}" ${R.programmes[p.id] !== false ? 'checked' : ''}> <div class="corps"><div class="nom">${p.ico} ${esc(p.nom)} <span class="aide" dir="rtl">${p.ar}</span></div><div class="sous">${p.livres.map(l => esc(l.titre.split(' (')[0])).join(' → ')}</div></div></label>`).join('')}</div>
+    <button class="btn plein mt" id="fr-ok">Enregistrer</button></div>
+    <div class="alerte info">Les cours restent sur leurs sites (sites officiels des savants, archive.org, YouTube). IQRA les lit dans l'application quand la source le permet, sinon il ouvre la page du cours. Il faut Internet pour écouter un cours.</div>`;
+}
+function brancherReglagesFormation(z, R) {
+  $('#fr-ok', z).onclick = async () => {
+    if (!exigerEnLigne()) return;
+    const programmes = {}; $$('[data-prog]', z).forEach(c => { if (!c.checked) programmes[c.dataset.prog] = false; });
+    const n = { actif: $('#fr-actif', z).checked, max: +$('#fr-max', z).value, choix: $('#fr-choix', z).value, langue: $('#fr-langue', z).value, programmes, masques: R.masques || {}, coursMasques: R.coursMasques || {} };
+    try {
+      await DB.update(chemin(''), { 'formations/reglages': n, ['journal/' + uid('j')]: { date: new Date().toISOString(), par: S.u.nom, action: `Formations : ${n.actif ? 'activées' : 'désactivées'} (${n.max} à la fois, choix : ${n.choix === 'eleve' ? 'élève' : 'fondateur'})` } });
+      toast('Réglages des formations enregistrés.', 'ok'); rendreVue();
+    } catch (er) { toast('Enregistrement impossible. Vérifiez la connexion.', 'err'); }
+  };
+}
+function htmlProgrammesFormation(R) {
+  const pid = S._progForm || PROGRAMMES_FORMATION[0].id, p = programmeFormation(pid);
+  return `<div class="carte"><div class="champ"><label>Programme</label><select id="fp-prog">${PROGRAMMES_FORMATION.map(x => `<option value="${x.id}" ${x.id === pid ? 'selected' : ''}>${x.ico} ${esc(x.nom)}</option>`).join('')}</select></div><p class="aide">${esc(p.desc)}</p></div>
+    ${p.livres.map((l, i) => { const masque = (R.masques || {})[l.id], tous = coursDuLivre(l); const caches = l.cours.map((c, k) => ({ c, cle: 'q' + k })).filter(x => (R.coursMasques || {})[l.id + ':' + x.cle]);
+      return `<div class="carte" ${masque ? 'style="opacity:.6"' : ''}><div class="flex" style="justify-content:space-between"><h3>${i + 1}. ${esc(l.titre)}</h3><label class="flex"><input type="checkbox" data-livre="${l.id}" ${masque ? '' : 'checked'}> Étudié</label></div>
+      <p class="aide"><span dir="rtl">${l.ar}</span> · ${esc(l.auteur)} · environ ${l.n} leçon(s)</p>
+      <div class="liste">${tous.length ? tous.map(c => `<div class="item"><div class="corps"><div class="nom">${esc(c.nomSavant)} <span class="badge ${c.iqra ? '' : 'or'}">${LANGUES_COURS[c.langue] || c.langue}</span></div><div class="sous">${libTypeCours(c)}${c.n ? ' · ' + c.n + ' leçon(s)' : ''}${c.iqra ? '' : ' · ajouté par le centre'}${c.serie ? `<br><span dir="auto">${esc(c.serie)}</span>` : ''}</div></div>
+        <div class="actions"><button class="btn petit blanc" data-essai="${l.id}|${c.cle}">▶</button><button class="btn petit blanc" data-retirer="${l.id}|${c.cle}">✕</button></div></div>`).join('') : `<p class="aide">Aucun cours pour l'instant : ajoutez celui de votre savant (lien YouTube, archive.org, audio ou page).</p>`}</div>
+      ${caches.length ? `<p class="aide">Cours d'IQRA retirés : ${caches.map(x => `<button class="btn petit blanc" data-remettre="${l.id}|${x.cle}">↺ ${esc((SAVANTS[x.c.sav] || {}).nom || x.c.sav)}</button>`).join(' ')}</p>` : ''}
+      <button class="btn petit sec mt" data-ajout="${l.id}">➕ Ajouter un cours (savant, langue, lien)</button></div>`; }).join('')}`;
+}
+function brancherProgrammesFormation(z, R) {
+  const p = programmeFormation(S._progForm || PROGRAMMES_FORMATION[0].id);
+  $('#fp-prog', z).onchange = ev => { S._progForm = ev.target.value; rendreVue(); };
+  const livre = id => p.livres.find(l => l.id === id);
+  $$('[data-livre]', z).forEach(c => c.onchange = async () => { if (!exigerEnLigne()) { c.checked = !c.checked; return; } await DB.set(chemin(`formations/reglages/masques/${c.dataset.livre}`), c.checked ? null : true); rendreVue(); });
+  $$('[data-essai]', z).forEach(b => b.onclick = () => { const [lid, cle] = b.dataset.essai.split('|'), l = livre(lid), c = coursDuLivre(l).find(x => x.cle === cle); ouvrirModale(esc(l.titre), `<p><b>${esc(c.nomSavant)}</b> — ${LANGUES_COURS[c.langue] || c.langue}</p>${htmlLecteurCours(c, 1)}`, { large: true }); });
+  $$('[data-retirer]', z).forEach(b => b.onclick = async () => {
+    const [lid, cle] = b.dataset.retirer.split('|'), c = coursDuLivre(livre(lid)).find(x => x.cle === cle); if (!c || !exigerEnLigne()) return;
+    if (!(await confirmer(`Retirer le cours de ${c.nomSavant} pour ce livre ?${c.iqra ? '\nVous pourrez le remettre.' : ''}`, 'Retirer un cours', 'Retirer', true))) return;
+    await DB.set(chemin(c.iqra ? `formations/reglages/coursMasques/${lid}:${cle}` : `formations/cours/${lid}/${cle}`), c.iqra ? true : null); rendreVue();
+  });
+  $$('[data-remettre]', z).forEach(b => b.onclick = async () => { if (!exigerEnLigne()) return; await DB.set(chemin(`formations/reglages/coursMasques/${b.dataset.remettre}`), null); rendreVue(); });
+  $$('[data-ajout]', z).forEach(b => b.onclick = () => ajouterCoursFormation(livre(b.dataset.ajout)));
+}
+function ajouterCoursFormation(l) {
+  const zz = ouvrirModale('Ajouter un cours', `<p><b>${esc(l.titre)}</b> <span dir="rtl">${l.ar}</span></p>
+    <div class="champ"><label>Savant ou enseignant</label><input id="ac-sav" list="ac-savs" placeholder="ex. Dr Mamadou Oury Barry"><datalist id="ac-savs">${SAVANTS_A_AJOUTER.map(([n]) => `<option value="${esc(n)}">`).join('')}</datalist></div>
+    <div class="champ"><label>Langue du cours</label><select id="ac-lang">${Object.entries(LANGUES_COURS).map(([k, x]) => `<option value="${k}" ${k === 'ff' ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+    <div class="champ"><label>Lien(s) du cours</label><textarea id="ac-lien" rows="4" placeholder="Une liste YouTube, une page archive.org, une page du cours, ou un lien par leçon (un par ligne)"></textarea></div>
+    <div class="champ"><label>Nombre de leçons</label><input id="ac-n" type="number" min="1" value="${l.n}"></div>
+    <div class="champ"><label>Nom de la série (facultatif)</label><input id="ac-serie" placeholder="ex. Explication en poular"></div>
+    <div id="ac-apercu" class="aide"></div>
+    <button class="btn plein mt" id="ac-ok">Ajouter ce cours</button>`);
+  const lang = $('#ac-lang', zz);
+  $('#ac-sav', zz).oninput = ev => { const s = SAVANTS_A_AJOUTER.find(([n]) => n === ev.target.value); if (s) lang.value = s[1]; };
+  $('#ac-lien', zz).oninput = ev => { const a = analyserLien(ev.target.value); $('#ac-apercu', zz).textContent = a ? `Reconnu : ${libTypeCours(a)}${a.lignes ? ` (${a.lignes.length} lien(s) : un par leçon)` : ''}.` : ''; if (a && a.lignes) $('#ac-n', zz).value = a.lignes.length; };
+  $('#ac-ok', zz).onclick = async () => {
+    const sav = $('#ac-sav', zz).value.trim(), a = analyserLien($('#ac-lien', zz).value), n = Math.max(1, Math.round(num($('#ac-n', zz).value)) || l.n);
+    if (!sav) return toast('Indiquez le nom du savant.', 'err');
+    if (!a) return toast('Collez au moins un lien qui commence par https://', 'err');
+    if (!exigerEnLigne()) return;
+    const c = Object.assign({ savant: sav, langue: lang.value, n: a.lignes ? a.lignes.length : n, serie: $('#ac-serie', zz).value.trim(), ajouteLe: new Date().toISOString(), par: S.u.nom }, a);
+    try { await DB.set(chemin(`formations/cours/${l.id}/${uid('c')}`), nettoyer(c)); fermerModale(); toast('Cours ajouté.', 'ok'); rendreVue(); }
+    catch (er) { toast('Enregistrement impossible. Vérifiez la connexion.', 'err'); }
+  };
+}
+function htmlSuiviFormation(R) {
+  const els = vals(S.c.eleves).filter(e => e.statut !== 'parti' && e.statut !== 'sorti').sort((a, b) => nomEleve(a).localeCompare(nomEleve(b)));
+  if (!R.actif) return `<div class="alerte att">Les formations ne sont pas activées (onglet Réglages).</div>`;
+  return `<div class="carte"><p class="aide">${R.choix === 'eleve' ? 'Les élèves choisissent eux-mêmes leurs programmes ; vous pouvez aussi les choisir pour eux.' : 'Vous choisissez les programmes de chaque élève.'} Limite : ${R.max} programme(s) à la fois.</p>
+    <div class="liste">${els.map(e => { const ec = programmesEnCours(e.id), fi = programmesTermines(e.id);
+      return `<div class="item"><div class="corps"><div class="nom">${esc(nomEleve(e))}</div><div class="sous">${ec.length ? ec.map(s => { const p = programmeFormation(s.pid); if (!p) return ''; const { livres, i, livre } = etatProgramme(p, s); return `${p.ico} ${esc(p.nom)} — livre ${i + 1}/${livres.length}${livre ? ' (' + esc(livre.titre.split(' (')[0]) + ', leçon ' + (s.lecon || 1) + ')' : ''}`; }).join('<br>') : 'Aucun programme en cours'}${fi.length ? `<br>✅ ${fi.length} terminé(s)` : ''}</div></div>
+        <div class="actions"><button class="btn petit" data-gerer="${e.id}">Gérer</button></div></div>`; }).join('') || '<p class="aide">Aucun élève.</p>'}</div></div>`;
+}
+function gererFormationsEleve(eid) {
+  const e = eleve(eid), R = reglagesFormation(), F = suiviFormation(eid);
+  const zz = ouvrirModale(`Formations — ${esc(nomEleve(e))}`, `<div class="champ"><label>Langue des cours</label><select id="ge-l">${Object.entries(LANGUES_COURS).map(([k, l]) => `<option value="${k}" ${k === (F.langue || R.langue) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div class="liste mt">${programmesProposes().map(p => { const s = (F.suivis || {})[p.id]; return `<div class="item"><div class="corps"><div class="nom">${p.ico} ${esc(p.nom)}</div><div class="sous">${s ? (s.termineLe ? 'Terminé le ' + dateFr(s.termineLe) : 'En cours depuis le ' + dateFr(s.debut)) : 'Non commencé'}</div></div>
+      <div class="actions">${!s ? `<button class="btn petit" data-c="${p.id}">Commencer</button>` : `<button class="btn petit blanc" data-r="${p.id}">${s.termineLe ? 'Recommencer' : 'Arrêter'}</button>`}</div></div>`; }).join('')}</div>`);
+  $('#ge-l', zz).onchange = async ev => { if (!exigerEnLigne()) return; await DB.set(chemin(`formations/eleves/${eid}/langue`), ev.target.value); toast('Langue enregistrée.', 'ok'); };
+  $$('[data-c]', zz).forEach(b => b.onclick = async () => { if (await commencerProgramme(eid, b.dataset.c, true)) { fermerModale(); toast('Programme commencé.', 'ok'); rendreVue(); gererFormationsEleve(eid); } });
+  $$('[data-r]', zz).forEach(b => b.onclick = async () => {
+    const p = programmeFormation(b.dataset.r);
+    if (!(await confirmer(`${b.textContent.trim()} le programme « ${p.nom} » pour cet élève ?\nSa progression dans ce programme sera effacée.`, 'Formations', b.textContent.trim(), true)) || !exigerEnLigne()) return;
+    await DB.update(chemin(''), { [`formations/eleves/${eid}/suivis/${p.id}`]: null, ['journal/' + uid('j')]: { date: new Date().toISOString(), par: S.u.nom, eleveId: eid, action: `Formation retirée : ${p.nom}` } });
+    fermerModale(); rendreVue(); gererFormationsEleve(eid);
+  });
+}
 
 /* ============================ MENSUALITÉS ============================ */
 function paiementsDe(eid) { return Object.entries((S.c.paiements && S.c.paiements[eid]) || {}).map(([id, p]) => Object.assign({ id, eleveId: eid }, p)).sort((a, b) => (b.date || '').localeCompare(a.date || '')); }
@@ -3423,7 +4055,19 @@ VUES.parametres = z => {
 };
 
 /* ============================ INSTALLATION (PWA) ============================ */
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S._invite = e; majBoutonInstaller(); });
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S._invite = e; majBoutonInstaller(); setTimeout(proposerInstallation, 900); });
+/* À l'ouverture du lien : IQRA propose tout de suite son installation (un toucher suffit ; le navigateur exige ce toucher) */
+function proposerInstallation() {
+  if (matchMedia('(display-mode: standalone)').matches || navigator.standalone || S.concepteur) return;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !/crios|fxios/i.test(navigator.userAgent);
+  if (!S._invite && !ios) return;
+  try { if (sessionStorage.getItem('iqra_invite')) return; sessionStorage.setItem('iqra_invite', '1'); } catch (e) { }
+  const z = ouvrirModale('📲 Installer IQRA', `<div style="text-align:center"><img src="${LOGO_IQRA}" alt="IQRA" style="width:84px;height:84px;object-fit:contain"><p>Installez IQRA sur cet appareil : elle s'ouvre comme une application, en plein écran, avec ses rappels et la révision sans Internet.</p></div>
+    ${ios ? `<ol class="aide"><li>Touchez le bouton <b>Partager</b> (carré avec une flèche) en bas de Safari.</li><li>Choisissez <b>« Sur l'écran d'accueil »</b>, puis <b>Ajouter</b>.</li><li>Ouvrez ensuite IQRA depuis sa nouvelle icône.</li></ol><button class="btn plein" onclick="fermerModale()">Compris</button>`
+      : `<button class="btn plein" id="inv-ok">⬇︎ Installer maintenant</button><div style="text-align:center;margin-top:8px"><button class="lien" onclick="fermerModale()">Plus tard</button></div>`}`);
+  const b = $('#inv-ok', z);
+  if (b) b.onclick = async () => { fermerModale(); if (!S._invite) return; S._invite.prompt(); try { await S._invite.userChoice; } catch (e) { } S._invite = null; majBoutonInstaller(); };
+}
 window.addEventListener('appinstalled', () => { S._invite = null; majBoutonInstaller(); toast('IQRA est installée sur cet appareil.', 'ok'); });
 function majBoutonInstaller() {
   const b = $('#btn-installer'); if (!b) return;
@@ -3436,11 +4080,14 @@ async function demarrer() {
   try { const t = parseInt(localStorage.getItem('iqra_taille')); S.taille = t || 28; S.tailleManuelle = !!t; } catch (e) { S.taille = 28; }
   Lecteur.init();
   const sess = lireSession(), eleveMemo = sess && sess.cid && sess.login && sess.role === 'eleve' && !MODE_LOCAL;
+  const autreMemo = sess && sess.cid && sess.login && sess.role !== 'eleve' && !MODE_LOCAL;   // fondateur, personnel
+  if (autreMemo && navigator.onLine === false && await demarrerCompagnonHorsLigne(sess)) return;
   // Élève sans Internet : révision hors connexion (24 h au plus après la dernière connexion)
   if (eleveMemo && navigator.onLine === false) return demarrerHorsLigne(sess);
   try { await DB.init(); }
   catch (e) {
     if (eleveMemo) return demarrerHorsLigne(sess);
+    if (autreMemo && await demarrerCompagnonHorsLigne(sess)) return;
     $('#racine').innerHTML = `<div class="landing"><div class="boite">${logoHTML()}<div class="alerte err mt">Impossible de joindre le service. Vérifiez la connexion Internet.</div><button class="btn plein" onclick="location.reload()">Réessayer</button></div></div>`;
     return;
   }
@@ -3453,10 +4100,12 @@ async function demarrer() {
       return ecranAccueil(info && info.bloque ? "L'accès à ce centre est suspendu." : 'Votre session a expiré. Reconnectez-vous.');
     } catch (e) {
       if (eleveMemo) return demarrerHorsLigne(sess);
+      if (autreMemo && await demarrerCompagnonHorsLigne(sess)) return;
       return ecranAccueil('Le serveur ne répond pas. Vérifiez votre connexion Internet puis réessayez.');
     }
   }
   ecranAccueil();
+  setTimeout(proposerInstallation, 1500);   // iPhone : instructions d'installation
 }
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { }));

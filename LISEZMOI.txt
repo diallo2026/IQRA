@@ -1,4 +1,4 @@
-IQRA — Apprendre le Coran en Ligne (version 2026.12.11-4)
+IQRA — Apprendre le Coran en Ligne (version 2026.12.17-3)
 ==========================================================
 
 Base de données : Firebase Realtime Database, projet « iqra-f7c12 »
@@ -26,8 +26,8 @@ logo-iqra.png : le logo en grand format (1024 px, fond transparent), pour vos im
    pour créer le compte concepteur (un seul possible), puis générer
    un code de création pour chaque nouveau centre.
 
-Nœuds de la base : iqra_platform (concepteur, codes de création), iqra_codes,
-iqra_index, iqra_centres/<centre>/..., iqra_audio/<centre>/... (enregistrements vocaux).
+Nœuds de la base : iqra_platform (concepteur, codes de création, licence, licences), iqra_codes,
+iqra_index, iqra_centres/<centre>/... (dont formations/), iqra_audio/<centre>/... (enregistrements vocaux).
 
 À chaque nouvelle livraison : incrémenter IQRA_VERSION (index.html)
 et CACHE_VERSION (sw.js).
@@ -52,3 +52,43 @@ Installation (une seule fois) :
  7. Vérification : ouvrez l'adresse du Worker, la page affiche  "service":"Rappels IQRA","ok":true
 Ensuite, chaque personne active « Rappels même application fermée » dans Mon compagnon.
 Offre gratuite : jusqu'à 40 notifications par minute ; au-delà, les suivantes partent la minute d'après.
+
+
+NOUVEAUTÉS DE LA VERSION 2026.12.17
+-----------------------------------
+IMPORTANT : les règles de la base ont changé (licences). Console Firebase → Realtime
+Database → Règles : coller le nouveau contenu de database.rules.json puis « Publier ».
+Sans cela, le concepteur ne peut pas enregistrer le tarif ni les factures de licence.
+
+1. Concepteur
+   - Onglet « Centres » : le code d'accès de chaque markaz est affiché ; « 🔑 Code » le change.
+     L'ancien code ne fonctionne plus ; les mots de passe ne changent pas.
+   - Onglet « Licences » : tarif mensuel (le même pour tous) et mois de départ ; pour chaque
+     markaz, « 🧾 Licence » liste les mois : « Marquer payée » (facture numérotée LIC-…,
+     imprimable) ou « Marquer impayée ». Relance par WhatsApp.
+2. Invocations et rappels sans Internet
+   - Le fondateur et le personnel ont maintenant « Mon compagnon » hors connexion : rappels,
+     voix off et invocations continuent.
+   - Les versets des invocations (Âyat al-Kursî, les trois dernières sourates) sont stockés
+     sur le téléphone dès qu'Internet est là.
+   - Les invocations en arabe sont lues par la voix arabe du téléphone. Si elle manque :
+     Mon compagnon → « 🔊 Tester la voix arabe » explique comment l'installer
+     (Réglages → Synthèse vocale → Google → Installer les données vocales → arabe).
+3. Installation : à l'ouverture du lien, IQRA propose « 📲 Installer IQRA » (Android :
+   un bouton installe directement ; iPhone : la marche à suivre avec « Partager »).
+4. Une nouvelle leçon chaque jour : Programmation → élève → case « 📅 Une nouvelle leçon
+   chaque jour d'apprentissage » (fondateur). Chaque jour d'apprentissage, une leçon arrive
+   sans attendre la correction ; le jour de restitution, l'élève récite toutes les leçons
+   reçues depuis sa dernière restitution. L'enseignant corrige l'ensemble.
+5. Formations (menu « 📚 Formations », fondateur) : tawhîd, fiqh malikite, fiqh avec les
+   preuves, hadith, mustalah, usûl al-fiqh, langue arabe, nahw, sarf, balâgha, poésie
+   (ʿarûd), tajwîd, éducation de l'étudiant : 13 programmes, livre après livre.
+   - Réglages : activer, 1 ou 2 programmes à la fois, qui choisit (élève ou fondateur),
+     langue par défaut, programmes proposés.
+   - Programmes et cours : pour chaque livre, les cours déjà installés (Ibn Bâz, Ibn ʿUthaymîn,
+     al-Fawzân, ash-Shinqîtî, al-Badr, cours en français pour Médine tome 3…) ; « ➕ Ajouter un
+     cours » pour vos savants (poular, soussou, malinké, français, anglais) : collez une liste
+     YouTube, une page archive.org, une page de cours, ou un lien audio par leçon.
+   - L'élève voit « 📚 Mes formations » : sa leçon, le lecteur du cours, « ✅ J'ai terminé ».
+     Sans cours dans sa langue, le cours en arabe du même livre lui est proposé.
+   Les cours restent sur leurs sites : il faut Internet pour les écouter.
