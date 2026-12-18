@@ -1,4 +1,4 @@
-IQRA — Apprendre le Coran en Ligne (version 2026.12.17-5)
+IQRA — Apprendre le Coran en Ligne (version 2026.12.18-1)
 ==========================================================
 
 Base de données : Firebase Realtime Database, projet « iqra-f7c12 »
@@ -99,8 +99,44 @@ Sans cela, le concepteur ne peut pas enregistrer le tarif ni les factures de lic
      Sans cours dans sa langue, le cours en arabe du même livre lui est proposé.
    Les cours restent sur leurs sites : il faut Internet pour les écouter.
    - Formations → Réglages → « Nos savants sur Telegram et YouTube » : collez une fois le lien
-     du groupe Telegram et de la chaîne YouTube d'Oustaz Alhousseini Bah (Dakar), de
-     Dr Mamadou Oury Barry et de Dr Tahir Diallo. Les élèves de langue poular les retrouvent
+     du groupe Telegram et de la chaîne YouTube d'Oustaz Alhousseyni Bah (Dakar) et de
+     Dr Mamadou Oury Barry. Les élèves de langue poular les retrouvent
      dans « Mes formations ». Pour un livre, « ➕ Ajouter un cours » accepte aussi les liens
      Telegram : un lien de groupe s'ouvre dans Telegram ; des liens de messages
      (https://t.me/chaine/45, un par leçon) sont lus dans IQRA quand la chaîne est publique.
+
+
+NOUVEAUTÉS DE LA VERSION 2026.12.18
+-----------------------------------
+Aucun changement des règles de la base.
+
+1. Paiement des formations (Formations → onglet « Paiements », fondateur)
+   - « Les formations sont payantes », montant, et ce qu'il couvre : un programme complet
+     (payé avant de le commencer) ou un mois de formation (tous les programmes).
+   - Accès de l'élève : automatique dès l'envoi de la preuve (vérifiée ensuite), ou après
+     validation du fondateur.
+   - Canaux : Orange Money, MTN Mobile Money ou autre, avec le numéro, le nom du titulaire
+     et, si vous le souhaitez, le code à composer et une consigne pour les élèves.
+   - L'élève touche « 💳 Payer », copie le numéro, paie depuis son téléphone, puis envoie la
+     preuve : le numéro de transaction du SMS de dépôt et/ou une capture d'écran.
+     Un même numéro de transaction ne peut pas être envoyé deux fois.
+   - Le fondateur est prévenu dans le menu (pastille sur « Formations »). Il voit la preuve et
+     la capture, vérifie que l'argent est arrivé, puis « Valider » (reçu numéroté, paiement
+     dans « Mes paiements » de l'élève, entrée en caisse « Formations ») ou « Refuser »
+     (avec un motif que l'élève voit). Il peut aussi encaisser directement (espèces).
+   - Note : IQRA ne lit pas le compte Orange Money ou Mobile Money du centre ; la
+     vérification de l'arrivée de l'argent reste faite par le fondateur.
+2. Vidéo « Payer sa formation » : à déposer dans le dossier videos/ du site GitHub :
+   iqra-paiement.mp4 et iqra-paiement.jpg. Elle s'ouvre depuis la fenêtre de paiement,
+   depuis « Mes formations » et dans « Vidéos d'aide ».
+3. Cours en poular : uniquement Oustaz Alhousseyni Bah (Dakar) et Dr Mamadou Oury Barry.
+   - Oustaz Alhousseyni Bah : « Khudh ʿAqîdataka » (tawhîd), al-Bidâya fî Usûl al-Fiqh,
+     al-Jadîd fî at-Takhâtub wa at-Taʿbîr 1 et 2 (langue arabe), Tafsîr du Coran (nouveau
+     programme « Tafsîr »), Lâ Tahzan ; sa chaîne YouTube de dourous et la chaîne Telegram
+     du tafsîr détaillé.
+   - Dr Mamadou Oury Barry : al-Akhdarî, al-ʿAshmâwiyya, ar-Rahbiyya (héritages),
+     al-Wajîz fî ʿAqîdat as-Salaf, la Sîra du Prophète ﷺ.
+   - Dr Souleymane Niangadou (malinké) : les trois fondements, les quatre règles,
+     Kashf ash-Shubuhât, Kitâb at-Tawhîd, al-Wâsitiyya, les quarante hadiths, al-Akhdarî,
+     al-ʿAshmâwiyya, al-Muqaddima al-ʿIzziyya.
+   - Les cours audio de mouhsin.com s'ouvrent sur leur page : la leçon N est la piste N.

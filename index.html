@@ -259,7 +259,7 @@ audio{width:100%;margin:8px 0}
    Application HTML mono-fichier · Firebase Realtime Database
    ===================================================================== */
 'use strict';
-const IQRA_VERSION = '2026.12.17-5';
+const IQRA_VERSION = '2026.12.18-1';
 
 /* ---------------------------------------------------------------------
    CONFIGURATION FIREBASE — projet « iqra-f7c12 » (Realtime Database, Europe-ouest)
@@ -1293,8 +1293,8 @@ function demarrerSession(sess) {
   const base = `iqra_centres/${sess.cid}`;
   if (sess.role === 'eleve') {
     const e = sess.refId;
-    S.c = { info: null, params: null, eleves: {}, lecons: {}, restitutions: {}, paiements: {}, demandes: {}, comptes: {}, compagnon: {}, formations: { reglages: null, cours: {}, eleves: {} }, _charges: 0 };
-    const attendus = 12;
+    S.c = { info: null, params: null, eleves: {}, lecons: {}, restitutions: {}, paiements: {}, demandes: {}, comptes: {}, compagnon: {}, formations: { reglages: null, cours: {}, eleves: {}, paiement: null, paiements: {} }, _charges: 0 };
+    const attendus = 14;
     const sub = (ch, fn) => { let premier = true; S.abonnements.push(DB.on(base + '/' + ch, v => { fn(v); if (premier) { premier = false; S.c._charges++; } donneesRecues(S.c._charges >= attendus); })); };
     sub('info', v => S.c.info = v);
     sub('params', v => S.c.params = v);
@@ -1308,6 +1308,8 @@ function demarrerSession(sess) {
     sub('formations/reglages', v => S.c.formations.reglages = v);
     sub('formations/cours', v => S.c.formations.cours = v || {});
     sub('formations/eleves/' + e, v => S.c.formations.eleves = { [e]: v || {} });
+    sub('formations/paiement', v => S.c.formations.paiement = v);
+    sub('formations/paiements/' + e, v => S.c.formations.paiements = { [e]: v || {} });
   } else {
     S.abonnements.push(DB.on(base, v => { S.c = v || {}; donneesRecues(true); }));
   }
@@ -1334,7 +1336,7 @@ const MODULES = [
   { id: 'eleves', lib: 'Élèves', ico: '👥', perm: 'eleves' },
   { id: 'inscription', lib: 'Nouvelle inscription', ico: '📝', perm: 'inscriptions' },
   { id: 'programmation', lib: 'Programmation', ico: '🗓️', perm: 'programmation' },
-  { id: 'formations', lib: 'Formations', ico: '📚', fondateur: 1 },
+  { id: 'formations', lib: 'Formations', ico: '📚', fondateur: 1, compteur: () => paiementsFormationAttente().length },
   { id: 'demandes', lib: 'Demandes des élèves', ico: '📨', fondateur: 1, compteur: () => demandesAttente().length },
   { id: 'corrections', lib: 'Corrections', ico: '🎧', perm: 'corrections', compteur: () => restitutionsAttente().length },
   { id: 'mensualites', lib: 'Mensualités', ico: '💳', perm: 'mensualites' },
@@ -1426,6 +1428,7 @@ function planifierRendu() {
     if (VUES_STATIQUES.has(S.vue)) {
       // Vue élève : on ne redessine que si l'état de la leçon a changé (correction reçue…)
       // et jamais pendant une écoute ou un enregistrement.
+      if (estEleve() && S.vue === 'e_formations' && S._sigForm && signatureFormations() !== S._sigForm && !pileModales.length) rendreVue(false);
       if (estEleve() && ['e_lecon', 'e_restitution', 'e_programme'].includes(S.vue)) {
         const sig = signatureEleve(), a = document.activeElement, saisie = a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && $('#vue').contains(a);
         if (S._sigVue && sig !== S._sigVue && !(Lecteur.enCours && !Lecteur.audio.paused) && !Enregistreur.rec && !pileModales.length && !saisie) rendreVue(false);
@@ -3096,6 +3099,7 @@ const VIDEOS_AIDE = [
   { id: 'markaz', titre: 'Créer le compte de votre markaz', pour: 'Fondateurs', duree: '2 min 33', desc: 'Code de création, informations du centre et du fondateur, code du centre, première connexion, menu et paramètres.', roles: ['fondateur'] },
   { id: 'inscription', titre: 'Inscrire un élève', pour: 'Fondateurs et secrétariat', duree: '3 min 03', desc: 'Identité, filiation, inscription et reçu, programme, accès de l’élève.', roles: ['fondateur', 'comptable', 'directeur'] },
   { id: 'eleve', titre: 'Utiliser son compte élève', pour: 'Élèves et parents', duree: '3 min 34', desc: 'Leçon du jour, écoute du récitateur, restitution, corrections, révision hors connexion, programme, paiements, profil et compagnon.', roles: ['eleve', 'fondateur', 'enseignant', 'directeur', 'comptable'] },
+  { id: 'paiement', titre: 'Payer sa formation', pour: 'Élèves, parents et fondateurs', duree: '3 min 14', desc: 'Réglages du fondateur, numéros Orange Money et Mobile Money, envoi du numéro de transaction ou de la capture, vérification et reçu.', roles: ['eleve', 'fondateur', 'comptable'] },
   { id: 'enseignant', titre: 'Utiliser son compte enseignant', pour: 'Enseignants', duree: '3 min 41', desc: 'Corriger les restitutions, suivre ses élèves, programmation, bulletins de paie et compagnon.', roles: ['enseignant', 'directeur', 'fondateur'] }
 ];
 const DOSSIERS_VIDEO = ['videos/', '', 'Vidéos/', 'Videos/'];   // le lecteur essaie chaque emplacement dans l'ordre
@@ -3116,7 +3120,7 @@ function htmlVideos(liste) {
 }
 /* Démo : toutes les vidéos, depuis la page de connexion */
 function ouvrirDemo() {
-  ouvrirModale('🎬 Démo — IQRA en vidéo', `<p class="aide">Découvrez IQRA en quelques minutes : création d'un markaz, inscription d'un élève, compte de l'élève et compte de l'enseignant.</p>${htmlVideos(VIDEOS_AIDE)}`, { large: true, surFermeture: () => $$('#modales video').forEach(x => x.pause()) });
+  ouvrirModale('🎬 Démo — IQRA en vidéo', `<p class="aide">Découvrez IQRA en quelques minutes : création d'un markaz, inscription d'un élève, compte de l'élève, paiement d'une formation et compte de l'enseignant.</p>${htmlVideos(VIDEOS_AIDE)}`, { large: true, surFermeture: () => $$('#modales video').forEach(x => x.pause()) });
   affichesVideos(document.getElementById('modales'));
 }
 /* Dans l'application : les vidéos utiles au rôle de la personne */
@@ -3403,47 +3407,66 @@ const SAVANTS = {
   mukhtar: { nom: 'Cheikh Muhammad al-Mukhtâr ash-Shinqîtî', l: 'ar' },
   badr: { nom: 'Cheikh ʿAbd ar-Razzâq al-Badr', l: 'ar' },
   khalil: { nom: 'Abou Taymiyah Khalil al-Martinîky', l: 'fr' },
-  tahir: { nom: 'Dr Tahir Diallo', l: 'ff' },
-  abuibrahim: { nom: 'Abû Ibrâhîm Souleymane Diallo', l: 'ff' }
+  alhousseyni: { nom: 'Oustaz Alhousseyni Bah (Dakar)', l: 'ff' },
+  ourybarry: { nom: 'Dr Mamadou Oury Barry', l: 'ff' },
+  niangadou: { nom: 'Dr Souleymane Niangadou', l: 'man' }
 };
 /* Sources vérifiées (décembre 2026). n = nombre de leçons de la série quand il est connu. */
 const ISW_UTH = 'https://audio.islamweb.net/audio/lectures/162', ISW_FAW = 'https://audio.islamweb.net/audio/lectures/235', ISW_MUKH = 'https://audio.islamweb.net/audio/lectures/68';
 const src = (sav, type, url, n, serie) => ({ sav, type, url, n: n || 0, serie: serie || '' });
+/* albums audio de mouhsin.com : une piste = une leçon */
+const MH = 'https://mouhsin.com/station/', album = (sav, slug, n, serie) => Object.assign(src(sav, 'site', MH + slug + '/', n, serie), { piste: true });
 const PROGRAMMES_FORMATION = [
   { id: 'tawhid', nom: 'Tawhîd et croyance (ʿaqîda)', ar: 'التوحيد والعقيدة', ico: '☝️', desc: "Les fondements de la foi, des petites épîtres jusqu'aux grands textes de croyance.",
     livres: [
+      { id: 'khudh', titre: 'Prends ta croyance du Livre et de la Sunna (Khudh ʿAqîdataka)', ar: 'خذ عقيدتك من الكتاب والسنة الصحيحة', auteur: 'Muhammad ibn Jamîl Zînû', n: 5, cours: [
+        album('alhousseyni', '%d8%ae%d8%b0-%d8%b9%d9%82%d9%8a%d8%af%d8%aa%d9%83-%d9%85%d9%86-%d8%a7%d9%84%d9%83%d8%aa%d8%a7%d8%a8-%d9%88%d8%a7%d9%84%d8%b3%d9%91%d9%86%d9%91%d8%a9-%d8%a7%d9%84%d8%b5%d9%91%d8%ad%d9%8a%d8%ad%d8%a9', 5, 'خذ عقيدتك من الكتاب والسنة الصحيحة')] },
       { id: 'usul3', titre: 'Les trois fondements (Thalâthat al-Usûl)', ar: 'ثلاثة الأصول', auteur: 'Muhammad ibn ʿAbd al-Wahhâb', n: 10, cours: [
-        src('abuibrahim', 'site', 'https://podcasts.apple.com/podcast/id1561450726', 15, 'Al-Ousoul Ath-Thalātha — explication en poular (Manhadj An-Noubouwah)'),
         src('fawzan', 'site', 'https://midad.com/collection/454558', 10, 'شرح الأصول الثلاثة'),
         src('ibnbaz', 'site', 'https://binbaz.org.sa/audios/series/126/%D8%B4%D8%B1%D8%AD-%D8%A7%D9%84%D8%A7%D8%B5%D9%88%D9%84-%D8%A7%D9%84%D8%AB%D9%84%D8%A7%D8%AB%D8%A9-3', 3, 'شرح الأصول الثلاثة (الشرح الثالث)'),
         src('ibnbaz', 'site', 'https://binbaz.org.sa/audios/series/132/%D8%B4%D8%B1%D8%AD-%D8%A7%D9%84%D8%A7%D8%B5%D9%88%D9%84-%D8%A7%D9%84%D8%AB%D9%84%D8%A7%D8%AB%D8%A9-4', 3, 'شرح الأصول الثلاثة (الشرح الرابع)'),
         src('badr', 'archive', 'Sharh_3_Osool_al-Badr', 0, 'شرح ثلاثة الأصول'),
-        src('uthaymin', 'texte', 'https://shamela.ws/book/11257', 0, 'شرح ثلاثة الأصول (texte écrit)')] },
+        src('uthaymin', 'texte', 'https://shamela.ws/book/11257', 0, 'شرح ثلاثة الأصول (texte écrit)'),
+        album('niangadou', 'oussoul-thalatha-dr-niangadou', 0, 'الأصول الثلاثة')] },
       { id: 'qawaid4', titre: 'Les quatre règles (al-Qawâʿid al-Arbaʿ)', ar: 'القواعد الأربع', auteur: 'Muhammad ibn ʿAbd al-Wahhâb', n: 2, cours: [
-        src('ibnbaz', 'site', 'https://binbaz.org.sa/audios/series/40/%D8%AF%D8%B1%D9%88%D8%B3-%D9%81%D9%8A-%D8%A7%D9%84%D8%B9%D9%82%D9%8A%D8%AF%D8%A9', 0, 'دروس في العقيدة ← شرح القواعد الأربع')] },
+        src('ibnbaz', 'site', 'https://binbaz.org.sa/audios/series/40/%D8%AF%D8%B1%D9%88%D8%B3-%D9%81%D9%8A-%D8%A7%D9%84%D8%B9%D9%82%D9%8A%D8%AF%D8%A9', 0, 'دروس في العقيدة ← شرح القواعد الأربع'),
+        album('niangadou', 'gawaa-id-al-arbaa-dr-niangadou', 0, 'القواعد الأربع')] },
       { id: 'nawaqid', titre: "Les annulatifs de l'islam (Nawâqid al-Islâm)", ar: 'نواقض الإسلام', auteur: 'Muhammad ibn ʿAbd al-Wahhâb', n: 5, cours: [
         src('fawzan', 'site', ISW_FAW, 5, 'شرح كتاب نواقض الإسلام')] },
       { id: 'kashf', titre: 'Dissiper les ambiguïtés (Kashf ash-Shubuhât)', ar: 'كشف الشبهات', auteur: 'Muhammad ibn ʿAbd al-Wahhâb', n: 5, cours: [
         src('ibnbaz', 'site', 'https://binbaz.org.sa/audios/series/99/%D8%B4%D8%B1%D8%AD-%D9%83%D8%AA%D8%A7%D8%A8-%D9%83%D8%B4%D9%81-%D8%A7%D9%84%D8%B4%D8%A8%D9%87%D8%A7%D8%AA', 0, 'شرح كتاب كشف الشبهات'),
-        src('fawzan', 'site', ISW_FAW, 5, 'شرح كشف الشبهات')] },
+        src('fawzan', 'site', ISW_FAW, 5, 'شرح كشف الشبهات'),
+        album('niangadou', '%d9%83%d8%b4%d9%81-%d8%a7%d9%84%d8%b4%d8%a8%d9%87%d8%a7%d8%aa-01', 0, 'كشف الشبهات')] },
+      { id: 'wajiz', titre: "L'abrégé de la croyance des pieux prédécesseurs (al-Wajîz)", ar: 'الوجيز في عقيدة السلف الصالح', auteur: 'ʿAbd Allâh ibn ʿAbd al-Hamîd al-Atharî', n: 43, cours: [
+        album('ourybarry', '%d8%b4%d8%b1%d8%ad-%d8%a7%d9%84%d9%88%d8%ac%d9%8a%d8%b2-%d9%81%d9%8a-%d8%b9%d9%82%d9%8a%d8%af%d8%a9%d8%a7%d9%84%d8%b3%d9%84%d9%81-%d8%a7%d9%84%d8%b5%d8%a7%d9%84%d8%ad-%d8%a3%d9%87%d9%84-%d8%a7%d9%84', 43, 'شرح الوجيز في عقيدة السلف الصالح')] },
       { id: 'kittawhid', titre: "Le Livre de l'unicité (Kitâb at-Tawhîd)", ar: 'كتاب التوحيد', auteur: 'Muhammad ibn ʿAbd al-Wahhâb', n: 54, cours: [
         src('ibnbaz', 'site', 'https://binbaz.org.sa/audios/series/83/%D8%B4%D8%B1%D8%AD-%D9%83%D8%AA%D8%A7%D8%A8-%D8%A7%D9%84%D8%AA%D9%88%D8%AD%D9%8A%D8%AF', 0, 'شرح كتاب التوحيد'),
         src('uthaymin', 'site', ISW_UTH, 54, 'سلسلة شرح كتاب التوحيد'),
         src('fawzan', 'archive', '029_20200218', 0, 'شرح كتاب التوحيد (إذاعة القرآن الكريم)'),
-        src('fawzan', 'site', ISW_FAW, 59, 'شرح كتاب التوحيد')] },
+        src('fawzan', 'site', ISW_FAW, 59, 'شرح كتاب التوحيد'),
+        album('niangadou', '%d9%83%d8%aa%d8%a7%d8%a8-%d8%a7%d9%84%d8%aa%d9%88%d8%ad%d9%8a%d8%af-2', 0, 'كتاب التوحيد')] },
       { id: 'wasitiyya', titre: 'Al-ʿAqîda al-Wâsitiyya', ar: 'العقيدة الواسطية', auteur: 'Ibn Taymiyya', n: 32, cours: [
         src('uthaymin', 'site', ISW_UTH, 32, 'شرح العقيدة الواسطية'),
-        src('fawzan', 'site', ISW_FAW, 30, 'شرح كتاب العقيدة الواسطية')] },
+        src('fawzan', 'site', ISW_FAW, 30, 'شرح كتاب العقيدة الواسطية'),
+        album('niangadou', 'aguiida-al-waassitiyya%d8%a7%d9%84%d8%b9%d9%82%d9%8a%d8%af%d8%a9-%d8%a7%d9%84%d9%88%d8%a7%d8%b3%d8%b7%d9%8a%d8%a9', 0, 'العقيدة الواسطية')] },
       { id: 'tahawiyya', titre: 'Al-ʿAqîda at-Tahâwiyya', ar: 'العقيدة الطحاوية', auteur: 'Abû Jaʿfar at-Tahâwî', n: 14, cours: [
         src('fawzan', 'site', ISW_FAW, 14, 'شرح العقيدة الطحاوية')] }
     ] },
   { id: 'fiqh', nom: 'Fiqh — école malikite', ar: 'الفقه المالكي', ico: '🕌', desc: "La pratique (purification, prière, jeûne, zakât…) selon l'école enseignée en Guinée, du petit précis jusqu'au Mukhtasar.",
-    ressources: [src('tahir', 'site', 'https://drtahirdiallo.pages.dev/lectures/', 0, 'Dars, fiqh en vers poular (Gimɗi Fiqhu), séries sur YouTube, SoundCloud et Telegram')],
+    ressources: [album('niangadou', '%d9%83%d8%aa%d8%a7%d8%a8-%d8%a7%d9%84%d8%b7%d9%87%d8%a7%d8%b1%d8%a9', 0, 'كتاب الطهارة'), album('niangadou', '%d9%83%d8%aa%d8%a7%d8%a8-%d8%a7%d9%84%d8%b5%d9%84%d8%a7%d8%a9', 0, 'كتاب الصلاة'), album('niangadou', '%d9%83%d8%aa%d8%a7%d8%a8-%d8%a7%d9%84%d8%b2%d9%83%d8%a7%d8%a9', 0, 'كتاب الزكاة')],
     livres: [
-      { id: 'akhdari', titre: 'Al-Akhdarî', ar: 'متن الأخضري', auteur: 'ʿAbd ar-Rahmân al-Akhdarî', n: 12, cours: [] },
-      { id: 'ashmawiyya', titre: 'Al-ʿAshmâwiyya', ar: 'متن العشماوية', auteur: 'ʿAbd al-Bârî al-ʿAshmâwî', n: 12, cours: [] },
+      { id: 'akhdari', titre: 'Al-Akhdarî', ar: 'متن الأخضري', auteur: 'ʿAbd ar-Rahmân al-Akhdarî', n: 8, cours: [
+        album('ourybarry', 'sarh-al-akhdari-%d8%a7%d9%84%d8%a3%d8%ae%d8%b6%d8%b1%d9%89-2', 8, 'شرح الأخضري'),
+        album('niangadou', '%d9%85%d8%aa%d9%86-%d8%a7%d9%84%d8%a3%d8%ae%d8%b6%d8%b1%d9%8a', 0, 'متن الأخضري')] },
+      { id: 'ashmawiyya', titre: 'Al-ʿAshmâwiyya', ar: 'متن العشماوية', auteur: 'ʿAbd al-Bârî al-ʿAshmâwî', n: 23, cours: [
+        album('ourybarry', 'matnoul-as-maawii-%d9%85%d8%aa%d9%86-%d8%a7%d9%84%d8%b9%d8%b4%d9%85%d8%a7%d9%88%d9%8a%d8%a9', 23, 'شرح متن العشماوية'),
+        album('niangadou', '%d9%85%d8%aa%d9%86-%d8%a7%d9%84%d8%b9%d8%b4%d9%85%d8%a7%d9%88%d9%8a%d8%a9', 0, 'متن العشماوية')] },
+      { id: 'izziyya', titre: 'Al-Muqaddima al-ʿIzziyya', ar: 'المقدمة العزية', auteur: 'Abû al-Hasan al-Manûfî', n: 20, cours: [
+        album('niangadou', '%d8%a7%d9%84%d9%85%d9%82%d8%af%d9%85%d8%a9-%d8%a7%d9%84%d8%b9%d8%b2%d9%8a%d8%a9', 0, 'المقدمة العزية')] },
       { id: 'ibnashir', titre: 'Le guide (al-Murshid al-Muʿîn — Ibn ʿÂshir)', ar: 'المرشد المعين', auteur: 'Ibn ʿÂshir', n: 20, cours: [] },
       { id: 'risala', titre: 'Ar-Risâla', ar: 'الرسالة', auteur: 'Ibn Abî Zayd al-Qayrawânî', n: 40, cours: [] },
+      { id: 'rahbiyya', titre: 'Ar-Rahbiyya (science des héritages, farâ’id)', ar: 'الرحبية في علم الفرائض', auteur: 'Ibn al-Mutafanna ar-Rahbî', n: 23, cours: [
+        album('ourybarry', '%d8%b4%d8%b1%d8%ad-%d9%85%d8%aa%d9%86-%d8%a7%d9%84%d8%b1%d8%ad%d8%a8%d9%8a%d8%a9%d9%81%d9%8a-%d8%b9%d9%84%d9%85-%d8%a7%d9%84%d9%81%d8%b1%d8%a7%d8%a6%d8%b6', 23, 'شرح متن الرحبية في علم الفرائض')] },
       { id: 'khalil', titre: 'Mukhtasar Khalîl', ar: 'مختصر خليل', auteur: 'Khalîl ibn Ishâq', n: 60, cours: [] }
     ] },
   { id: 'fiqh_dalil', nom: 'Fiqh avec les preuves (autre école)', ar: 'الفقه بالدليل', ico: '📗', desc: "Pour les centres qui le souhaitent : les précis expliqués par les savants cités (école hanbalite) et le livre d'al-Albânî.",
@@ -3456,7 +3479,7 @@ const PROGRAMMES_FORMATION = [
     ] },
   { id: 'hadith', nom: 'Hadith', ar: 'الحديث', ico: '📜', desc: 'Les recueils de hadiths que les savants font étudier en premier, du plus court au plus complet.',
     livres: [
-      { id: 'arbain', titre: 'Les quarante hadiths (al-Arbaʿûn an-Nawawiyya)', ar: 'الأربعون النووية', auteur: 'an-Nawawî', n: 42, cours: [src('fawzan', 'site', ISW_FAW, 4, 'شرح الأربعون النووية')] },
+      { id: 'arbain', titre: 'Les quarante hadiths (al-Arbaʿûn an-Nawawiyya)', ar: 'الأربعون النووية', auteur: 'an-Nawawî', n: 42, cours: [src('fawzan', 'site', ISW_FAW, 4, 'شرح الأربعون النووية'), album('niangadou', 'arbaina-nawawiya-dr-niangadou', 0, 'متن الأربعين النووية')] },
       { id: 'umdaahkam', titre: 'ʿUmdat al-Ahkâm', ar: 'عمدة الأحكام', auteur: 'ʿAbd al-Ghanî al-Maqdisî', n: 30, cours: [src('uthaymin', 'site', ISW_UTH, 0, 'سلسلة شرح عمدة الأحكام')] },
       { id: 'bulugh', titre: 'Bulûgh al-Marâm', ar: 'بلوغ المرام', auteur: 'Ibn Hajar al-ʿAsqalânî', n: 91, cours: [src('uthaymin', 'site', ISW_UTH, 20, 'الشرح المختصر لبلوغ المرام'), src('fawzan', 'site', ISW_FAW, 91, 'سلسلة شرح بلوغ المرام')] }
     ] },
@@ -3467,6 +3490,8 @@ const PROGRAMMES_FORMATION = [
     ] },
   { id: 'usul', nom: 'Usûl al-fiqh', ar: 'أصول الفقه', ico: '⚖️', desc: 'La méthode pour tirer les règles du Coran et de la Sunna.',
     livres: [
+      { id: 'bidaya', titre: "Le commencement en usûl al-fiqh (al-Bidâya fî Usûl al-Fiqh)", ar: 'البداية في أصول الفقه', auteur: '', n: 10, cours: [
+        album('alhousseyni', '%d8%a7%d9%84%d8%a8%d8%af%d8%a7%d9%8a%d8%a9-%d9%81%d9%8a-%d8%a3%d8%b5%d9%88%d9%84-%d8%a7%d9%84%d9%81%d9%82%d9%87', 10, 'البداية في أصول الفقه')] },
       { id: 'waraqat', titre: 'Al-Waraqât', ar: 'الورقات', auteur: 'al-Juwaynî', n: 8, cours: [src('uthaymin', 'site', ISW_UTH, 8, 'شرح نظم الورقات')] },
       { id: 'usulmin', titre: "Les fondements de la science des fondements (al-Usûl min ʿIlm al-Usûl)", ar: 'الأصول من علم الأصول', auteur: 'Muhammad Ibn ʿUthaymîn', n: 22, cours: [src('uthaymin', 'site', ISW_UTH, 22, 'الأصول من علم الأصول')] },
       { id: 'mudhakkira', titre: 'Mudhakkira fî Usûl al-Fiqh', ar: 'مذكرة في أصول الفقه', auteur: 'Muhammad al-Amîn ash-Shinqîtî', n: 30, cours: [] }
@@ -3475,7 +3500,11 @@ const PROGRAMMES_FORMATION = [
     livres: [
       { id: 'madina1', titre: 'Durûs al-Lugha al-ʿArabiyya — tome 1 (Médine)', ar: 'دروس اللغة العربية ١', auteur: 'Dr V. ʿAbd ar-Rahîm', n: 23, cours: [] },
       { id: 'madina2', titre: 'Durûs al-Lugha al-ʿArabiyya — tome 2 (Médine)', ar: 'دروس اللغة العربية ٢', auteur: 'Dr V. ʿAbd ar-Rahîm', n: 31, cours: [] },
-      { id: 'madina3', titre: 'Durûs al-Lugha al-ʿArabiyya — tome 3 (Médine)', ar: 'دروس اللغة العربية ٣', auteur: 'Dr V. ʿAbd ar-Rahîm', n: 30, cours: [src('khalil', 'archive', 'kitabmadina3', 0, 'Explication du tome 3 (en français)')] }
+      { id: 'madina3', titre: 'Durûs al-Lugha al-ʿArabiyya — tome 3 (Médine)', ar: 'دروس اللغة العربية ٣', auteur: 'Dr V. ʿAbd ar-Rahîm', n: 30, cours: [src('khalil', 'archive', 'kitabmadina3', 0, 'Explication du tome 3 (en français)')] },
+      { id: 'jadid1', titre: "Al-Jadîd fî at-Takhâtub wa at-Taʿbîr — partie 1 (parler et s'exprimer)", ar: 'الجديد في التخاطب والتعبير ١', auteur: '', n: 17, cours: [
+        album('alhousseyni', '%d8%a7%d9%84%d8%ac%d8%af%d9%8a%d8%af-%d9%81%d9%8a-%d8%a7%d9%84%d8%aa%d8%ae%d8%a7%d8%b7%d8%a8-%d9%88%d8%a7%d9%84%d8%aa%d8%b9%d8%a8%d9%8a%d8%b1', 17, 'الجديد في التخاطب والتعبير')] },
+      { id: 'jadid2', titre: "Al-Jadîd fî at-Takhâtub wa at-Taʿbîr — partie 2", ar: 'الجديد في التخاطب والتعبير ٢', auteur: '', n: 13, cours: [
+        album('alhousseyni', '02-%d8%a7%d9%84%d8%ac%d8%af%d9%8a%d8%af-%d9%81%d9%8a-%d8%a7%d9%84%d8%aa%d8%ae%d8%a7%d8%b7%d8%a8-%d9%88%d8%a7%d9%84%d8%aa%d8%b9%d8%a8%d9%8a%d8%b1', 13, '02 الجديد في التخاطب والتعبير')] }
     ] },
   { id: 'nahw', nom: 'Nahw (grammaire)', ar: 'النحو', ico: '✍️', desc: "La grammaire, du petit texte d'Ibn Âjurrûm jusqu'à l'Alfiyya.",
     livres: [
@@ -3499,30 +3528,44 @@ const PROGRAMMES_FORMATION = [
       { id: 'mizan', titre: "Mîzân adh-Dhahab (la balance d'or)", ar: 'ميزان الذهب في صناعة شعر العرب', auteur: 'Ahmad al-Hâshimî', n: 20, cours: [] },
       { id: 'khazrajiyya', titre: 'Al-Khazrajiyya (ar-Râmiza)', ar: 'الخزرجية', auteur: 'Diyâ’ ad-Dîn al-Khazrajî', n: 15, cours: [] }
     ] },
+  { id: 'tafsir', nom: 'Tafsîr (explication du Coran)', ar: 'التفسير', ico: '📖', desc: "Comprendre le sens du Coran : les règles de l'explication, puis l'explication suivie, sourate après sourate.",
+    livres: [
+      { id: 'muqtafsir', titre: "Introduction aux fondements du tafsîr (Muqaddima fî Usûl at-Tafsîr)", ar: 'مقدمة في أصول التفسير', auteur: 'Ibn Taymiyya', n: 5, cours: [src('uthaymin', 'site', ISW_UTH, 5, 'شرح مقدمة التفسير')] },
+      { id: 'tafsircoran', titre: 'Le Tafsîr du Coran, sourate après sourate', ar: 'تفسير القرآن الكريم', auteur: '', n: 121, cours: [
+        album('alhousseyni', 'tafsir-coran-partie-1', 121, 'Tafsir coran — partie 1 (sourates 1 à 10…)'),
+        album('alhousseyni', 'tafsir-coran-%d8%aa%d9%81%d8%b3%d9%8a%d8%b1-%d8%a7%d9%84%d9%82%d9%8f%d8%b1%d9%92%d8%a2%d9%86-partie-2', 0, 'Tafsir coran — partie 2'),
+        src('alhousseyni', 'telegram', 'https://t.me/+AAAAAEhBXRbjkKXxNtkU-g', 0, 'Chaîne Telegram « تفسير المطول » — tafsîr détaillé')] }
+    ] },
   { id: 'tajwid', nom: 'Tajwîd', ar: 'التجويد', ico: '🎙️', desc: 'Les règles de récitation, en complément de la mémorisation du Coran.',
     livres: [
       { id: 'tuhfa', titre: 'Tuhfat al-Atfâl', ar: 'تحفة الأطفال', auteur: 'Sulaymân al-Jamzûrî', n: 10, cours: [] },
       { id: 'jazariyya', titre: 'Al-Muqaddima al-Jazariyya', ar: 'المقدمة الجزرية', auteur: 'Ibn al-Jazarî', n: 20, cours: [] }
     ] },
-  { id: 'adab', nom: "Éducation de l'étudiant et spiritualité", ar: 'الآداب والرقائق', ico: '🌿', desc: "Le comportement de l'étudiant en science et les invocations.",
+  { id: 'adab', nom: "Éducation de l'étudiant, spiritualité et Sîra", ar: 'الآداب والرقائق والسيرة', ico: '🌿', desc: "Le comportement de l'étudiant en science, les invocations, le réconfort du croyant et la vie du Prophète ﷺ.",
     livres: [
       { id: 'hilya', titre: "L'ornement de l'étudiant (Hilyat Tâlib al-ʿIlm)", ar: 'حلية طالب العلم', auteur: 'Bakr Abû Zayd', n: 12, cours: [src('uthaymin', 'site', ISW_UTH, 0, 'شرح حلية طالب العلم')] },
-      { id: 'wabil', titre: 'Al-Wâbil as-Sayyib', ar: 'الوابل الصيب من الكلم الطيب', auteur: 'Ibn al-Qayyim', n: 10, cours: [src('ibnbaz', 'archive', 'wabel_saib.ibnbaz', 0, 'شرح كتاب الوابل الصيب')] }
+      { id: 'wabil', titre: 'Al-Wâbil as-Sayyib', ar: 'الوابل الصيب من الكلم الطيب', auteur: 'Ibn al-Qayyim', n: 10, cours: [src('ibnbaz', 'archive', 'wabel_saib.ibnbaz', 0, 'شرح كتاب الوابل الصيب')] },
+      { id: 'latahzan', titre: 'Ne sois pas triste (Lâ Tahzan)', ar: 'لا تحزن', auteur: 'ʿÂ’id al-Qarnî', n: 10, cours: [album('alhousseyni', '%d9%84%d8%a7-%d8%aa%d8%ad%d8%b2%d9%86', 0, 'La Tahzan (لا تحزن)')] },
+      { id: 'sira', titre: 'La biographie du Prophète ﷺ (as-Sîra an-Nabawiyya)', ar: 'السيرة النبوية', auteur: '', n: 76, cours: [
+        Object.assign(src('ourybarry', 'site', 'https://doudhediinatv.com/release/conferences-qutbat-oustaz-mamadou-oury-barry-shinguety/', 76, 'سيرة النبي ﷺ — pistes « السيرة » (Doudhe Diina TV)'), { piste: true })] }
     ] }
 ];
 /* Savants que le fondateur peut rattacher aux livres (leur lien n'est pas encore connu d'IQRA : il le colle lui-même) */
-const SAVANTS_A_AJOUTER = [['Oustaz Alhousseini Bah (Dakar)', 'ff'], ['Dr Mamadou Oury Barry', 'ff'], ['Dr Tahir Diallo', 'ff'], ['Dr Souleymane Nignagado', 'man']];
+const SAVANTS_A_AJOUTER = [['Oustaz Alhousseyni Bah (Dakar)', 'ff'], ['Dr Mamadou Oury Barry', 'ff'], ['Dr Souleymane Niangadou', 'man']];
 /* Chaînes des savants (Telegram, YouTube) : le centre colle le lien une fois ; il sert ensuite pour tous les livres.
    Les liens écrits ici sont ceux d'IQRA (vérifiés) ; les autres sont ajoutés dans Formations → Réglages. */
 const CHAINES_DEFAUT = {
-  alhousseini: { nom: 'Oustaz Alhousseini Bah (Dakar)', langue: 'ff', telegram: '', youtube: '', note: 'Groupe Telegram « Dourous Oustaz Alhousseny Bah Dakar »' },
-  ourybarry: { nom: 'Dr Mamadou Oury Barry', langue: 'ff', telegram: '', youtube: '' },
-  tahir: { nom: 'Dr Tahir Diallo', langue: 'ff', telegram: '', youtube: '', site: 'https://drtahirdiallo.pages.dev/' }
+  alhousseini: { nom: 'Oustaz Alhousseyni Bah (Dakar)', langue: 'ff', telegram: 'https://t.me/+AAAAAEhBXRbjkKXxNtkU-g', youtube: 'https://www.youtube.com/channel/UCeFxdTngSix6_ugE3pEhOew', site: 'https://mouhsin.com/artist/cheih-alhousseyne-bah-dakar/',
+    note: 'YouTube : chaîne de ses dourous · Telegram : « تفسير المطول » (tafsîr détaillé) · cours audio sur mouhsin.com', autres: [['▶ Bayâna et darsuji (Doudhe Diina TV)', 'https://www.youtube.com/playlist?list=PL6s-h6XXd1RXyMqDziGn6wh3NXkXiMSrI'], ['🎤 Conférences et khutba', 'https://doudhediinatv.com/release/conferences-qutbat-oustaz-alhoussainy-bah-dakar/']] },
+  ourybarry: { nom: 'Dr Mamadou Oury Barry', langue: 'ff', telegram: '', youtube: '', site: 'https://mouhsin.com/artist/dr-mamadou-oury-barry/',
+    note: 'Cours audio sur mouhsin.com · application de ses cours · conférences et khutba (Doudhe Diina TV)', autres: [['📱 Son application', 'https://play.google.com/store/apps/details?id=com.drourybarry.drmamadouourybarry'], ['🎤 Khutba et conférences', 'https://doudhediinatv.com/release/khoutba-conference-dr-mouhamadou-oury-barry-hafizahoullah/']] },
+  niangadou: { nom: 'Dr Souleymane Niangadou', langue: 'man', telegram: '', youtube: '', site: 'https://mouhsin.com/artist/dr-souleymane-niangadou/', note: 'Cours audio sur mouhsin.com' }
 };
+const CHAINES_RETIREES = new Set(['tahir']);   // retirées du programme : ne plus les proposer
 function chainesSavants() {
   const r = (reglagesFormation().chaines) || {}, l = {};
-  for (const [k, d] of Object.entries(CHAINES_DEFAUT)) l[k] = Object.assign({}, d, r[k] || {});
-  for (const [k, c] of Object.entries(r)) if (!l[k] && c) l[k] = c;
+  for (const [k, d] of Object.entries(CHAINES_DEFAUT)) { l[k] = Object.assign({}, d); for (const [f, v] of Object.entries(r[k] || {})) if (v) l[k][f] = v; }   // un champ vide garde le lien d'IQRA
+  for (const [k, c] of Object.entries(r)) if (!l[k] && c && !CHAINES_RETIREES.has(k)) l[k] = c;
   return l;
 }
 
@@ -3588,14 +3631,16 @@ function htmlLecteurCours(c, n) {
     case 'telegram': return serie + ouvrir(c.url, `📨 Ouvrir le cours dans Telegram`) + `<p class="aide mt">Rejoignez le groupe ou la chaîne si ce n'est pas déjà fait, écoutez la leçon n° ${n}, puis revenez à IQRA pour la cocher.</p>`;
     case 'liens': return ouvrir(c.lignes[Math.min(n, c.lignes.length) - 1], `▶ Ouvrir la leçon ${n}`);
     case 'texte': return serie + ouvrir(c.url, '📖 Lire le commentaire') + `<p class="aide mt">Texte écrit : lisez la partie qui correspond à la leçon ${n}.</p>`;
-    default: return serie + ouvrir(c.url, `▶ Écouter la leçon ${n} (site du cours)`) + `<p class="aide mt">Sur la page qui s'ouvre, choisissez la série indiquée puis la leçon n° ${n}. Revenez ensuite à IQRA pour la cocher.</p>`;
+    default: return serie + ouvrir(c.url, `▶ Écouter la leçon ${n} (${esc(hoteCours(c.url))})`) + `<p class="aide mt">${c.piste ? `Sur la page qui s'ouvre, touchez la piste n° ${n} : c'est la leçon ${n}.` : `Sur la page qui s'ouvre, choisissez la série indiquée puis la leçon n° ${n}.`} Revenez ensuite à IQRA pour la cocher.</p>`;
   }
 }
-const libTypeCours = c => ({ ytliste: 'YouTube', ytvideo: 'YouTube', ytvideos: 'YouTube', archive: 'archive.org', audio: 'audio', texte: 'texte', liens: 'liens', site: 'site', telegram: 'Telegram', tgposts: 'Telegram' }[c.type] || 'site');
+const hoteCours = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return 'site du cours'; } };
+const libTypeCours = c => c.type === 'site' && c.url ? hoteCours(c.url) : ({ ytliste: 'YouTube', ytvideo: 'YouTube', ytvideos: 'YouTube', archive: 'archive.org', audio: 'audio', texte: 'texte', liens: 'liens', site: 'site', telegram: 'Telegram', tgposts: 'Telegram' }[c.type] || 'site');
 
 /* ---------- ÉLÈVE : Mes formations ---------- */
 VUES.e_formations = z => {
   const e = moi(); if (!e) return;
+  S._sigForm = signatureFormations();
   const R = reglagesFormation(), F = suiviFormation(e.id), langue = F.langue || R.langue || 'ff';
   const enCours = programmesEnCours(e.id), finis = programmesTermines(e.id);
   const libres = programmesProposes().filter(p => !(F.suivis || {})[p.id]);
@@ -3603,27 +3648,38 @@ VUES.e_formations = z => {
   z.innerHTML = `<div class="titre-vue"><h2>Mes formations</h2></div>
     <div class="carte"><div class="champ"><label>Langue de mes cours</label><select id="fo-langue">${Object.entries(LANGUES_COURS).map(([k, l]) => `<option value="${k}" ${k === langue ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <p class="aide">S'il n'existe pas encore de cours dans votre langue pour un livre, le cours en arabe vous est proposé.</p></div>
+    ${htmlPaiementEleve(e.id)}
     ${htmlChainesEleve(langue)}
     ${enCours.length ? enCours.map(s => carteProgrammeEleve(e, s, langue)).join('') : `<div class="alerte info">Vous ne suivez aucun programme pour le moment.${R.choix === 'eleve' ? ' Choisissez-en un ci-dessous.' : ' Votre fondateur choisira vos programmes.'}</div>`}
     ${R.choix === 'eleve' && libres.length ? `<div class="carte"><h3>Programmes proposés par le centre</h3>
       ${!peutAjouter ? `<div class="alerte att">Vous suivez déjà ${enCours.length} programme(s) : le centre en permet ${R.max || 1} à la fois. Le suivant commencera quand vous aurez terminé.</div>` : ''}
-      <div class="liste">${libres.map(p => `<div class="item"><div class="corps"><div class="nom">${p.ico} ${esc(p.nom)} <span class="aide" dir="rtl">${p.ar}</span></div><div class="sous">${esc(p.desc)} · ${livresActifs(p).length} livre(s)</div></div>
-        <div class="actions"><button class="btn petit" data-voir="${p.id}">Livres</button>${peutAjouter ? `<button class="btn petit or" data-commencer="${p.id}">Commencer</button>` : ''}</div></div>`).join('')}</div></div>` : ''}
+      <div class="liste">${libres.map(p => `<div class="item" style="display:block"><div class="nom">${p.ico} ${esc(p.nom)} <span class="aide" dir="rtl">${p.ar}</span></div><div class="sous">${esc(p.desc)} · ${livresActifs(p).length} livre(s)</div>
+        <div class="flex mt" style="flex-wrap:wrap"><button class="btn petit" data-voir="${p.id}">Livres</button>${peutAjouter ? boutonCommencer(e.id, p.id) : ''}</div></div>`).join('')}</div></div>` : ''}
     ${finis.length ? `<div class="carte"><h3>Programmes terminés</h3><div class="liste">${finis.map(s => { const p = programmeFormation(s.pid); return p ? `<div class="item"><div class="corps"><div class="nom">✅ ${esc(p.nom)}</div><div class="sous">du ${dateFr(s.debut)} au ${dateFr(s.termineLe)}</div></div></div>` : ''; }).join('')}</div></div>` : ''}`;
   $('#fo-langue', z).onchange = async ev => { if (!exigerEnLigne('Changer la langue')) return; await DB.set(chemin(`formations/eleves/${e.id}/langue`), ev.target.value); rendreVue(); };
   $$('[data-voir]', z).forEach(b => b.onclick = () => voirProgrammeFormation(b.dataset.voir));
   $$('[data-commencer]', z).forEach(b => b.onclick = () => commencerProgramme(e.id, b.dataset.commencer));
+  $$('[data-payer]', z).forEach(b => b.onclick = () => ouvrirPaiementFormation(e.id, b.dataset.payer));
+  $$('[data-video-pf]', z).forEach(b => b.onclick = () => voirVideoAide('paiement'));
   $$('[data-fini]', z).forEach(b => b.onclick = () => leconFormationTerminee(e.id, b.dataset.fini, b));
   $$('[data-autre]', z).forEach(s => s.onchange = async () => { if (!exigerEnLigne()) return; await DB.set(chemin(`formations/eleves/${e.id}/suivis/${s.dataset.autre}/cours`), s.value); rendreVue(); });
   $$('[data-prec]', z).forEach(b => b.onclick = async () => { const s = (F.suivis || {})[b.dataset.prec]; if (!s || (s.lecon || 1) <= 1 || !exigerEnLigne()) return; await DB.set(chemin(`formations/eleves/${e.id}/suivis/${b.dataset.prec}/lecon`), (s.lecon || 1) - 1); rendreVue(); });
 };
 function liensChaine(c) {
-  return [c.telegram ? `<a class="btn petit" href="${esc(c.telegram)}" target="_blank" rel="noopener">📨 Telegram</a>` : '', c.youtube ? `<a class="btn petit rouge" href="${esc(c.youtube)}" target="_blank" rel="noopener">▶ YouTube</a>` : '', c.site ? `<a class="btn petit blanc" href="${esc(c.site)}" target="_blank" rel="noopener">🌐 Site</a>` : ''].join('');
+  return [c.telegram ? `<a class="btn petit" href="${esc(c.telegram)}" target="_blank" rel="noopener">📨 Telegram</a>` : '', c.youtube ? `<a class="btn petit rouge" href="${esc(c.youtube)}" target="_blank" rel="noopener">▶ YouTube</a>` : '', c.site ? `<a class="btn petit blanc" href="${esc(c.site)}" target="_blank" rel="noopener">🌐 Site</a>` : ''].join('') + (c.autres || []).map(([lib, u]) => `<a class="btn petit blanc" href="${esc(u)}" target="_blank" rel="noopener">${esc(lib)}</a>`).join('');
 }
 function htmlChainesEleve(langue) {
   const l = Object.values(chainesSavants()).filter(c => (c.telegram || c.youtube || c.site) && (!langue || c.langue === langue));
   if (!l.length) return '';
-  return `<div class="carte"><h3>Les cours de nos savants en ${LANGUES_COURS[langue] || langue}</h3><div class="liste">${l.map(c => `<div class="item"><div class="corps"><div class="nom">${esc(c.nom)}</div>${c.note ? `<div class="sous">${esc(c.note)}</div>` : ''}</div><div class="actions">${liensChaine(c)}</div></div>`).join('')}</div></div>`;
+  return `<div class="carte"><h3>Les cours de nos savants en ${LANGUES_COURS[langue] || langue}</h3><div class="liste">${l.map(c => `<div class="item" style="display:block"><div class="nom">${esc(c.nom)}</div>${c.note ? `<div class="sous">${esc(c.note)}</div>` : ''}<div class="flex mt" style="flex-wrap:wrap;gap:6px">${liensChaine(c)}</div></div>`).join('')}</div></div>`;
+}
+/* la vue élève se redessine seule quand le centre valide ou refuse un paiement */
+function signatureFormations() { return JSON.stringify([configPaiementFormation(), estEleve() ? paiementsFormationDe(S.u.refId).map(x => x.statut) : 0, reglagesFormation().actif]); }
+function boutonCommencer(eid, pid) {
+  const et = etatPaiementFormation(eid, pid);
+  if (et.acces) return `<button class="btn petit or" data-commencer="${pid}">Commencer</button>`;
+  if (et.etat === 'attente') return '<span class="badge or">Paiement en vérification</span>';
+  return `<button class="btn petit or" data-payer="${pid}">💳 Payer ${argent(configPaiementFormation().montant)}</button>`;
 }
 function etatProgramme(p, s) {
   const livres = livresActifs(p); let i = livres.findIndex(l => l.id === s.livre); if (i < 0) i = 0;
@@ -3633,21 +3689,28 @@ function carteProgrammeEleve(e, s, langue) {
   const p = programmeFormation(s.pid); if (!p) return '';
   const { livres, i, livre } = etatProgramme(p, s); if (!livre) return '';
   const { cours, tous, repli } = coursPourLangue(livre, langue, s.cours), total = nbLecons(livre, cours), n = Math.min(s.lecon || 1, total);
-  const pct = Math.round(100 * (i + (n - 1) / total) / livres.length);
+  const pct = Math.round(100 * (i + (n - 1) / total) / livres.length), et = etatPaiementFormation(e.id, s.pid), acces = et.acces;
   return `<div class="carte"><div class="flex" style="justify-content:space-between"><h3>${p.ico} ${esc(p.nom)}</h3><span class="badge">${pct} %</span></div>
     <div class="jauge"><span style="width:${pct}%"></span></div>
-    <p class="mt"><b>Livre ${i + 1} / ${livres.length} : ${esc(livre.titre)}</b> <span dir="rtl">${livre.ar}</span><br><span class="aide">${esc(livre.auteur)}</span></p>
+    <p class="mt"><b>Livre ${i + 1} / ${livres.length} : ${esc(livre.titre)}</b> <span dir="rtl">${livre.ar}</span><br><span class="aide">${esc(livre.auteur || '')}</span></p>
     <div class="alerte info"><b>Leçon ${n} / ${total}</b>${cours ? ` · ${esc(cours.nomSavant)} (${LANGUES_COURS[cours.langue] || cours.langue})` : ''}</div>
-    ${repli ? `<div class="alerte att">Pas encore de cours en ${LANGUES_COURS[langue] || langue} pour ce livre : voici le cours en arabe.</div>` : ''}
-    ${cours ? htmlLecteurCours(cours, n) : `<div class="alerte att">Le centre n'a pas encore ajouté de cours pour ce livre. Étudiez-le avec votre enseignant, puis cochez chaque leçon.</div>`}
+    ${repli ? `<div class="alerte att">Pas encore de cours en ${LANGUES_COURS[langue] || langue} pour ce livre : voici le cours en ${cours ? (LANGUES_COURS[cours.langue] || cours.langue) : "arabe"}.</div>` : ''}
+    ${!acces ? htmlVerrouPaiement(e.id, s.pid, et) : cours ? htmlLecteurCours(cours, n) : `<div class="alerte att">Le centre n'a pas encore ajouté de cours pour ce livre. Étudiez-le avec votre enseignant, puis cochez chaque leçon.</div>`}
     ${tous.length > 1 ? `<div class="champ"><label>Autre explication</label><select data-autre="${s.pid}">${tous.map(c => `<option value="${c.cle}" ${cours && c.cle === cours.cle ? 'selected' : ''}>${esc(c.nomSavant)} — ${LANGUES_COURS[c.langue] || c.langue} (${libTypeCours(c)})</option>`).join('')}</select></div>` : ''}
     ${(p.ressources || []).length ? `<p class="aide mt">Cours complémentaires : ${p.ressources.map(r => `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc((SAVANTS[r.sav] || {}).nom || r.sav)} — ${esc(r.serie)}</a>`).join(' · ')}</p>` : ''}
-    <div class="flex mt"><button class="btn" data-fini="${s.pid}">✅ J'ai terminé la leçon ${n}</button>${n > 1 ? `<button class="btn blanc petit" data-prec="${s.pid}">↩︎ Leçon précédente</button>` : ''}</div></div>`;
+    ${!acces ? '' : `<div class="flex mt"><button class="btn" data-fini="${s.pid}">✅ J'ai terminé la leçon ${n}</button>${n > 1 ? `<button class="btn blanc petit" data-prec="${s.pid}">↩︎ Leçon précédente</button>` : ''}</div>`}</div>`;
+}
+function htmlVerrouPaiement(eid, pid, et) {
+  const C = configPaiementFormation();
+  if (et.etat === 'attente') return `<div class="alerte info">🔒 Votre paiement est en cours de vérification par le centre. Votre leçon s'ouvrira dès qu'il sera validé.</div>`;
+  return `<div class="alerte att">🔒 ${et.etat === 'refuse' ? `Votre paiement a été refusé${et.p && et.p.motifRefus ? ' (' + esc(et.p.motifRefus) + ')' : ''}. ` : ''}Pour suivre ${C.periode === 'mois' ? 'vos formations ce mois-ci' : 'ce programme'}, payez <b>${argent(C.montant)}</b>.</div>
+    <button class="btn or plein" data-payer="${C.periode === 'mois' ? '' : pid}">💳 Payer ${argent(C.montant)}</button>`;
 }
 async function commencerProgramme(eid, pid, parFondateur) {
   const R = reglagesFormation(), p = programmeFormation(pid); if (!p || !exigerEnLigne('Commencer un programme')) return false;
   if (programmesEnCours(eid).length >= (R.max || 1)) { toast(`Le centre permet ${R.max || 1} programme(s) à la fois.`, 'err'); return false; }
   const l = livresActifs(p)[0]; if (!l) { toast('Ce programme n’a aucun livre actif.', 'err'); return false; }
+  if (!parFondateur && !etatPaiementFormation(eid, pid).acces) { ouvrirPaiementFormation(eid, pid); return false; }
   if (!parFondateur && !(await confirmer(`Commencer le programme « ${p.nom} » ?\nPremier livre : ${l.titre}.`, 'Nouveau programme', 'Commencer'))) return false;
   const maint = new Date().toISOString();
   await DB.update(chemin(''), { [`formations/eleves/${eid}/suivis/${pid}`]: { debut: maint, livre: l.id, lecon: 1, cours: '', par: S.u.nom }, ['journal/' + uid('j')]: { date: maint, par: S.u.nom, eleveId: eid, action: `Formation commencée : ${p.nom}` } });
@@ -3669,18 +3732,19 @@ async function leconFormationTerminee(eid, pid, btn) {
 }
 function voirProgrammeFormation(pid) {
   const p = programmeFormation(pid); if (!p) return;
-  ouvrirModale(`${p.ico} ${esc(p.nom)}`, `<p class="aide">${esc(p.desc)}</p><div class="liste">${livresActifs(p).map((l, i) => `<div class="item"><div class="corps"><div class="nom">${i + 1}. ${esc(l.titre)}</div><div class="sous"><span dir="rtl">${l.ar}</span> · ${esc(l.auteur)} · ${coursDuLivre(l).length} cours</div></div></div>`).join('')}</div>`);
+  ouvrirModale(`${p.ico} ${esc(p.nom)}`, `<p class="aide">${esc(p.desc)}</p><div class="liste">${livresActifs(p).map((l, i) => `<div class="item"><div class="corps"><div class="nom">${i + 1}. ${esc(l.titre)}</div><div class="sous"><span dir="rtl">${l.ar}</span> · ${l.auteur ? esc(l.auteur) + ' · ' : ''}${coursDuLivre(l).length} cours</div></div></div>`).join('')}</div>`);
 }
 
 /* ---------- FONDATEUR : réglages, programmes, cours, suivi des élèves ---------- */
 VUES.formations = z => {
   const R = reglagesFormation(), ong = S._ongForm || 'reglages';
-  const corps = ong === 'reglages' ? htmlReglagesFormation(R) : ong === 'programmes' ? htmlProgrammesFormation(R) : htmlSuiviFormation(R);
+  const corps = ong === 'reglages' ? htmlReglagesFormation(R) : ong === 'programmes' ? htmlProgrammesFormation(R) : ong === 'paiements' ? htmlPaiementsFormation() : htmlSuiviFormation(R);
   z.innerHTML = `<div class="titre-vue"><h2>Formations</h2></div>
-    <div class="onglets">${[['reglages', 'Réglages'], ['programmes', 'Programmes et cours'], ['eleves', 'Élèves']].map(([k, l]) => `<button class="${k === ong ? 'actif' : ''}" data-o="${k}">${l}</button>`).join('')}</div>${corps}`;
+    <div class="onglets">${[['reglages', 'Réglages'], ['programmes', 'Programmes et cours'], ['paiements', `Paiements${paiementsFormationAttente().length ? ' (' + paiementsFormationAttente().length + ')' : ''}`], ['eleves', 'Élèves']].map(([k, l]) => `<button class="${k === ong ? 'actif' : ''}" data-o="${k}">${l}</button>`).join('')}</div>${corps}`;
   $$('.onglets [data-o]', z).forEach(b => b.onclick = () => { S._ongForm = b.dataset.o; rendreVue(); });
   if (ong === 'reglages') brancherReglagesFormation(z, R);
   if (ong === 'programmes') brancherProgrammesFormation(z, R);
+  if (ong === 'paiements') { brancherPaiementsFormation(z); brancherCopie(z); }
   if (ong === 'eleves') $$('[data-gerer]', z).forEach(b => b.onclick = () => gererFormationsEleve(b.dataset.gerer));
 };
 function htmlReglagesFormation(R) {
@@ -3718,7 +3782,7 @@ function htmlProgrammesFormation(R) {
   return `<div class="carte"><div class="champ"><label>Programme</label><select id="fp-prog">${PROGRAMMES_FORMATION.map(x => `<option value="${x.id}" ${x.id === pid ? 'selected' : ''}>${x.ico} ${esc(x.nom)}</option>`).join('')}</select></div><p class="aide">${esc(p.desc)}</p></div>
     ${p.livres.map((l, i) => { const masque = (R.masques || {})[l.id], tous = coursDuLivre(l); const caches = l.cours.map((c, k) => ({ c, cle: 'q' + k })).filter(x => (R.coursMasques || {})[l.id + ':' + x.cle]);
       return `<div class="carte" ${masque ? 'style="opacity:.6"' : ''}><div class="flex" style="justify-content:space-between"><h3>${i + 1}. ${esc(l.titre)}</h3><label class="flex"><input type="checkbox" data-livre="${l.id}" ${masque ? '' : 'checked'}> Étudié</label></div>
-      <p class="aide"><span dir="rtl">${l.ar}</span> · ${esc(l.auteur)} · environ ${l.n} leçon(s)</p>
+      <p class="aide"><span dir="rtl">${l.ar}</span> · ${l.auteur ? esc(l.auteur) + ' · ' : ''}environ ${l.n} leçon(s)</p>
       <div class="liste">${tous.length ? tous.map(c => `<div class="item"><div class="corps"><div class="nom">${esc(c.nomSavant)} <span class="badge ${c.iqra ? '' : 'or'}">${LANGUES_COURS[c.langue] || c.langue}</span></div><div class="sous">${libTypeCours(c)}${c.n ? ' · ' + c.n + ' leçon(s)' : ''}${c.iqra ? '' : ' · ajouté par le centre'}${c.serie ? `<br><span dir="auto">${esc(c.serie)}</span>` : ''}</div></div>
         <div class="actions"><button class="btn petit blanc" data-essai="${l.id}|${c.cle}">▶</button><button class="btn petit blanc" data-retirer="${l.id}|${c.cle}">✕</button></div></div>`).join('') : `<p class="aide">Aucun cours pour l'instant : ajoutez celui de votre savant (lien YouTube, archive.org, audio ou page).</p>`}</div>
       ${caches.length ? `<p class="aide">Cours d'IQRA retirés : ${caches.map(x => `<button class="btn petit blanc" data-remettre="${l.id}|${x.cle}">↺ ${esc((SAVANTS[x.c.sav] || {}).nom || x.c.sav)}</button>`).join(' ')}</p>` : ''}
@@ -3776,7 +3840,9 @@ function gererFormationsEleve(eid) {
   const e = eleve(eid), R = reglagesFormation(), F = suiviFormation(eid);
   const zz = ouvrirModale(`Formations — ${esc(nomEleve(e))}`, `<div class="champ"><label>Langue des cours</label><select id="ge-l">${Object.entries(LANGUES_COURS).map(([k, l]) => `<option value="${k}" ${k === (F.langue || R.langue) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     <div class="liste mt">${programmesProposes().map(p => { const s = (F.suivis || {})[p.id]; return `<div class="item"><div class="corps"><div class="nom">${p.ico} ${esc(p.nom)}</div><div class="sous">${s ? (s.termineLe ? 'Terminé le ' + dateFr(s.termineLe) : 'En cours depuis le ' + dateFr(s.debut)) : 'Non commencé'}</div></div>
-      <div class="actions">${!s ? `<button class="btn petit" data-c="${p.id}">Commencer</button>` : `<button class="btn petit blanc" data-r="${p.id}">${s.termineLe ? 'Recommencer' : 'Arrêter'}</button>`}</div></div>`; }).join('')}</div>`);
+      <div class="actions">${paiementFormationActif() && configPaiementFormation().periode === 'programme' && !etatPaiementFormation(eid, p.id).acces ? `<button class="btn petit or" data-enc="${p.id}">💳 Encaisser</button>` : ''}${!s ? `<button class="btn petit" data-c="${p.id}">Commencer</button>` : `<button class="btn petit blanc" data-r="${p.id}">${s.termineLe ? 'Recommencer' : 'Arrêter'}</button>`}</div></div>`; }).join('')}</div>
+    ${paiementFormationActif() && configPaiementFormation().periode === 'mois' ? `<div class="item mt"><div class="corps"><div class="nom">Formations de ${moisLib(moisCle())}</div><div class="sous">${({ paye: 'Payé', attente: 'Paiement en vérification', refuse: 'Paiement refusé', a_payer: 'À payer' })[etatPaiementFormation(eid, '').etat]}</div></div>${etatPaiementFormation(eid, '').etat === 'paye' ? '' : '<button class="btn petit or" data-enc="">💳 Encaisser</button>'}</div>` : ''}`);
+  $$('[data-enc]', zz).forEach(b => b.onclick = () => { fermerModale(); encaisserFormationDirect(eid, b.dataset.enc); });
   $('#ge-l', zz).onchange = async ev => { if (!exigerEnLigne()) return; await DB.set(chemin(`formations/eleves/${eid}/langue`), ev.target.value); toast('Langue enregistrée.', 'ok'); };
   $$('[data-c]', zz).forEach(b => b.onclick = async () => { if (await commencerProgramme(eid, b.dataset.c, true)) { fermerModale(); toast('Programme commencé.', 'ok'); rendreVue(); gererFormationsEleve(eid); } });
   $$('[data-r]', zz).forEach(b => b.onclick = async () => {
@@ -3785,6 +3851,190 @@ function gererFormationsEleve(eid) {
     await DB.update(chemin(''), { [`formations/eleves/${eid}/suivis/${p.id}`]: null, ['journal/' + uid('j')]: { date: new Date().toISOString(), par: S.u.nom, eleveId: eid, action: `Formation retirée : ${p.nom}` } });
     fermerModale(); rendreVue(); gererFormationsEleve(eid);
   });
+}
+
+/* ============================ PAIEMENT DES FORMATIONS ============================
+   Le fondateur fixe le tarif (par programme ou par mois) et les canaux de paiement (Orange Money,
+   MTN Mobile Money…). L'élève paie sur un de ces numéros, puis envoie la preuve : numéro de transaction
+   du SMS de dépôt et/ou capture d'écran. Accès : dès l'envoi de la preuve (vérifiée ensuite) ou après validation.
+   À la validation : reçu numéroté (Mes paiements de l'élève) et entrée en caisse (catégorie « Formations »).
+   Données : formations/paiement (réglages), formations/paiements/<élève>/<id>, capture : iqra_audio/<centre>/<id>
+   =============================================================================== */
+const OPERATEURS = { om: { nom: 'Orange Money', coul: '#ff7900', ico: '🟠' }, momo: { nom: 'MTN Mobile Money', coul: '#ffcb05', ico: '🟡' }, autre: { nom: 'Autre', coul: '#6b7c74', ico: '💳' } };
+function configPaiementFormation() { return Object.assign({ actif: false, montant: 0, periode: 'programme', acces: 'validation', canaux: [], consignes: '' }, FORM().paiement || {}); }
+const paiementFormationActif = () => { const c = configPaiementFormation(); return c.actif && num(c.montant) > 0; };
+const nomCanal = c => c.type === 'autre' ? (c.nom || 'Autre') : (OPERATEURS[c.type] || OPERATEURS.autre).nom;
+function paiementsFormationDe(eid) { return Object.entries(((FORM().paiements || {})[eid]) || {}).map(([id, x]) => Object.assign({ id, eid }, x)).sort((a, b) => (b.envoyeLe || '').localeCompare(a.envoyeLe || '')); }
+function tousPaiementsFormation() { const r = []; for (const eid in (FORM().paiements || {})) r.push(...paiementsFormationDe(eid)); return r.sort((a, b) => (b.envoyeLe || '').localeCompare(a.envoyeLe || '')); }
+const paiementsFormationAttente = () => tousPaiementsFormation().filter(x => x.statut === 'en_attente');
+const refNormale = r => String(r || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+/* ce que couvre un paiement : un programme, ou le mois en cours */
+const cibleCourante = pid => configPaiementFormation().periode === 'mois' ? { mois: moisCle() } : { pid };
+const couvre = (x, cible) => cible.mois ? x.mois === cible.mois : x.pid === cible.pid;
+function etatPaiementFormation(eid, pid) {
+  if (!paiementFormationActif()) return { etat: 'libre', acces: true };
+  const C = configPaiementFormation(), cible = cibleCourante(pid), l = paiementsFormationDe(eid).filter(x => couvre(x, cible));
+  const ok = l.find(x => x.statut === 'valide'); if (ok) return { etat: 'paye', acces: true, p: ok };
+  const att = l.find(x => x.statut === 'en_attente'); if (att) return { etat: 'attente', acces: C.acces === 'immediat', p: att };
+  const ref = l.find(x => x.statut === 'refuse'); return { etat: ref ? 'refuse' : 'a_payer', acces: false, p: ref || null };
+}
+const libCible = x => x.mois ? `Formations — ${moisLib(x.mois)}` : `Formation — ${(programmeFormation(x.pid) || {}).nom || x.pid}`;
+const badgeStatutPF = x => x.statut === 'valide' ? `<span class="badge">Validé${x.recuNo ? ' · ' + esc(x.recuNo) : ''}</span>` : x.statut === 'refuse' ? '<span class="badge rouge">Refusé</span>' : '<span class="badge or">En vérification</span>';
+function htmlCanaux(C) {
+  if (!(C.canaux || []).length) return '<div class="alerte att">Le centre n\'a pas encore indiqué de numéro de paiement.</div>';
+  return `<div class="liste">${C.canaux.map((c, i) => { const o = OPERATEURS[c.type] || OPERATEURS.autre; return `<div class="item" style="border-left:6px solid ${o.coul}"><div class="corps"><div class="nom">${o.ico} ${esc(nomCanal(c))}</div>
+    <div style="font-size:22px;font-weight:700;letter-spacing:1px">${esc(c.numero)}</div><div class="sous">${c.titulaire ? 'Au nom de : <b>' + esc(c.titulaire) + '</b>' : ''}</div></div>
+    <div class="actions" style="flex-direction:column"><button class="btn petit blanc" data-copier="${esc(c.numero)}">📋 Copier</button>${c.ussd ? `<a class="btn petit" href="tel:${encodeURIComponent(c.ussd)}">📞 ${esc(c.ussd)}</a>` : ''}</div></div>`; }).join('')}</div>`;
+}
+function brancherCopie(z) { $$('[data-copier]', z).forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copier); toast('Numéro copié.', 'ok'); } catch (e) { toast('Numéro : ' + b.dataset.copier); } }); }
+/* élève : payer et envoyer la preuve */
+function ouvrirPaiementFormation(eid, pid) {
+  const C = configPaiementFormation(), cible = cibleCourante(pid), lib = libCible(Object.assign({}, cible));
+  const zz = ouvrirModale('💳 Payer la formation', `<div class="alerte info"><b>${esc(lib)}</b><br>Montant : <b style="font-size:20px">${argent(C.montant)}</b>${C.periode === 'mois' ? ' (ce mois-ci, tous vos programmes)' : ''}</div>
+    <p><b>1. Envoyez le montant</b> sur l'un de ces numéros :</p>${htmlCanaux(C)}
+    ${C.consignes ? `<p class="aide" style="white-space:pre-line">${esc(C.consignes)}</p>` : ''}
+    <p class="mt"><b>2. Envoyez la preuve</b> : le numéro de transaction du SMS de dépôt et/ou une capture d'écran.</p>
+    <div class="champ"><label>Canal utilisé</label><select id="pf-canal">${(C.canaux || []).map((c, i) => `<option value="${i}">${esc(nomCanal(c))} — ${esc(c.numero)}</option>`).join('')}</select></div>
+    <div class="champ"><label>Numéro de transaction (dans le SMS de dépôt)</label><input id="pf-ref" autocomplete="off" placeholder="ex. PP231217.1452.C12345"></div>
+    <div class="champ"><label>Capture d'écran du SMS ou du reçu</label><input id="pf-img" type="file" accept="image/*"></div>
+    <img id="pf-ap" class="hidden" style="max-width:100%;max-height:260px;border-radius:10px;border:1px solid var(--ligne)">
+    <button class="btn plein mt" id="pf-ok">📤 Envoyer la preuve de paiement</button>
+    <p class="aide mt">${C.acces === 'immediat' ? "Votre accès s'ouvre dès l'envoi de la preuve ; le centre la vérifie ensuite." : "Le centre vérifie votre paiement puis ouvre votre accès."}</p>
+    <button class="btn blanc plein" id="pf-video">🎬 Voir la vidéo : comment payer sa formation</button>`);
+  brancherCopie(zz);
+  let image = '';
+  $('#pf-img', zz).onchange = async ev => { const f = ev.target.files[0]; if (!f) return; try { image = await lireImage(f, 1100, 0.62); const ap = $('#pf-ap', zz); ap.src = image; ap.classList.remove('hidden'); } catch (er) { toast("Image illisible.", 'err'); } };
+  $('#pf-video', zz).onclick = () => voirVideoAide('paiement');
+  $('#pf-ok', zz).onclick = async () => {
+    const ref = $('#pf-ref', zz).value.trim(), canal = (C.canaux || [])[+$('#pf-canal', zz).value];
+    if (!canal) return toast('Le centre n\'a pas encore indiqué de numéro de paiement.', 'err');
+    if (!ref && !image) return toast("Indiquez le numéro de transaction ou ajoutez une capture d'écran.", 'err');
+    if (ref && paiementsFormationDe(eid).some(x => x.statut !== 'refuse' && refNormale(x.ref) === refNormale(ref))) return toast('Ce numéro de transaction a déjà été envoyé.', 'err');
+    if (!exigerEnLigne('Envoyer une preuve de paiement')) return;
+    const b = $('#pf-ok', zz); b.disabled = true; b.textContent = 'Envoi…';
+    try {
+      const id = uid('fp'), maint = new Date().toISOString(); let preuve = '';
+      if (image) { preuve = uid('img'); await DB.setConfirme(`iqra_audio/${S.cid}/${preuve}`, { data: image, mime: 'image/jpeg', cree: maint, eleveId: eid, type: 'preuve_paiement' }); }
+      const rec = nettoyer(Object.assign({ montant: num(C.montant), periode: C.periode, canal: nomCanal(canal), numeroCanal: canal.numero, ref, preuve, statut: 'en_attente', envoyeLe: maint }, cible));
+      await DB.update(chemin(''), { [`formations/paiements/${eid}/${id}`]: rec, ['journal/' + uid('j')]: { date: maint, par: S.u.nom, eleveId: eid, action: `Preuve de paiement envoyée : ${libCible(rec)} (${rec.canal}${ref ? ', réf. ' + ref : ''})` } });
+      fermerModale(); toast(C.acces === 'immediat' ? 'Preuve envoyée : votre accès est ouvert. Le centre va vérifier.' : 'Preuve envoyée. Le centre va vérifier votre paiement.', 'ok'); rendreVue();
+    } catch (er) { b.disabled = false; b.textContent = '📤 Envoyer la preuve de paiement'; toast("Envoi impossible. Vérifiez la connexion puis réessayez.", 'err'); }
+  };
+}
+function voirVideoAide(id) {
+  const v = VIDEOS_AIDE.find(x => x.id === id); if (!v) return aller('aide');
+  ouvrirModale('🎬 ' + esc(v.titre), htmlVideos([v]), { large: true, surFermeture: () => $$('#modales video').forEach(x => x.pause()) });
+  affichesVideos(document.getElementById('modales'));
+}
+/* élève : bandeau paiement (période mensuelle) et historique */
+function htmlPaiementEleve(eid) {
+  if (!paiementFormationActif()) return '';
+  const C = configPaiementFormation(), l = paiementsFormationDe(eid), mensuel = C.periode === 'mois';
+  const et = mensuel ? etatPaiementFormation(eid, '') : null;
+  const tete = mensuel ? `<div class="alerte ${et.etat === 'paye' ? 'ok' : et.etat === 'attente' ? 'info' : 'att'}">Formations de ${moisLib(moisCle())} : ${et.etat === 'paye' ? '✅ payées' : et.etat === 'attente' ? `paiement en vérification${et.acces ? ' — accès ouvert' : ''}` : et.etat === 'refuse' ? `paiement refusé${et.p && et.p.motifRefus ? ' (' + esc(et.p.motifRefus) + ')' : ''} — à refaire` : 'à payer (' + argent(C.montant) + ')'}</div>
+    ${!et.acces || et.etat === 'refuse' ? `<button class="btn or" data-payer="">💳 Payer ce mois</button>` : ''}` : `<p class="aide">Chaque programme coûte <b>${argent(C.montant)}</b>, à payer avant de le commencer.</p>`;
+  return `<div class="carte"><h3>💳 Paiement des formations</h3>${tete}
+    ${l.length ? `<div class="liste mt">${l.slice(0, 6).map(x => `<div class="item"><div class="corps"><div class="nom">${esc(libCible(x))} · ${argent(x.montant)}</div><div class="sous">${dateFr(x.envoyeLe)} · ${esc(x.canal || '')}${x.ref ? ' · réf. ' + esc(x.ref) : ''}${x.statut === 'refuse' && x.motifRefus ? ' · motif : ' + esc(x.motifRefus) : ''}</div></div>${badgeStatutPF(x)}</div>`).join('')}</div>` : ''}
+    <button class="btn blanc petit mt" data-video-pf>🎬 Comment payer sa formation</button></div>`;
+}
+/* fondateur : réglages et vérification des preuves */
+function htmlPaiementsFormation() {
+  const C = Object.assign(configPaiementFormation(), S._ppBrouillon || {}), att = paiementsFormationAttente(), hist = tousPaiementsFormation().filter(x => x.statut !== 'en_attente').slice(0, 40);
+  const tous = tousPaiementsFormation(), refsVues = {};
+  tous.forEach(x => { const r = refNormale(x.ref); if (r) (refsVues[r] = refsVues[r] || []).push(x); });
+  const ligneCanal = (c, i) => `<div class="item" style="display:block" data-canal="${i}"><div class="grille">
+      <div class="champ"><label>Opérateur</label><select data-k="type">${Object.entries(OPERATEURS).map(([k, o]) => `<option value="${k}" ${c.type === k ? 'selected' : ''}>${o.ico} ${o.nom}</option>`).join('')}</select></div>
+      <div class="champ"><label>Nom (si « Autre »)</label><input data-k="nom" value="${esc(c.nom || '')}"></div>
+      <div class="champ"><label>Numéro de paiement</label><input data-k="numero" value="${esc(c.numero || '')}" inputmode="tel" placeholder="ex. 622 00 00 00"></div>
+      <div class="champ"><label>Au nom de</label><input data-k="titulaire" value="${esc(c.titulaire || '')}"></div>
+      <div class="champ"><label>Code à composer (facultatif)</label><input data-k="ussd" value="${esc(c.ussd || '')}" placeholder="code USSD de l'opérateur"></div></div>
+      <button class="btn petit blanc" data-suppr-canal="${i}">✕ Retirer ce canal</button></div>`;
+  return `<div class="carte"><h3>Réglages du paiement</h3>
+    <label class="flex item" style="cursor:pointer"><input type="checkbox" id="pp-actif" ${C.actif ? 'checked' : ''}> <span><b>Les formations sont payantes</b><br><span class="aide">Sinon elles sont gratuites pour les élèves.</span></span></label>
+    <div class="grille mt">
+      <div class="champ"><label>Montant</label><input id="pp-m" type="number" min="0" value="${num(C.montant) || ''}" placeholder="ex. 50000"></div>
+      <div class="champ"><label>Le montant couvre</label><select id="pp-p"><option value="programme" ${C.periode === 'programme' ? 'selected' : ''}>Un programme complet (payé avant de commencer)</option><option value="mois" ${C.periode === 'mois' ? 'selected' : ''}>Un mois de formation (tous les programmes)</option></select></div>
+      <div class="champ"><label>Accès de l'élève</label><select id="pp-a"><option value="immediat" ${C.acces === 'immediat' ? 'selected' : ''}>Automatique dès l'envoi de la preuve (vérifiée ensuite)</option><option value="validation" ${C.acces !== 'immediat' ? 'selected' : ''}>Après ma validation</option></select></div>
+    </div>
+    <h3 class="mt">Canaux de paiement</h3><div class="liste" id="pp-canaux">${(C.canaux || []).map(ligneCanal).join('')}</div>
+    <button class="btn petit sec mt" id="pp-ajout">➕ Ajouter un canal (Orange Money, Mobile Money…)</button>
+    <div class="champ mt"><label>Consignes pour les élèves (facultatif)</label><textarea id="pp-c" rows="3" placeholder="ex. Indiquez votre matricule dans le motif du transfert.">${esc(C.consignes || '')}</textarea></div>
+    <button class="btn plein" id="pp-ok">Enregistrer</button></div>
+    <div class="carte"><h3>Preuves à vérifier (${att.length})</h3>${att.length ? `<div class="liste">${att.map(x => { const e = eleve(x.eid), dbl = x.ref && (refsVues[refNormale(x.ref)] || []).length > 1;
+      return `<div class="item" style="display:block"><div class="nom">${esc(nomEleve(e))} — ${esc(libCible(x))}</div>
+        <div class="sous">${dateHeure(x.envoyeLe)} · <b>${argent(x.montant)}</b> · ${esc(x.canal || '')}${x.numeroCanal ? ' (' + esc(x.numeroCanal) + ')' : ''}<br>N° de transaction : <b>${esc(x.ref || '—')}</b>${x.preuve ? ' · 📷 capture jointe' : ''}</div>
+        ${dbl ? `<div class="alerte err mt">⚠ Ce numéro de transaction a déjà été utilisé : ${(refsVues[refNormale(x.ref)] || []).filter(y => y.id !== x.id).map(y => esc(nomEleve(eleve(y.eid))) + ' (' + dateFr(y.envoyeLe) + ')').join(', ')}</div>` : ''}
+        <div class="flex mt">${x.preuve ? `<button class="btn petit blanc" data-capture="${x.preuve}">📷 Voir la capture</button>` : ''}<button class="btn petit" data-valider="${x.eid}|${x.id}">✅ Valider</button><button class="btn petit rouge" data-refuser="${x.eid}|${x.id}">✕ Refuser</button></div></div>`; }).join('')}</div>` : '<p class="aide">Aucune preuve en attente.</p>'}</div>
+    ${hist.length ? `<div class="carte"><h3>Historique</h3><div class="liste">${hist.map(x => `<div class="item"><div class="corps"><div class="nom">${esc(nomEleve(eleve(x.eid)))} — ${esc(libCible(x))}</div><div class="sous">${dateFr(x.envoyeLe)} · ${argent(x.montant)} · ${esc(x.canal || '')}${x.ref ? ' · réf. ' + esc(x.ref) : ''}${x.motifRefus ? ' · ' + esc(x.motifRefus) : ''}</div></div>${badgeStatutPF(x)}</div>`).join('')}</div></div>` : ''}`;
+}
+function brancherPaiementsFormation(z) {
+  const lire = () => $$('#pp-canaux [data-canal]', z).map(d => { const c = {}; $$('[data-k]', d).forEach(i => c[i.dataset.k] = i.value.trim()); return c; });
+  /* brouillon : les champs déjà saisis restent quand on ajoute ou retire un canal */
+  const redessiner = canaux => { S._ppBrouillon = { actif: $('#pp-actif', z).checked, montant: $('#pp-m', z).value, periode: $('#pp-p', z).value, acces: $('#pp-a', z).value, consignes: $('#pp-c', z).value, canaux }; rendreVue(); };
+  $('#pp-ajout', z).onclick = () => redessiner(lire().concat([{ type: lire().length ? 'momo' : 'om', numero: '', titulaire: '', ussd: '' }]));
+  $$('[data-suppr-canal]', z).forEach(b => b.onclick = () => { const l = lire(); l.splice(+b.dataset.supprCanal, 1); redessiner(l); });
+  $('#pp-ok', z).onclick = async () => {
+    const canaux = lire().filter(c => c.numero);
+    const n = { actif: $('#pp-actif', z).checked, montant: Math.max(0, Math.round(num($('#pp-m', z).value))), periode: $('#pp-p', z).value, acces: $('#pp-a', z).value, canaux, consignes: $('#pp-c', z).value.trim() };
+    if (n.actif && !n.montant) return toast('Indiquez le montant de la formation.', 'err');
+    if (n.actif && !canaux.length) return toast('Ajoutez au moins un numéro de paiement.', 'err');
+    if (!exigerEnLigne()) return;
+    try { await DB.update(chemin(''), { 'formations/paiement': nettoyer(n), ['journal/' + uid('j')]: { date: new Date().toISOString(), par: S.u.nom, action: `Paiement des formations : ${n.actif ? argent(n.montant) + (n.periode === 'mois' ? ' par mois' : ' par programme') : 'gratuit'} (${canaux.map(nomCanal).join(', ') || 'aucun canal'})` } }); S._ppBrouillon = null; toast('Réglages du paiement enregistrés.', 'ok'); rendreVue(); }
+    catch (er) { toast('Enregistrement impossible. Vérifiez la connexion.', 'err'); }
+  };
+  $$('[data-capture]', z).forEach(b => b.onclick = async () => {
+    if (!exigerEnLigne('Voir la capture')) return;
+    const zz = ouvrirModale('📷 Capture du paiement', '<p class="aide">Chargement…</p>', { large: true });
+    try { const a = await DB.get(`iqra_audio/${S.cid}/${b.dataset.capture}`, 15000); zz.innerHTML = a && a.data ? `<img src="${a.data}" style="width:100%;border-radius:10px">` : '<div class="alerte err">Capture introuvable.</div>'; }
+    catch (er) { zz.innerHTML = '<div class="alerte err">Chargement impossible. Vérifiez la connexion.</div>'; }
+  });
+  $$('[data-valider]', z).forEach(b => b.onclick = () => { const [eid, id] = b.dataset.valider.split('|'); validerPaiementFormation(eid, id, b); });
+  $$('[data-refuser]', z).forEach(b => b.onclick = () => { const [eid, id] = b.dataset.refuser.split('|'); refuserPaiementFormation(eid, id); });
+}
+/* validation : reçu numéroté, paiement de l'élève et entrée de caisse */
+async function validerPaiementFormation(eid, id, btn, direct) {
+  const x = direct || paiementsFormationDe(eid).find(y => y.id === id), e = eleve(eid); if (!x || !e || !exigerEnLigne()) return;
+  if (!direct && !(await confirmer(`Valider le paiement de ${nomEleve(e)} ?\n${libCible(x)} — ${argent(x.montant)}\n${x.canal}${x.ref ? ', réf. ' + x.ref : ''}\n\nVérifiez d'abord que l'argent est bien arrivé sur votre compte.`, 'Valider le paiement', 'Valider'))) return;
+  if (btn) btn.disabled = true;
+  try {
+    const no = await numeroSuivant('recu', 'REC'), pid = uid('p'), kid = uid('k'), date = new Date().toISOString(), lib = libCible(x);
+    const pay = { recuNo: no, date, lignes: [{ type: 'formation', lib, montant: num(x.montant), du: num(x.montant) }], total: num(x.montant), mode: x.canal || 'Espèces', motif: 'Formation', saisiPar: S.u.nom, eleveId: eid, caisseId: kid, refTransaction: x.ref || '' };
+    const maj = {
+      [`paiements/${eid}/${pid}`]: pay,
+      [`caisse/${kid}`]: { date, sens: 'entree', montant: num(x.montant), lib: `${lib} — ${nomEleve(e)} (${no})`, cat: 'Formations', ref: { type: 'paiement', eid, pid }, par: S.u.nom },
+      ['journal/' + uid('j')]: { date, par: S.u.nom, eleveId: eid, action: `Paiement de formation validé : ${lib}, ${argent(x.montant)} (${no})` }
+    };
+    const base = `formations/paiements/${eid}/${direct ? id : x.id}`;
+    if (direct) maj[base] = nettoyer(Object.assign({}, x, { statut: 'valide', valideLe: date, validePar: S.u.nom, recuNo: no, paiementId: pid }));
+    else Object.assign(maj, { [`${base}/statut`]: 'valide', [`${base}/valideLe`]: date, [`${base}/validePar`]: S.u.nom, [`${base}/recuNo`]: no, [`${base}/paiementId`]: pid });
+    await DB.update(chemin(''), maj);
+    toast('Paiement validé. Reçu ' + no, 'ok'); rendreVue(); afficherRecu(Object.assign({ id: pid }, pay), e);
+  } catch (er) { if (btn) btn.disabled = false; toast('Validation impossible. Vérifiez la connexion.', 'err'); }
+}
+async function refuserPaiementFormation(eid, id) {
+  const x = paiementsFormationDe(eid).find(y => y.id === id), e = eleve(eid); if (!x) return;
+  const zz = ouvrirModale('Refuser le paiement', `<p>${esc(nomEleve(e))} — ${esc(libCible(x))} · ${argent(x.montant)}</p>
+    <div class="champ"><label>Motif (visible par l'élève)</label><select id="rf-m"><option>Paiement non reçu sur notre compte</option><option>Montant incomplet</option><option>Numéro de transaction introuvable</option><option>Capture illisible</option><option>Autre</option></select></div>
+    <div class="champ"><label>Précision (facultatif)</label><input id="rf-p"></div><button class="btn rouge plein" id="rf-ok">Refuser</button>`);
+  $('#rf-ok', zz).onclick = async () => {
+    if (!exigerEnLigne()) return;
+    const motif = [$('#rf-m', zz).value, $('#rf-p', zz).value.trim()].filter(Boolean).join(' — '), maint = new Date().toISOString(), base = `formations/paiements/${eid}/${id}`;
+    try { await DB.update(chemin(''), { [`${base}/statut`]: 'refuse', [`${base}/motifRefus`]: motif, [`${base}/refuseLe`]: maint, [`${base}/refusePar`]: S.u.nom, ['journal/' + uid('j')]: { date: maint, par: S.u.nom, eleveId: eid, action: `Paiement de formation refusé : ${libCible(x)} (${motif})` } }); fermerModale(); toast('Paiement refusé.', 'ok'); rendreVue(); }
+    catch (er) { toast('Enregistrement impossible.', 'err'); }
+  };
+}
+/* fondateur : paiement reçu en main propre (espèces…) */
+function encaisserFormationDirect(eid, pid) {
+  const C = configPaiementFormation(), cible = cibleCourante(pid), e = eleve(eid);
+  const zz = ouvrirModale('Encaisser la formation', `<p>${esc(nomEleve(e))} — <b>${esc(libCible(Object.assign({}, cible)))}</b></p>
+    <div class="champ"><label>Montant</label><input id="ed-m" type="number" value="${num(C.montant)}"></div>
+    <div class="champ"><label>Mode</label><select id="ed-c">${['Espèces'].concat((C.canaux || []).map(nomCanal)).filter((v, i, a) => a.indexOf(v) === i).map(m => `<option>${esc(m)}</option>`).join('')}</select></div>
+    <div class="champ"><label>N° de transaction (facultatif)</label><input id="ed-r"></div><button class="btn plein" id="ed-ok">Encaisser et imprimer le reçu</button>`);
+  $('#ed-ok', zz).onclick = () => {
+    const m = Math.round(num($('#ed-m', zz).value)); if (m <= 0) return toast('Montant invalide.', 'err');
+    const x = Object.assign({ montant: m, periode: C.periode, canal: $('#ed-c', zz).value, ref: $('#ed-r', zz).value.trim(), preuve: '', statut: 'en_attente', envoyeLe: new Date().toISOString(), parCentre: true }, cible);
+    fermerModale(); validerPaiementFormation(eid, uid('fp'), null, x);
+  };
 }
 
 /* ============================ MENSUALITÉS ============================ */
