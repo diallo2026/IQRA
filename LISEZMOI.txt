@@ -1,4 +1,4 @@
-IQRA — Apprendre le Coran en Ligne (version 2026.12.18-1)
+IQRA — Apprendre le Coran en Ligne (version 2026.12.19-1)
 ==========================================================
 
 Base de données : Firebase Realtime Database, projet « iqra-f7c12 »
@@ -10,8 +10,12 @@ Fichiers à déployer ensemble (Firebase Hosting ou tout hébergement HTTPS) :
   icon-192.png, icon-512.png, icon-maskable-192.png, icon-maskable-512.png,
   apple-touch-icon.png, favicon.png
   voix/   : messages vocaux des rappels (voix d'homme et voix de femme, 1,4 Mo)
-  videos/ : les 4 vidéos d'aide et leurs affiches (Démo de la page de connexion
+  videos/ : les vidéos d'aide et leurs affiches (Démo de la page de connexion
             et menu « Vidéos d'aide »)
+  livres.json : le texte intégral des livres des formations (lus et imprimés dans IQRA),
+            à déposer à côté de index.html
+  (le lecteur de livres PDF, PDF.js — licence Apache 2.0 — est chargé depuis cdnjs ;
+   il peut aussi être déposé dans un dossier lib/ : pdf.min.js et pdf.worker.min.js)
   (les icônes portent le logo IQRA : c'est l'icône de l'application installée)
 Le dossier voix/ doit rester à côté de index.html. Les vidéos et leurs images peuvent
 être dans le dossier videos/ ou directement à côté de index.html.
@@ -140,3 +144,72 @@ Aucun changement des règles de la base.
      Kashf ash-Shubuhât, Kitâb at-Tawhîd, al-Wâsitiyya, les quarante hadiths, al-Akhdarî,
      al-ʿAshmâwiyya, al-Muqaddima al-ʿIzziyya.
    - Les cours audio de mouhsin.com s'ouvrent sur leur page : la leçon N est la piste N.
+
+NOUVEAUTÉS DE LA VERSION 2026.12.19
+-----------------------------------
+Aucun changement des règles de la base. Les données déjà enregistrées ne sont pas modifiées.
+Nouveaux nœuds, à l'intérieur de iqra_centres/<centre>/formations : reglages/seance,
+reglages/seancesLivre, reglages/livresPdf, livresAjoutes, et pour chaque élève
+eleves/<élève>/notes et suivis/<programme>/{ecoute, jour, revus, memo}.
+
+1. Les cours restent DANS IQRA : l'élève ne quitte jamais l'application.
+   - Les explications des savants (mouhsin.com, archive.org, islamweb, YouTube…) sont lues
+     par le lecteur d'IQRA. Plus aucun bouton n'ouvre le site d'un cours, Telegram ou YouTube.
+   - Un cours qui ne peut pas être lu dans IQRA (groupe Telegram, page sans audio) n'est plus
+     montré aux élèves ; le fondateur le voit marqué « hors IQRA ».
+   - Les vidéos YouTube sont lues dans IQRA, sans les liens de YouTube (on ne peut pas en sortir).
+2. Écoute par séances (Formations → Réglages → « Séances d'écoute des cours »)
+   - Durée d'une séance (10 min à 1 h 30, ou sans limite), séances par jour, repos entre deux.
+   - Programmes et cours → « ⏱ Durée d'une séance pour ce livre » : une durée propre à un livre.
+   - La séance s'arrête seule quand sa durée est atteinte. L'élève ne peut pas avancer plus loin
+     que ce qu'il a déjà écouté. Il reprend là où il s'était arrêté.
+     Vitesse ×0,75 à ×1,75, recul de 15 secondes.
+3. La leçon en cinq étapes (Mes formations → « ▶ Commencer la leçon »)
+   ① le texte du livre qui correspond à la leçon, ② l'explication par séances,
+   ③ les notes de l'élève (gardées sur le téléphone puis envoyées), ④ la mémorisation
+   (cacher le 2ᵉ demi-vers, un mot sur trois, tout), ⑤ la validation : le bouton s'active quand
+   l'explication est écoutée en entier.
+   Révisions espacées : « À réviser aujourd'hui » 1, 3, 7 et 21 jours après la leçon.
+4. Les livres réels dans IQRA (bouton « 📖 Lire le livre »)
+   - Texte intégral : les trois fondements, les quatre règles, les annulatifs de l'islam,
+     Kitâb at-Tawhîd, Shurût as-Salât, les quarante hadiths, la Bayqûniyya,
+     la Tuhfat al-Atfâl, l'Âjurrûmiyya, la Tâ'iyya d'al-Ilbîrî. Taille du texte réglable,
+     leçon seule ou livre entier. Une fois ouvert, le livre se relit sans connexion.
+   - Livres PDF (lus dans IQRA) : al-Wâsitiyya, at-Tahâwiyya, Ibn ʿÂshir, Mukhtasar Khalîl,
+     ʿUmdat al-Ahkâm, Bulûgh al-Marâm, Nukhbat al-Fikar, al-Waraqât, Qatr an-Nadâ,
+     l'Alfiyya, Lâmiyyat al-Afʿâl, al-Jawhar al-Maknûn, al-Khazrajiyya, la Jazariyya,
+     les dix Muʿallaqât, Durûs al-Lugha (Médine) tomes 1, 2 et 3.
+   - « 🖨 Imprimer / PDF » (texte), « Imprimer des pages » et « Télécharger le PDF » (livre PDF),
+     « Imprimer la leçon et mes notes ». Pour un PDF : Imprimer → « Enregistrer en PDF ».
+   - Le fondateur peut joindre le PDF de n'importe quel livre : « 📎 Joindre un livre PDF ».
+5. Programme « Langue arabe — Durûs al-Lugha et livres de langue »
+   Durûs al-Lugha tomes 1, 2 et 3 (livre PDF et explication), al-Jadîd fî at-Takhâtub 1 et 2
+   (Oustaz Alhousseyni Bah), al-Imlâ' (Dr Macka Bah), Lâmiyyat Ibn al-Wardî,
+   Lâmiyyat al-ʿArab d'ash-Shanfarâ.
+   Dr Macka Bah (poular) est ajouté : al-Imlâ', Fâtihat at-Tasrîf, Mi'at al-Maʿânî
+   wa al-Bayân, la Tâ'iyya d'al-Ilbîrî, Tadhkirat as-Sâmiʿ, Âdâb as-Sâ'irîn, Shuʿab al-Îmân.
+   En poular, Oustaz Alhousseyni Bah passe en premier, puis Dr Mamadou Oury Barry,
+   puis Dr Macka Bah.
+6. Nouveaux livres traduits par nos savants (Programmes et cours)
+   - « ➕ Ajouter un nouveau livre traduit » : collez le lien de l'explication (album
+     mouhsin.com, archive.org, liste YouTube, série islamweb). Avec un bon réseau, IQRA lit
+     toutes les leçons du livre et l'ajoute à la fin du programme, sans toucher aux livres
+     déjà suivis. Le même écran ajoute une explication à un livre existant.
+   - Livres attendus prêts à remplir : Tafsîr de Ramadan 2025, Tafsîr al-Mutawwal,
+     Turuq at-Tadrîs, al-Bidâya li-l-Mutafaqqih, les Lâmiyya (Oustaz Alhousseyni Bah).
+   - « 🔄 Nouveaux cours de nos savants » : liste les albums d'Oustaz Alhousseyni Bah,
+     de Dr Mamadou Oury Barry, de Dr Macka Bah et de Dr Souleymane Niangadou qui ne sont pas
+     encore dans les programmes.
+   - Les cours qui ne sont que sur Telegram (Tafsîr de Ramadan 2025, al-Mutawwal…) ne
+     peuvent pas être lus dans une application : déposez leurs audios sur archive.org
+     (gratuit) ou demandez-les sur mouhsin.com, puis ajoutez le lien.
+7. Service Cloudflare « iqra-rappels » : mettez à jour son code (Edit code → coller le
+   nouveau iqra-rappels.js → Deploy). Il aide IQRA à lire les cours de binbaz.org.sa,
+   islamweb (séries du Dr al-Fawzân), midad, et à ouvrir un livre ou un audio quand le
+   téléphone ne peut pas le lire directement. Sans cette mise à jour, ces cours-là ne se
+   chargent pas (les cours de mouhsin.com, archive.org et YouTube fonctionnent sans elle).
+8. Deux vidéos d'aide (dossier videos/) : « Suivre une formation » (iqra-formation.mp4 et
+   .jpg) et « Lire et imprimer le livre du cours » (iqra-livre.mp4 et .jpg).
+9. À déposer sur GitHub : index.html, sw.js, livres.json (nouveau, à côté de index.html),
+   et les 4 fichiers des vidéos dans videos/. Le texte des livres vient du projet libre
+   « Riwāq al-Mutūn » (licence MIT) ; les livres PDF sont lus depuis archive.org.
