@@ -1,5 +1,5 @@
 /* IQRA — service worker. Incrémenter CACHE_VERSION à chaque livraison. */
-const CACHE_VERSION = 'iqra-v17-20261219';
+const CACHE_VERSION = 'iqra-v18-20261219';
 const CACHE_EXT = 'iqra-ext-v1';                         // bibliothèques Firebase et polices : gardées hors connexion
 const COQUILLE = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon-maskable-192.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'favicon.png'];
 // Messages vocaux des rappels (voix off naturelle) : disponibles même sans Internet
@@ -70,6 +70,10 @@ async function signalRecu() {
   if (ouverts.some(c => c.visibilityState === 'visible')) return true;     // IQRA est à l'écran : elle sonne elle-même
   if (s.type === 'appel' && !s.repondu && !s.refuse && !s.fini && Date.now() - s.at < 90000) {
     await self.registration.showNotification(`📞 ${s.de} vous appelle`, { body: (s.media === 'video' ? 'Appel vidéo' : 'Appel audio') + (s.titre ? ' · ' + s.titre : '') + ' — touchez pour répondre', icon: 'icon-192.png', badge: 'icon-192.png', tag: 'iqra-appel', renotify: true, requireInteraction: true, vibrate: [800, 400, 800, 400, 800, 400, 800, 400, 800], data: { appel: s.id } });
+    return true;
+  }
+  if (s.type === 'message' && Date.now() - s.at < 24 * 3600e3) {
+    await self.registration.showNotification(s.titre || 'IQRA', { body: s.texte || '', icon: 'icon-192.png', badge: 'icon-192.png', tag: 'iqra-msg-' + s.id, data: { vue: s.vue || 'e_paiements' } });
     return true;
   }
   if (s.type === 'lecon' && Date.now() - s.at < 6 * 3600e3) {

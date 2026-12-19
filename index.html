@@ -336,6 +336,24 @@ audio{width:100%;margin:8px 0}
 .groupe-t{font-size:12px;font-weight:700;color:var(--gris);margin:10px 0 4px;text-transform:uppercase;letter-spacing:.5px}
 
 /* ---------- Impression ---------- */
+/* badges (54 × 85,6 mm) */
+.bdg{width:54mm;height:85.6mm;box-sizing:border-box;border:0.3mm dashed #9aa;border-radius:3mm;background:#fff;overflow:hidden;display:flex;flex-direction:column;align-items:center;font-family:Inter,Arial,sans-serif;color:#111;position:relative;text-align:center;-webkit-print-color-adjust:exact;print-color-adjust:exact;break-inside:avoid}
+.bdg-h{width:100%;background:var(--b);color:#fff;display:flex;align-items:center;gap:1.6mm;padding:1.8mm 2.2mm;box-sizing:border-box;min-height:12mm}
+.bdg-h img{width:8.5mm;height:8.5mm;border-radius:1.5mm;background:#fff;object-fit:contain;flex:none}
+.bdg-c{font-size:2.9mm;font-weight:700;line-height:1.15;text-align:left;overflow:hidden;max-height:7.2mm}
+.bdg-ph{width:22mm;height:26mm;margin-top:2.4mm;border-radius:2mm;overflow:hidden;background:#eef3f0;border:0.6mm solid var(--b);display:flex;align-items:center;justify-content:center;flex:none}
+.bdg-ph img{width:100%;height:100%;object-fit:cover}.bdg-ph span{font-size:9mm;font-weight:700;color:var(--b)}
+.bdg-n{font-size:3.3mm;line-height:1.2;margin-top:1.6mm;padding:0 2mm;max-height:8.4mm;overflow:hidden}.bdg-n b{font-size:3.6mm}
+.bdg-r{margin-top:1.2mm;background:var(--b);color:#fff;font-size:2.6mm;font-weight:700;letter-spacing:.3mm;padding:.8mm 3mm;border-radius:5mm;text-transform:uppercase;max-width:46mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bdg-b{display:flex;align-items:center;gap:1.5mm;width:100%;padding:0 2.4mm;box-sizing:border-box;margin-top:auto}
+.bdg-t{flex:1;text-align:left;font-size:2.2mm;line-height:1.3;color:#333;overflow:hidden}.bdg-code{font-size:2.8mm;font-weight:700;color:#111;letter-spacing:.15mm}
+.bdg-qr{width:20mm;height:20mm;flex:none}.bdg-qr svg{width:100%;height:100%;display:block}
+.bdg-p{width:100%;font-size:2.1mm;color:#555;padding:1mm 0 1.6mm}
+.bdg-ecran{display:inline-block;transform-origin:top center}
+.planche-bdg{display:grid;grid-template-columns:repeat(3,54mm);gap:4mm;justify-content:center;page-break-after:always;break-after:page}
+.planche-bdg:last-child{page-break-after:auto;break-after:auto}
+.mois button.pause{background:var(--bleu2);color:var(--bleu)}
+.dette td,.dette th{padding:6px 4px;border-bottom:1px solid var(--ligne);text-align:left}.dette .num{text-align:right;white-space:nowrap}.dette{width:100%;border-collapse:collapse;font-size:15px}
 #print-area{display:none}
 @media print{
   @page{size:A4;margin:10mm}
@@ -391,7 +409,7 @@ audio{width:100%;margin:8px 0}
    Application HTML mono-fichier · Firebase Realtime Database
    ===================================================================== */
 'use strict';
-const IQRA_VERSION = '2026.12.19-2';
+const IQRA_VERSION = '2026.12.19-3';
 
 /* ---------------------------------------------------------------------
    CONFIGURATION FIREBASE — projet « iqra-f7c12 » (Realtime Database, Europe-ouest)
@@ -1432,8 +1450,8 @@ function demarrerSession(sess) {
   const base = `iqra_centres/${sess.cid}`;
   if (sess.role === 'eleve') {
     const e = sess.refId;
-    S.c = { info: null, params: null, eleves: {}, leconsVoix: {}, signaux: {}, poesie: {}, lecons: {}, restitutions: {}, paiements: {}, demandes: {}, comptes: {}, compagnon: {}, formations: { reglages: null, cours: {}, eleves: {}, paiement: null, paiements: {} }, _charges: 0 };
-    const attendus = 18;
+    S.c = { info: null, params: null, regles: null, pauses: {}, eleves: {}, leconsVoix: {}, signaux: {}, poesie: {}, lecons: {}, restitutions: {}, paiements: {}, demandes: {}, comptes: {}, compagnon: {}, formations: { reglages: null, cours: {}, eleves: {}, paiement: null, paiements: {} }, _charges: 0 };
+    const attendus = 20;
     const sub = (ch, fn) => { let premier = true; S.abonnements.push(DB.on(base + '/' + ch, v => { fn(v); if (premier) { premier = false; S.c._charges++; } donneesRecues(S.c._charges >= attendus); })); };
     sub('info', v => S.c.info = v);
     sub('params', v => S.c.params = v);
@@ -1453,6 +1471,8 @@ function demarrerSession(sess) {
     sub('formations/eleves/' + e, v => S.c.formations.eleves = { [e]: v || {} });
     sub('formations/paiement', v => S.c.formations.paiement = v);
     sub('formations/paiements/' + e, v => S.c.formations.paiements = { [e]: v || {} });
+    sub('regles', v => S.c.regles = v);                        // blocage des impayés, exemptions
+    sub('pauses/' + e, v => S.c.pauses = { [e]: v || {} });    // absences et pauses de l'élève
   } else {
     S.abonnements.push(DB.on(base, v => { S.c = v || {}; donneesRecues(true); }));
   }
@@ -1480,16 +1500,18 @@ const MODULES = [
   { id: 'inscription', lib: 'Nouvelle inscription', ico: '📝', perm: 'inscriptions' },
   { id: 'programmation', lib: 'Programmation', ico: '🗓️', perm: 'programmation' },
   { id: 'formations', lib: 'Formations', ico: '📚', fondateur: 1, compteur: () => paiementsFormationAttente().length },
-  { id: 'demandes', lib: 'Demandes des élèves', ico: '📨', fondateur: 1, compteur: () => demandesAttente().length },
+  { id: 'demandes', lib: 'Demandes des élèves', ico: '📨', fondateur: 1, compteur: () => demandesAttente().length + pausesDemandees().length },
   { id: 'corrections', lib: 'Corrections', ico: '🎧', perm: 'corrections', compteur: () => restitutionsAttente().length },
   { id: 'appels', lib: 'Appels et leçons vocales', ico: '📞', perm: 'corrections' },
   { id: 'poesie', lib: 'Atelier de poésie', ico: '🖋️', tous: 1, si: () => estEleve() ? poesieProposee() : peutAppeler(), compteur: () => estEleve() ? reponsesNonLues() : versAttente() },
-  { id: 'mensualites', lib: 'Mensualités', ico: '💳', perm: 'mensualites' },
+  { id: 'mensualites', lib: 'Mensualités', ico: '💳', perm: 'mensualites', compteur: () => pausesDemandees().length },
   { id: 'personnel', lib: 'Personnel', ico: '🧑‍🏫', perm: 'personnel' },
   { id: 'paie', lib: 'Paie', ico: '💼', perm: 'paie' },
   { id: 'caisse', lib: 'Caisse', ico: '💰', perm: 'caisse' },
+  { id: 'badges', lib: 'Badges du centre', ico: '🪪', perm: 'inscriptions' },
   { id: 'mesbulletins', lib: 'Mes bulletins de paie', ico: '📄', perso: 1 },
   { id: 'parametres', lib: 'Paramètres', ico: '⚙️', fondateur: 1 },
+  { id: 'e_restreint', lib: 'Mon accès', ico: '🔒', eleve: 1, si: () => estEleve() && !!restrictionEleve(S.u.refId) },
   { id: 'e_lecon', lib: 'Ma leçon du jour', ico: '📖', eleve: 1, compteur: () => voixNonEcoutees() },
   { id: 'e_revision', lib: 'Réviser mes leçons', ico: '🔁', eleve: 1 },
   { id: 'e_restitution', lib: 'Restitution', ico: '🎙️', eleve: 1 },
@@ -1498,6 +1520,7 @@ const MODULES = [
   { id: 'e_formations', lib: 'Mes formations', ico: '📚', eleve: 1, si: () => formationsActives() },
   { id: 'e_paiements', lib: 'Mes paiements', ico: '🧾', eleve: 1 },
   { id: 'e_profil', lib: 'Mon profil', ico: '👤', eleve: 1 },
+  { id: 'badge', lib: 'Mon badge', ico: '🪪', tous: 1, si: () => !!monBadge() },
   { id: 'compagnon', lib: 'Mon compagnon', ico: '🤲', tous: 1 },
   { id: 'aide', lib: "Vidéos d'aide", ico: '🎬', tous: 1 }
 ];
@@ -1505,6 +1528,7 @@ function moduleVisible(m) {
   if (!S.u) return false;
   if (S.compagnonSeul) return m.id === 'compagnon' || m.id === 'aide';   // hors connexion (fondateur, personnel)
   if (m.si && !m.si()) return false;
+  if (estEleve() && !VUES_LIBRES_RESTREINT.has(m.id) && restrictionEleve(S.u.refId)) return false;   // en pause ou bloqué (impayé)
   if (m.tous) return true;
   if (estEleve()) return !!m.eleve;
   if (m.eleve) return false;
@@ -1590,6 +1614,7 @@ function planifierRendu() {
 function rendreVue(force) {
   const z = $('#vue'); if (!z || !S.c) return;
   rendreMenu(); if (estEleve()) majBandeauAppel();
+  if (estEleve() && !VUES_LIBRES_RESTREINT.has(S.vue) && restrictionEleve(S.u.refId)) { if (S.vue === 'e_lecon') Lecteur.arreter(); S.vue = 'e_restreint'; S.param = null; }
   const f = VUES[S.vue] || VUES.accueil;
   const defil = window.scrollY;
   if (estEleve()) S._sigVue = signatureEleve();
@@ -1601,7 +1626,7 @@ const VUES = {};
 function signatureEleve() {
   const id = S.u && S.u.refId; if (!id || !S.c) return '';
   const l = leconCourante(id), e = eleve(id) || {};
-  return [l ? l.id + l.statut : '-', restitutionsDe(id).map(r => r.id + r.statut).join(','), JSON.stringify(e.prog || {}), demandesDe(id).map(d => d.id + d.statut).join(','), leconsVoixDe(id).map(v => v.id).join(',')].join('|');
+  return [l ? l.id + l.statut : '-', restitutionsDe(id).map(r => r.id + r.statut).join(','), JSON.stringify(e.prog || {}), demandesDe(id).map(d => d.id + d.statut).join(','), leconsVoixDe(id).map(v => v.id).join(','), (restrictionEleve(id) || {}).type || '', reprisesNonVues(id).length].join('|');
 }
 
 /* ============================ ACCÈS AUX DONNÉES ============================ */
@@ -1670,19 +1695,21 @@ VUES.eleves = z => {
   const f = S._filtreEleves || (S._filtreEleves = { q: '', statut: 'actif', ens: '' });
   let l = elevesVisibles();
   const tot = l.length;
-  if (f.statut) l = l.filter(e => (e.statut || 'actif') === f.statut);
+  if (f.statut === 'pause') l = l.filter(e => pauseEnCours(e.id));
+  else if (f.statut === 'bloque') l = l.filter(e => blocageEleve(e.id));
+  else if (f.statut) l = l.filter(e => (e.statut || 'actif') === f.statut);
   if (f.ens) l = l.filter(e => e.enseignantId === f.ens);
   if (f.q) { const q = f.q.toLowerCase(); l = l.filter(e => (nomEleve(e) + ' ' + e.matricule + ' ' + (e.pere && e.pere.nom || '') + ' ' + (e.telephone || '')).toLowerCase().includes(q)); }
   const ens = enseignants();
   z.innerHTML = `<div class="titre-vue"><h2>Élèves <span class="badge">${tot}</span></h2>${peut('inscriptions') ? `<button class="btn" onclick="aller('inscription')">+ Nouvelle inscription</button>` : ''}</div>
     <div class="grille" style="margin-bottom:8px">
       <input class="recherche" id="el-q" placeholder="Rechercher (nom, matricule, père, téléphone)…" value="${esc(f.q)}">
-      <select class="recherche" id="el-st">${optionsHTML([['', 'Tous les statuts'], ['actif', 'Actifs'], ['suspendu', 'Suspendus'], ['sorti', 'Sortis']], f.statut)}</select>
+      <select class="recherche" id="el-st">${optionsHTML([['', 'Tous les statuts'], ['actif', 'Actifs'], ['pause', 'En pause (inactifs)'], ['bloque', 'Bloqués (impayés)'], ['suspendu', 'Suspendus'], ['sorti', 'Sortis']], f.statut)}</select>
       ${S.u.role !== 'enseignant' ? `<select class="recherche" id="el-ens">${optionsHTML([['', 'Tous les enseignants']].concat(ens.map(m => [m.id, nomMembre(m)])), f.ens)}</select>` : ''}
     </div>
     <div class="liste" id="el-liste">${l.map(e => {
       const lc = leconCourante(e.id), m = membre(e.enseignantId);
-      return `<div class="item">${avatar(e.photo, e.nom, e.prenom)}<div class="corps"><div class="nom">${esc(nomEleve(e))} ${libStatut(e.statut)}</div>
+      return `<div class="item">${avatar(e.photo, e.nom, e.prenom)}<div class="corps"><div class="nom">${esc(nomEleve(e))} ${libStatut(e.statut)}${libSituationPaie(e.id)}</div>
         <div class="sous">${esc(e.matricule)} · ${m ? esc(nomMembre(m)) : esc(e.enseignantNom || 'Sans enseignant')}</div>
         <div class="sous">${lc ? '📖 ' + libLecon(lc) + ' — ' + libEtatLecon(lc) : (e.prog ? `📍 Page ${e.prog.page}, ligne ${e.prog.ligne}` : '')}</div></div>
         <div class="actions">${peutAppeler() ? `<button class="btn petit blanc" onclick="appelerEleve('${e.id}','audio')" title="Appeler">📞</button><button class="btn petit blanc" onclick="donnerLeconVocale(['${e.id}'])" title="Leçon vocale">🎙️</button>` : ''}<button class="btn petit" onclick="ficheEleve('${e.id}')">Fiche</button></div></div>`;
@@ -1902,6 +1929,7 @@ function ficheEleve(id, onglet = 'id') {
         <div class="flex mt">
           ${peut('inscriptions') ? `<button class="btn" onclick="fermerToutes();aller('inscription','${id}')">✏️ Modifier</button>` : ''}
           <button class="btn blanc" onclick="imprimerFicheEleve('${id}')">🖨 Fiche d'inscription</button>
+          <button class="btn blanc" onclick="voirBadge('e','${id}')">🪪 Badge</button>
           ${cp.tel ? `<a class="btn wa" target="_blank" href="${lienWA(cp.tel, 'Assalamou alaykoum ' + cp.nom + ', ')}">WhatsApp parent</a>` : ''}
           ${peut('inscriptions') ? `<select class="btn blanc" onchange="changerStatutEleve('${id}',this.value)">${optionsHTML([['actif', 'Statut : actif'], ['suspendu', 'Statut : suspendu'], ['sorti', 'Statut : sorti']], e.statut || 'actif')}</select>
           <button class="btn blanc" onclick="reinitMdpEleve('${id}')">🔑 Mot de passe</button>` : ''}
@@ -2223,7 +2251,8 @@ function brancherMots(zt) { $$('.w', zt).forEach(w => w.onclick = () => Mots.jou
 
 VUES.e_lecon = async z => {
   const e = moi(); if (!e) return;
-  z.innerHTML = `<div class="titre-vue"><h2>Assalamou alaykoum ${esc(e.prenom)} 👋</h2></div>${bandeauJour(e)}<div id="lc-zone"><p class="aide">Préparation de votre leçon…</p></div>`;
+  z.innerHTML = `<div class="titre-vue"><h2>Assalamou alaykoum ${esc(e.prenom)} 👋</h2></div>${htmlRepriseEleve(e.id)}${bandeauJour(e)}<div id="lc-zone"><p class="aide">Préparation de votre leçon…</p></div>`;
+  brancherRepriseEleve(z, e.id);
   const zz = $('#lc-zone', z);
   let r;
   try { r = await obtenirLecon(e, true); } catch (er) { zz.innerHTML = `<div class="alerte err">${esc(er.message)}</div><button class="btn" onclick="rendreVue(true)">Réessayer</button>`; return; }
@@ -2738,7 +2767,9 @@ VUES.demandes = z => {
   z.innerHTML = `<div class="titre-vue"><h2>Demandes des élèves</h2></div>
     <div class="alerte info">Les élèves ne peuvent pas changer seuls leur rythme (lignes par jour) ni leurs jours : chaque changement attend votre approbation. Une demande sans réponse bloque l'élève 7 jours ; ensuite il peut en envoyer une nouvelle.</div>
     <div class="carte"><h3>En attente (${att.length})</h3><div class="liste">${att.map(d => carte(d, true)).join('') || '<div class="vide">Aucune demande en attente. ✔</div>'}</div></div>
+    ${pausesDemandees().length ? `<div class="carte"><h3>⏸️ Absences déclarées (${pausesDemandees().length})</h3><p class="aide">Les mois entiers d'absence ne seront pas facturés.</p><div class="liste">${pausesDemandees().map(p => htmlLignePause(p, boutonsDemandePause(p))).join('')}</div></div>` : ''}
     ${autres.length ? `<div class="carte"><h3>Historique</h3><div class="liste">${autres.map(d => carte(d, false)).join('')}</div></div>` : ''}`;
+  brancherPauses(z);
 };
 async function approuverDemande(eid, did) {
   const d = demandesDe(eid).find(x => x.id === did), e = eleve(eid);
@@ -3851,7 +3882,7 @@ VUES.e_formations = z => {
   $('#fo-langue', z).onchange = async ev => { if (!exigerEnLigne('Changer la langue')) return; await DB.set(chemin(`formations/eleves/${e.id}/langue`), ev.target.value); rendreVue(); };
   $$('[data-voir]', z).forEach(b => b.onclick = () => voirProgrammeFormation(b.dataset.voir));
   $$('[data-commencer]', z).forEach(b => b.onclick = () => commencerProgramme(e.id, b.dataset.commencer));
-  $$('[data-payer]', z).forEach(b => b.onclick = () => ouvrirPaiementFormation(e.id, b.dataset.payer));
+  $$('[data-payer]', z).forEach(b => b.onclick = () => ouvrirPaiementFormation(e.id));
   $$('[data-video-pf]', z).forEach(b => b.onclick = () => voirVideoAide('paiement'));
   $$('[data-video]', z).forEach(b => b.onclick = () => voirVideoAide(b.dataset.video));
   $$('[data-lecon]', z).forEach(b => b.onclick = () => aller('e_cours', { pid: b.dataset.lecon }));
@@ -3860,12 +3891,12 @@ VUES.e_formations = z => {
   $$('[data-ress]', z).forEach(b => { const [pid, i] = b.dataset.ress.split('|'); b.onclick = () => ecouterRessource(pid, +i); });
 };
 /* la vue élève se redessine seule quand le centre valide ou refuse un paiement */
-function signatureFormations() { return JSON.stringify([configPaiementFormation(), estEleve() ? paiementsFormationDe(S.u.refId).map(x => x.statut) : 0, reglagesFormation().actif]); }
+function signatureFormations() { return JSON.stringify([configPaiementFormation(), estEleve() ? paiementsFormationDe(S.u.refId).map(x => x.statut) : 0, estEleve() ? payeParMois(S.u.refId) : 0, estEleve() ? mensualiteDe(moi()) : 0, reglagesFormation().actif]); }
 function boutonCommencer(eid, pid) {
   const et = etatPaiementFormation(eid, pid);
   if (et.acces) return `<button class="btn petit or" data-commencer="${pid}">Commencer</button>`;
-  if (et.etat === 'attente') return '<span class="badge or">Paiement en vérification</span>';
-  return `<button class="btn petit or" data-payer="${pid}">💳 Payer ${argent(configPaiementFormation().montant)}</button>`;
+  if (et.etat === 'attente') return '<span class="badge or">Mensualité en vérification</span>';
+  return '<span class="badge gris">🔒 Ouvert dès la mensualité payée</span>';   // un seul bouton « Payer » : celui de la carte Mensualité IQRA
 }
 function etatProgramme(p, s) {
   const livres = livresActifs(p); let i = livres.findIndex(l => l.id === s.livre); if (i < 0) i = 0;
@@ -3890,14 +3921,15 @@ function carteProgrammeEleve(e, s, langue) {
 function htmlVerrouPaiement(eid, pid, et) {
   const C = configPaiementFormation();
   if (et.etat === 'attente') return `<div class="alerte info">🔒 Votre paiement est en cours de vérification par le centre. Votre leçon s'ouvrira dès qu'il sera validé.</div>`;
-  return `<div class="alerte att">🔒 ${et.etat === 'refuse' ? `Votre paiement a été refusé${et.p && et.p.motifRefus ? ' (' + esc(et.p.motifRefus) + ')' : ''}. ` : ''}Pour suivre ${C.periode === 'mois' ? 'vos formations ce mois-ci' : 'ce programme'}, payez <b>${argent(C.montant)}</b>.</div>
-    <button class="btn or plein" data-payer="${C.periode === 'mois' ? '' : pid}">💳 Payer ${argent(C.montant)}</button>`;
+  const ap = moisAPayer(eleve(eid));
+  return `<div class="alerte att">🔒 ${et.etat === 'refuse' ? `Votre paiement a été refusé${et.p && et.p.motifRefus ? ' (' + esc(et.p.motifRefus) + ')' : ''}. ` : ''}Votre mensualité de ${moisLib(moisCle())} n'est pas encore payée. Un seul paiement ouvre le Coran et toutes vos formations.</div>
+    <button class="btn or plein" data-payer="">💳 Payer ${argent(ap.montant)}</button>`;
 }
 async function commencerProgramme(eid, pid, parFondateur) {
   const R = reglagesFormation(), p = programmeFormation(pid); if (!p || !exigerEnLigne('Commencer un programme')) return false;
   if (programmesEnCours(eid).length >= (R.max || 1)) { toast(`Le centre permet ${R.max || 1} programme(s) à la fois.`, 'err'); return false; }
   const l = livresActifs(p)[0]; if (!l) { toast('Ce programme n’a aucun livre actif.', 'err'); return false; }
-  if (!parFondateur && !etatPaiementFormation(eid, pid).acces) { ouvrirPaiementFormation(eid, pid); return false; }
+  if (!parFondateur && !etatPaiementFormation(eid, pid).acces) { ouvrirPaiementFormation(eid); return false; }
   if (!parFondateur && !(await confirmer(`Commencer le programme « ${p.nom} » ?\nPremier livre : ${l.titre}.`, 'Nouveau programme', 'Commencer'))) return false;
   const maint = new Date().toISOString();
   await DB.update(chemin(''), { [`formations/eleves/${eid}/suivis/${pid}`]: { debut: maint, livre: l.id, lecon: 1, cours: '', par: S.u.nom }, ['journal/' + uid('j')]: { date: maint, par: S.u.nom, eleveId: eid, action: `Formation commencée : ${p.nom}` } });
@@ -3958,7 +3990,7 @@ function htmlReglagesFormation(R) {
       <div class="champ mt"><label>Lien Telegram</label><input data-ch="${k}" data-champ="telegram" value="${esc(c.telegram || '')}" placeholder="https://t.me/…"></div>
       <div class="champ"><label>Lien YouTube</label><input data-ch="${k}" data-champ="youtube" value="${esc(c.youtube || '')}" placeholder="https://www.youtube.com/…"></div></div>`).join('')}</div>
     <button class="btn plein mt" id="fr-ok">Enregistrer</button></div>
-    <div class="carte"><h3>💳 Paiement des formations</h3><p class="aide">Montant, numéros Orange Money / Mobile Money et vérification des preuves : onglet « Paiements ».</p><button class="btn sec" onclick="S._ongForm='paiements'; rendreVue()">Ouvrir les paiements</button></div>
+    <div class="carte"><h3>💳 Paiement : un seul pour le Coran et les formations</h3><p class="aide">La mensualité de l'élève couvre tout IQRA. Durée payée en une fois, numéros Orange Money / Mobile Money et vérification des preuves : onglet « Paiements ».</p><button class="btn sec" onclick="S._ongForm='paiements'; rendreVue()">Ouvrir les paiements</button></div>
     <div class="alerte info">Tous les cours sont lus <b>dans IQRA</b> : l'élève ne quitte jamais l'application. Un cours qui ne peut pas être lu dans IQRA n'est pas montré aux élèves. Il faut Internet pour écouter un cours ; un livre déjà ouvert se relit sans connexion.</div>`;
 }
 function brancherReglagesFormation(z, R) {
@@ -4064,9 +4096,9 @@ function gererFormationsEleve(eid) {
   const e = eleve(eid), R = reglagesFormation(), F = suiviFormation(eid);
   const zz = ouvrirModale(`Formations — ${esc(nomEleve(e))}`, `<div class="champ"><label>Langue des cours</label><select id="ge-l">${Object.entries(LANGUES_COURS).map(([k, l]) => `<option value="${k}" ${k === (F.langue || R.langue) ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     <div class="liste mt">${programmesProposes().map(p => { const s = (F.suivis || {})[p.id]; return `<div class="item"><div class="corps"><div class="nom">${p.ico} ${esc(p.nom)}</div><div class="sous">${s ? (s.termineLe ? 'Terminé le ' + dateFr(s.termineLe) : 'En cours depuis le ' + dateFr(s.debut)) : 'Non commencé'}</div></div>
-      <div class="actions">${paiementFormationActif() && configPaiementFormation().periode === 'programme' && !etatPaiementFormation(eid, p.id).acces ? `<button class="btn petit or" data-enc="${p.id}">💳 Encaisser</button>` : ''}${!s ? `<button class="btn petit" data-c="${p.id}">Commencer</button>` : `<button class="btn petit blanc" data-r="${p.id}">${s.termineLe ? 'Recommencer' : 'Arrêter'}</button>`}</div></div>`; }).join('')}</div>
-    ${paiementFormationActif() && configPaiementFormation().periode === 'mois' ? `<div class="item mt"><div class="corps"><div class="nom">Formations de ${moisLib(moisCle())}</div><div class="sous">${({ paye: 'Payé', attente: 'Paiement en vérification', refuse: 'Paiement refusé', a_payer: 'À payer' })[etatPaiementFormation(eid, '').etat]}</div></div>${etatPaiementFormation(eid, '').etat === 'paye' ? '' : '<button class="btn petit or" data-enc="">💳 Encaisser</button>'}</div>` : ''}`);
-  $$('[data-enc]', zz).forEach(b => b.onclick = () => { fermerModale(); encaisserFormationDirect(eid, b.dataset.enc); });
+      <div class="actions">${!s ? `<button class="btn petit" data-c="${p.id}">Commencer</button>` : `<button class="btn petit blanc" data-r="${p.id}">${s.termineLe ? 'Recommencer' : 'Arrêter'}</button>`}</div></div>`; }).join('')}</div>
+    ${paiementFormationActif() && mensualiteDe(e) > 0 ? `<div class="item mt"><div class="corps"><div class="nom">💳 Mensualité de ${moisLib(moisCle())} (Coran et formations)</div><div class="sous">${argent(mensualiteDe(e))} · ${({ paye: 'Payée', libre: 'Payée', attente: 'Paiement en vérification', refuse: 'Paiement refusé', a_payer: 'À payer' })[etatPaiementFormation(eid, '').etat]}</div></div>${peut('mensualites') && etatPaiementFormation(eid, '').etat !== 'paye' ? '<button class="btn petit or" data-enc="">💳 Encaisser</button>' : ''}</div>` : ''}`);
+  $$('[data-enc]', zz).forEach(b => b.onclick = () => { fermerToutes(); S._eleveEnc = eid; S._moisEnc = []; S._ongMens = 'encaisser'; aller('mensualites'); });
   $('#ge-l', zz).onchange = async ev => { if (!exigerEnLigne()) return; await DB.set(chemin(`formations/eleves/${eid}/langue`), ev.target.value); toast('Langue enregistrée.', 'ok'); };
   $$('[data-c]', zz).forEach(b => b.onclick = async () => { if (await commencerProgramme(eid, b.dataset.c, true)) { fermerModale(); toast('Programme commencé.', 'ok'); rendreVue(); gererFormationsEleve(eid); } });
   $$('[data-r]', zz).forEach(b => b.onclick = async () => {
@@ -4077,32 +4109,59 @@ function gererFormationsEleve(eid) {
   });
 }
 
-/* ============================ PAIEMENT DES FORMATIONS ============================
-   Le fondateur fixe le tarif (par programme ou par mois) et les canaux de paiement (Orange Money,
+/* ============================ PAIEMENT D'IQRA : CORAN ET FORMATIONS ============================
+   Un seul paiement couvre l'apprentissage du Coran et tous les programmes de formation : la mensualité de
+   l'élève (sur sa fiche, ou la mensualité par défaut des Paramètres). Pas de paiement par programme.
+   Le fondateur choisit la durée payée en une fois (1, 2, 3, 6 ou 12 mois) et les canaux (Orange Money,
    MTN Mobile Money…). L'élève paie sur un de ces numéros, puis envoie la preuve : numéro de transaction
-   du SMS de dépôt et/ou capture d'écran. Accès : dès l'envoi de la preuve (vérifiée ensuite) ou après validation.
-   À la validation : reçu numéroté (Mes paiements de l'élève) et entrée en caisse (catégorie « Formations »).
-   Données : formations/paiement (réglages), formations/paiements/<élève>/<id>, capture : iqra_audio/<centre>/<id>
-   =============================================================================== */
+   du SMS de dépôt et/ou capture d'écran. À la validation, les mois payés sont enregistrés comme ses
+   mensualités (reçu numéroté, module Mensualités, caisse « Mensualités »).
+   Les formations sont ouvertes aux élèves à jour de leur mensualité du mois (ou dès l'envoi de la preuve).
+   Les paiements « par programme » ou « par mois de formation » faits avant restent valables.
+   Données : formations/paiement (réglages), formations/paiements/<élève>/<id> (preuves), paiements/<élève> (mensualités)
+   =============================================================================================== */
 const OPERATEURS = { om: { nom: 'Orange Money', coul: '#ff7900', ico: '🟠' }, momo: { nom: 'MTN Mobile Money', coul: '#ffcb05', ico: '🟡' }, autre: { nom: 'Autre', coul: '#6b7c74', ico: '💳' } };
-function configPaiementFormation() { return Object.assign({ actif: false, montant: 0, periode: 'programme', acces: 'validation', canaux: [], consignes: '' }, FORM().paiement || {}); }
-const paiementFormationActif = () => { const c = configPaiementFormation(); return c.actif && num(c.montant) > 0; };
+function configPaiementFormation() { return Object.assign({ actif: false, duree: 1, acces: 'validation', canaux: [], consignes: '' }, FORM().paiement || {}); }
+const paiementFormationActif = () => !!configPaiementFormation().actif;
+const DUREES_PAIEMENT = [[1, '1 mois (paiement mensuel)'], [2, '2 mois'], [3, '3 mois (un trimestre)'], [6, '6 mois (un semestre)'], [9, '9 mois (une année scolaire)'], [12, '12 mois (une année)']];
+const dureePaiement = () => Math.max(1, Math.min(12, Math.round(num(configPaiementFormation().duree)) || 1));
+const mensualiteDe = e => num(e && e.mensualite);
 const nomCanal = c => c.type === 'autre' ? (c.nom || 'Autre') : (OPERATEURS[c.type] || OPERATEURS.autre).nom;
 function paiementsFormationDe(eid) { return Object.entries(((FORM().paiements || {})[eid]) || {}).map(([id, x]) => Object.assign({ id, eid }, x)).sort((a, b) => (b.envoyeLe || '').localeCompare(a.envoyeLe || '')); }
 function tousPaiementsFormation() { const r = []; for (const eid in (FORM().paiements || {})) r.push(...paiementsFormationDe(eid)); return r.sort((a, b) => (b.envoyeLe || '').localeCompare(a.envoyeLe || '')); }
 const paiementsFormationAttente = () => tousPaiementsFormation().filter(x => x.statut === 'en_attente');
 const refNormale = r => String(r || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-/* ce que couvre un paiement : un programme, ou le mois en cours */
-const cibleCourante = pid => configPaiementFormation().periode === 'mois' ? { mois: moisCle() } : { pid };
-const couvre = (x, cible) => cible.mois ? x.mois === cible.mois : x.pid === cible.pid;
+const moisApres = (k, n = 1) => { const [a, m] = String(k).split('-').map(Number), d = new Date(a, m - 1 + n, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
+/* les mois couverts par le prochain paiement : à partir du mois en cours, autant de mois que la durée fixée
+   par le fondateur (mois déjà payés ou en vérification sautés) ; les mois précédents non payés en option */
+function moisAPayer(e, avecRetards) {
+  const m = mensualiteDe(e); if (!e || m <= 0) return { mois: [], montant: 0, retards: [] };
+  const sit = situationEleve(e), k0 = moisCle(), enAttente = new Set(paiementsFormationDe(e.id).filter(x => x.statut === 'en_attente').flatMap(x => x.periodes || []));
+  const retards = sit.mois.filter(x => x.mois < k0 && x.reste > 0 && !enAttente.has(x.mois)).map(x => ({ mois: x.mois, montant: x.reste }));
+  const l = avecRetards ? retards.slice() : [];
+  let k = k0, n = 0, garde = 0;
+  while (n < dureePaiement() && garde++ < 36) {
+    const p = sit.paye[k] || 0;
+    if (!enAttente.has(k) && p < m && !moisEnPause(e, k)) { l.push({ mois: k, montant: m - p }); n++; }
+    k = moisApres(k);
+  }
+  return { mois: l, montant: l.reduce((t, x) => t + x.montant, 0), retards };
+}
+/* accès aux formations : mensualité du mois payée (ou preuve envoyée si l'accès est immédiat) */
 function etatPaiementFormation(eid, pid) {
   if (!paiementFormationActif()) return { etat: 'libre', acces: true };
-  const C = configPaiementFormation(), cible = cibleCourante(pid), l = paiementsFormationDe(eid).filter(x => couvre(x, cible));
-  const ok = l.find(x => x.statut === 'valide'); if (ok) return { etat: 'paye', acces: true, p: ok };
-  const att = l.find(x => x.statut === 'en_attente'); if (att) return { etat: 'attente', acces: C.acces === 'immediat', p: att };
-  const ref = l.find(x => x.statut === 'refuse'); return { etat: ref ? 'refuse' : 'a_payer', acces: false, p: ref || null };
+  const e = eleve(eid), m = mensualiteDe(e), k = moisCle(), C = configPaiementFormation();
+  if (!e || m <= 0) return { etat: 'libre', acces: true };
+  if ((payeParMois(eid)[k] || 0) >= m) return { etat: 'paye', acces: true };
+  const l = paiementsFormationDe(eid);
+  const ancien = l.find(x => x.statut === 'valide' && !x.periodes && ((pid && x.pid === pid) || x.mois === k)); if (ancien) return { etat: 'paye', acces: true, p: ancien };
+  const couvreK = x => (x.periodes || []).includes(k) || x.mois === k;
+  const att = l.find(x => x.statut === 'en_attente' && couvreK(x)); if (att) return { etat: 'attente', acces: C.acces === 'immediat', p: att };
+  const ref = l.find(x => x.statut === 'refuse' && couvreK(x));
+  return { etat: ref ? 'refuse' : 'a_payer', acces: false, p: ref || null };
 }
-const libCible = x => x.mois ? `Formations — ${moisLib(x.mois)}` : `Formation — ${(programmeFormation(x.pid) || {}).nom || x.pid}`;
+const libPeriodes = l => l.length > 1 ? `${moisLib(l[0])} à ${moisLib(l[l.length - 1])} (${l.length} mois)` : moisLib(l[0]);
+const libCible = x => x.periodes ? `Mensualité IQRA (Coran et formations) — ${libPeriodes(x.periodes)}` : x.mois ? `Formations — ${moisLib(x.mois)}` : `Formation — ${(programmeFormation(x.pid) || {}).nom || x.pid}`;
 const badgeStatutPF = x => x.statut === 'valide' ? `<span class="badge">Validé${x.recuNo ? ' · ' + esc(x.recuNo) : ''}</span>` : x.statut === 'refuse' ? '<span class="badge rouge">Refusé</span>' : '<span class="badge or">En vérification</span>';
 function htmlCanaux(C) {
   if (!(C.canaux || []).length) return '<div class="alerte att">Le centre n\'a pas encore indiqué de numéro de paiement.</div>';
@@ -4111,10 +4170,14 @@ function htmlCanaux(C) {
     <div class="actions" style="flex-direction:column"><button class="btn petit blanc" data-copier="${esc(c.numero)}">📋 Copier</button>${c.ussd ? `<a class="btn petit" href="tel:${encodeURIComponent(c.ussd)}">📞 ${esc(c.ussd)}</a>` : ''}</div></div>`; }).join('')}</div>`;
 }
 function brancherCopie(z) { $$('[data-copier]', z).forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copier); toast('Numéro copié.', 'ok'); } catch (e) { toast('Numéro : ' + b.dataset.copier); } }); }
-/* élève : payer et envoyer la preuve */
-function ouvrirPaiementFormation(eid, pid) {
-  const C = configPaiementFormation(), cible = cibleCourante(pid), lib = libCible(Object.assign({}, cible));
-  const zz = ouvrirModale('💳 Payer la formation', `<div class="alerte info"><b>${esc(lib)}</b><br>Montant : <b style="font-size:20px">${argent(C.montant)}</b>${C.periode === 'mois' ? ' (ce mois-ci, tous vos programmes)' : ''}</div>
+/* élève : payer sa mensualité IQRA (Coran et formations) et envoyer la preuve */
+function ouvrirPaiementFormation(eid, avecRetards) {
+  const C = configPaiementFormation(), e = eleve(eid), ap = moisAPayer(e, avecRetards);
+  if (!ap.mois.length) return toast(mensualiteDe(e) > 0 ? 'Votre mensualité est à jour, ou un paiement est déjà en vérification.' : 'Vous n’avez rien à payer.', 'ok');
+  const periodes = ap.mois.map(x => x.mois), totalRetards = ap.retards.reduce((t, x) => t + x.montant, 0);
+  const zz = ouvrirModale('💳 Payer ma mensualité IQRA', `<div class="alerte info"><b>Un seul paiement : le Coran et toutes les formations</b><br>${esc(libPeriodes(periodes))}<br>Montant : <b style="font-size:20px" id="pf-total">${argent(ap.montant)}</b>
+      ${ap.mois.length > 1 ? `<div class="aide mt">${ap.mois.map(x => `${moisLib(x.mois)} : ${argent(x.montant)}`).join(' · ')}</div>` : ''}</div>
+    ${ap.retards.length ? `<label class="flex" style="gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="pf-retards" ${avecRetards ? 'checked' : ''} style="width:22px;height:22px"> Payer aussi les mois précédents non payés (${ap.retards.length} mois, ${argent(totalRetards)})</label>` : ''}
     <p><b>1. Envoyez le montant</b> sur l'un de ces numéros :</p>${htmlCanaux(C)}
     ${C.consignes ? `<p class="aide" style="white-space:pre-line">${esc(C.consignes)}</p>` : ''}
     <p class="mt"><b>2. Envoyez la preuve</b> : le numéro de transaction du SMS de dépôt et/ou une capture d'écran.</p>
@@ -4123,11 +4186,12 @@ function ouvrirPaiementFormation(eid, pid) {
     <div class="champ"><label>Capture d'écran du SMS ou du reçu</label><input id="pf-img" type="file" accept="image/*"></div>
     <img id="pf-ap" class="hidden" style="max-width:100%;max-height:260px;border-radius:10px;border:1px solid var(--ligne)">
     <button class="btn plein mt" id="pf-ok">📤 Envoyer la preuve de paiement</button>
-    <p class="aide mt">${C.acces === 'immediat' ? "Votre accès s'ouvre dès l'envoi de la preuve ; le centre la vérifie ensuite." : "Le centre vérifie votre paiement puis ouvre votre accès."}</p>
-    <button class="btn blanc plein" id="pf-video">🎬 Voir la vidéo : comment payer sa formation</button>`);
+    <p class="aide mt">${C.acces === 'immediat' ? "Vos formations s'ouvrent dès l'envoi de la preuve ; le centre la vérifie ensuite." : "Le centre vérifie votre paiement puis ouvre vos formations."}</p>
+    <button class="btn blanc plein" id="pf-video">🎬 Voir la vidéo : comment payer</button>`);
   brancherCopie(zz);
+  if ($('#pf-retards', zz)) $('#pf-retards', zz).onchange = ev => { fermerModale(); ouvrirPaiementFormation(eid, ev.target.checked); };
   let image = '';
-  $('#pf-img', zz).onchange = async ev => { const f = ev.target.files[0]; if (!f) return; try { image = await lireImage(f, 1100, 0.62); const ap = $('#pf-ap', zz); ap.src = image; ap.classList.remove('hidden'); } catch (er) { toast("Image illisible.", 'err'); } };
+  $('#pf-img', zz).onchange = async ev => { const f = ev.target.files[0]; if (!f) return; try { image = await lireImage(f, 1100, 0.62); const ap2 = $('#pf-ap', zz); ap2.src = image; ap2.classList.remove('hidden'); } catch (er) { toast("Image illisible.", 'err'); } };
   $('#pf-video', zz).onclick = () => voirVideoAide('paiement');
   $('#pf-ok', zz).onclick = async () => {
     const ref = $('#pf-ref', zz).value.trim(), canal = (C.canaux || [])[+$('#pf-canal', zz).value];
@@ -4139,9 +4203,9 @@ function ouvrirPaiementFormation(eid, pid) {
     try {
       const id = uid('fp'), maint = new Date().toISOString(); let preuve = '';
       if (image) { preuve = uid('img'); await DB.setConfirme(`iqra_audio/${S.cid}/${preuve}`, { data: image, mime: 'image/jpeg', cree: maint, eleveId: eid, type: 'preuve_paiement' }); }
-      const rec = nettoyer(Object.assign({ montant: num(C.montant), periode: C.periode, canal: nomCanal(canal), numeroCanal: canal.numero, ref, preuve, statut: 'en_attente', envoyeLe: maint }, cible));
-      await DB.update(chemin(''), { [`formations/paiements/${eid}/${id}`]: rec, ['journal/' + uid('j')]: { date: maint, par: S.u.nom, eleveId: eid, action: `Preuve de paiement envoyée : ${libCible(rec)} (${rec.canal}${ref ? ', réf. ' + ref : ''})` } });
-      fermerModale(); toast(C.acces === 'immediat' ? 'Preuve envoyée : votre accès est ouvert. Le centre va vérifier.' : 'Preuve envoyée. Le centre va vérifier votre paiement.', 'ok'); rendreVue();
+      const rec = nettoyer({ type: 'iqra', periodes, parts: ap.mois.map(x => x.montant), montant: ap.montant, canal: nomCanal(canal), numeroCanal: canal.numero, ref, preuve, statut: 'en_attente', envoyeLe: maint });
+      await DB.update(chemin(''), { [`formations/paiements/${eid}/${id}`]: rec, ['journal/' + uid('j')]: { date: maint, par: S.u.nom, eleveId: eid, action: `Preuve de paiement envoyée : ${libCible(rec)}, ${argent(ap.montant)} (${rec.canal}${ref ? ', réf. ' + ref : ''})` } });
+      fermerModale(); toast(C.acces === 'immediat' ? 'Preuve envoyée : vos formations sont ouvertes. Le centre va vérifier.' : 'Preuve envoyée. Le centre va vérifier votre paiement.', 'ok'); rendreVue();
     } catch (er) { b.disabled = false; b.textContent = '📤 Envoyer la preuve de paiement'; toast("Envoi impossible. Vérifiez la connexion puis réessayez.", 'err'); }
   };
 }
@@ -4150,16 +4214,20 @@ function voirVideoAide(id) {
   ouvrirModale('🎬 ' + esc(v.titre), htmlVideos([v]), { large: true, surFermeture: () => $$('#modales video').forEach(x => x.pause()) });
   affichesVideos(document.getElementById('modales'));
 }
-/* élève : bandeau paiement (période mensuelle) et historique */
+/* élève : sa mensualité IQRA (Coran et formations), le bouton pour payer en ligne, ses preuves envoyées */
 function htmlPaiementEleve(eid) {
   if (!paiementFormationActif()) return '';
-  const C = configPaiementFormation(), l = paiementsFormationDe(eid), mensuel = C.periode === 'mois';
-  const et = mensuel ? etatPaiementFormation(eid, '') : null;
-  const tete = mensuel ? `<div class="alerte ${et.etat === 'paye' ? 'ok' : et.etat === 'attente' ? 'info' : 'att'}">Formations de ${moisLib(moisCle())} : ${et.etat === 'paye' ? '✅ payées' : et.etat === 'attente' ? `paiement en vérification${et.acces ? ' — accès ouvert' : ''}` : et.etat === 'refuse' ? `paiement refusé${et.p && et.p.motifRefus ? ' (' + esc(et.p.motifRefus) + ')' : ''} — à refaire` : 'à payer (' + argent(C.montant) + ')'}</div>
-    ${!et.acces || et.etat === 'refuse' ? `<button class="btn or" data-payer="">💳 Payer ce mois</button>` : ''}` : `<p class="aide">Chaque programme coûte <b>${argent(C.montant)}</b>, à payer avant de le commencer.</p>`;
-  return `<div class="carte"><h3>💳 Paiement des formations</h3>${tete}
+  const e = eleve(eid), l = paiementsFormationDe(eid), et = etatPaiementFormation(eid, ''), ap = moisAPayer(e);
+  if (mensualiteDe(e) <= 0 && !l.length) return '';
+  const aJour = et.etat === 'paye' || et.etat === 'libre', ouvert = et.acces;
+  const tete = `<div class="alerte ${aJour ? 'ok' : et.etat === 'attente' ? 'info' : 'att'}">${moisLib(moisCle())} : ${aJour ? '✅ mensualité payée — le Coran et toutes vos formations sont ouverts' : et.etat === 'attente' ? `paiement en vérification${ouvert ? ' — vos formations sont ouvertes' : ''}` : et.etat === 'refuse' ? `paiement refusé${et.p && et.p.motifRefus ? ' (' + esc(et.p.motifRefus) + ')' : ''} — à refaire` : 'mensualité à payer pour ouvrir vos formations'}</div>`;
+  const libBtn = ap.mois.length ? `${argent(ap.montant)} — ${esc(libPeriodes(ap.mois.map(x => x.mois)))}` : '';
+  return `<div class="carte"><h3>💳 Mensualité IQRA — Coran et formations</h3>
+    <p class="aide">Un seul paiement pour tout : l'apprentissage du Coran et tous les programmes de formation, sans paiement par programme. Mensualité : <b>${argent(mensualiteDe(e))}</b>${dureePaiement() > 1 ? ` · se paie par ${dureePaiement()} mois` : ''}.</p>${tete}
+    ${ap.mois.length ? (!aJour && et.etat !== 'attente' ? `<button class="btn or plein" data-payer="">💳 Payer ${libBtn}</button>` : `<button class="btn petit blanc" data-payer="">💳 Payer à l'avance : ${libBtn}</button>`) : ''}
+    ${ap.retards.length ? `<p class="aide mt">Mois précédents non payés : ${ap.retards.map(x => moisLib(x.mois)).join(', ')} (${argent(ap.retards.reduce((t, x) => t + x.montant, 0))}).</p>` : ''}
     ${l.length ? `<div class="liste mt">${l.slice(0, 6).map(x => `<div class="item"><div class="corps"><div class="nom">${esc(libCible(x))} · ${argent(x.montant)}</div><div class="sous">${dateFr(x.envoyeLe)} · ${esc(x.canal || '')}${x.ref ? ' · réf. ' + esc(x.ref) : ''}${x.statut === 'refuse' && x.motifRefus ? ' · motif : ' + esc(x.motifRefus) : ''}</div></div>${badgeStatutPF(x)}</div>`).join('')}</div>` : ''}
-    <button class="btn blanc petit mt" data-video-pf>🎬 Comment payer sa formation</button></div>`;
+    <button class="btn petit blanc mt" data-video-pf>🎬 Comment payer</button></div>`;
 }
 /* fenêtre « Canal de paiement » : ajout ou modification, enregistré aussitôt */
 function editerCanalPaiement(i) {
@@ -4195,11 +4263,13 @@ function htmlPaiementsFormation() {
   const ligneCanal = (c, i) => { const o = OPERATEURS[c.type] || OPERATEURS.autre; return `<div class="item" style="border-left:6px solid ${o.coul}"><div class="corps"><div class="nom">${o.ico} ${esc(nomCanal(c))}</div>
       <div class="sous">N° <b>${esc(c.numero || '—')}</b>${c.titulaire ? ' · au nom de ' + esc(c.titulaire) : ''}${c.ussd ? ' · code ' + esc(c.ussd) : ''}</div></div>
       <div class="actions"><button class="btn petit blanc" data-mod-canal="${i}" title="Modifier">✏️</button><button class="btn petit blanc" data-suppr-canal="${i}" title="Retirer">✕</button></div></div>`; };
+  const dur = Math.max(1, Math.round(num(C.duree)) || 1), mDef = num(P().mensualite);
   return `<div class="carte"><h3>Réglages du paiement</h3>
-    <label class="flex item" style="cursor:pointer"><input type="checkbox" id="pp-actif" ${C.actif ? 'checked' : ''}> <span><b>Les formations sont payantes</b><br><span class="aide">Sinon elles sont gratuites pour les élèves.</span></span></label>
+    <div class="alerte info"><b>Un seul paiement pour tout IQRA</b> : la mensualité de l'élève couvre l'apprentissage du Coran <b>et</b> tous les programmes de formation. Aucun programme ne se paie séparément.</div>
+    <label class="flex item" style="cursor:pointer"><input type="checkbox" id="pp-actif" ${C.actif ? 'checked' : ''}> <span><b>Les formations sont réservées aux élèves à jour de leur mensualité</b><br><span class="aide">Les élèves paient en ligne (Orange Money, Mobile Money…) et envoient la preuve. Sinon les formations sont ouvertes à tous.</span></span></label>
+    <p class="aide mt">Montant : la <b>mensualité de chaque élève</b> (sur sa fiche) — ${mDef ? `par défaut <b>${argent(mDef)}</b> par mois` : 'à fixer'} dans Paramètres. Chaque paiement validé est enregistré dans les Mensualités (reçu et caisse).</p>
     <div class="grille mt">
-      <div class="champ"><label>Montant</label><input id="pp-m" type="number" min="0" value="${num(C.montant) || ''}" placeholder="ex. 50000"></div>
-      <div class="champ"><label>Le montant couvre</label><select id="pp-p"><option value="programme" ${C.periode === 'programme' ? 'selected' : ''}>Un programme complet (payé avant de commencer)</option><option value="mois" ${C.periode === 'mois' ? 'selected' : ''}>Un mois de formation (tous les programmes)</option></select></div>
+      <div class="champ"><label>Chaque paiement couvre</label><select id="pp-d">${DUREES_PAIEMENT.concat(DUREES_PAIEMENT.some(([n]) => n === dur) ? [] : [[dur, dur + ' mois']]).map(([n, l]) => `<option value="${n}" ${n === dur ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="champ"><label>Accès de l'élève</label><select id="pp-a"><option value="immediat" ${C.acces === 'immediat' ? 'selected' : ''}>Automatique dès l'envoi de la preuve (vérifiée ensuite)</option><option value="validation" ${C.acces !== 'immediat' ? 'selected' : ''}>Après ma validation</option></select></div>
     </div>
     <h3 class="mt">Canaux de paiement (${C.canaux.length})</h3>
@@ -4207,7 +4277,7 @@ function htmlPaiementsFormation() {
     <div class="liste" id="pp-canaux">${C.canaux.length ? C.canaux.map(ligneCanal).join('') : '<div class="alerte att">Aucun canal pour le moment : les élèves ne voient pas encore où payer.</div>'}</div>
     <button class="btn sec mt" id="pp-ajout">➕ Ajouter un canal de paiement</button>
     <div class="champ mt"><label>Consignes pour les élèves (facultatif)</label><textarea id="pp-c" rows="3" placeholder="ex. Indiquez votre matricule dans le motif du transfert.">${esc(C.consignes || '')}</textarea></div>
-    <button class="btn plein" id="pp-ok">Enregistrer le montant et les réglages</button></div>
+    <button class="btn plein" id="pp-ok">Enregistrer les réglages du paiement</button></div>
     <div class="carte"><h3>Preuves à vérifier (${att.length})</h3>${att.length ? `<div class="liste">${att.map(x => { const e = eleve(x.eid), dbl = x.ref && (refsVues[refNormale(x.ref)] || []).length > 1;
       return `<div class="item" style="display:block"><div class="nom">${esc(nomEleve(e))} — ${esc(libCible(x))}</div>
         <div class="sous">${dateHeure(x.envoyeLe)} · <b>${argent(x.montant)}</b> · ${esc(x.canal || '')}${x.numeroCanal ? ' (' + esc(x.numeroCanal) + ')' : ''}<br>N° de transaction : <b>${esc(x.ref || '—')}</b>${x.preuve ? ' · 📷 capture jointe' : ''}</div>
@@ -4217,7 +4287,7 @@ function htmlPaiementsFormation() {
 }
 function brancherPaiementsFormation(z) {
   /* les champs du montant restent tels que saisis quand la page se redessine après l'ajout d'un canal */
-  const garder = () => { S._ppBrouillon = { actif: $('#pp-actif', z).checked, montant: $('#pp-m', z).value, periode: $('#pp-p', z).value, acces: $('#pp-a', z).value, consignes: $('#pp-c', z).value }; };
+  const garder = () => { S._ppBrouillon = { actif: $('#pp-actif', z).checked, duree: +$('#pp-d', z).value || 1, acces: $('#pp-a', z).value, consignes: $('#pp-c', z).value }; };
   $('#pp-ajout', z).onclick = () => { garder(); editerCanalPaiement(-1); };
   $$('[data-mod-canal]', z).forEach(b => b.onclick = () => { garder(); editerCanalPaiement(+b.dataset.modCanal); });
   $$('[data-suppr-canal]', z).forEach(b => b.onclick = async () => {
@@ -4229,11 +4299,10 @@ function brancherPaiementsFormation(z) {
   });
   $('#pp-ok', z).onclick = async () => {
     const canaux = configPaiementFormation().canaux || [];
-    const n = { actif: $('#pp-actif', z).checked, montant: Math.max(0, Math.round(num($('#pp-m', z).value))), periode: $('#pp-p', z).value, acces: $('#pp-a', z).value, consignes: $('#pp-c', z).value.trim() };
-    if (n.actif && !n.montant) return toast('Indiquez le montant de la formation.', 'err');
+    const n = { actif: $('#pp-actif', z).checked, duree: Math.max(1, Math.min(12, +$('#pp-d', z).value || 1)), acces: $('#pp-a', z).value, consignes: $('#pp-c', z).value.trim() };
     if (n.actif && !canaux.length) return toast('Ajoutez d’abord au moins un canal de paiement (bouton « ➕ Ajouter un canal de paiement »).', 'err');
     if (!exigerEnLigne()) return;
-    const maj = { ['journal/' + uid('j')]: { date: new Date().toISOString(), par: S.u.nom, action: `Paiement des formations : ${n.actif ? argent(n.montant) + (n.periode === 'mois' ? ' par mois' : ' par programme') : 'gratuit'} (${canaux.map(nomCanal).join(', ') || 'aucun canal'})` } };
+    const maj = { ['journal/' + uid('j')]: { date: new Date().toISOString(), par: S.u.nom, action: `Paiement IQRA (Coran et formations) : ${n.actif ? 'mensualité, payée par ' + n.duree + ' mois' : 'formations ouvertes à tous'} (${canaux.map(nomCanal).join(', ') || 'aucun canal'})` } };
     for (const k of Object.keys(n)) maj['formations/paiement/' + k] = n[k] === '' ? null : n[k];   // les canaux déjà enregistrés ne sont pas touchés
     try { await DB.update(chemin(''), maj); S._ppBrouillon = null; toast('Réglages du paiement enregistrés.', 'ok'); rendreVue(); }
     catch (er) { toast('Enregistrement impossible. Vérifiez la connexion.', 'err'); }
@@ -4247,23 +4316,32 @@ function brancherPaiementsFormation(z) {
   $$('[data-valider]', z).forEach(b => b.onclick = () => { const [eid, id] = b.dataset.valider.split('|'); validerPaiementFormation(eid, id, b); });
   $$('[data-refuser]', z).forEach(b => b.onclick = () => { const [eid, id] = b.dataset.refuser.split('|'); refuserPaiementFormation(eid, id); });
 }
-/* validation : reçu numéroté, paiement de l'élève et entrée de caisse */
+/* validation : reçu numéroté, paiement de l'élève et entrée de caisse.
+   Une preuve de mensualité IQRA (x.periodes) devient la mensualité payée des mois concernés (module Mensualités). */
+function lignesPaiementIqra(x, e) {
+  const du = mensualiteDe(e), paye = payeParMois(e.id), per = x.periodes || [];
+  return per.map((k, i) => { const montant = num((x.parts || [])[i] != null ? x.parts[i] : Math.round(num(x.montant) / per.length)); return { type: 'mensualite', mois: k, lib: 'Mensualité ' + moisLib(k), du, montant, resteApres: Math.max(0, du - (paye[k] || 0) - montant) }; });
+}
 async function validerPaiementFormation(eid, id, btn, direct) {
   const x = direct || paiementsFormationDe(eid).find(y => y.id === id), e = eleve(eid); if (!x || !e || !exigerEnLigne()) return;
-  if (!direct && !(await confirmer(`Valider le paiement de ${nomEleve(e)} ?\n${libCible(x)} — ${argent(x.montant)}\n${x.canal}${x.ref ? ', réf. ' + x.ref : ''}\n\nVérifiez d'abord que l'argent est bien arrivé sur votre compte.`, 'Valider le paiement', 'Valider'))) return;
+  const iqra = !!(x.periodes && x.periodes.length), dejaPayes = iqra ? x.periodes.filter(k => (payeParMois(eid)[k] || 0) >= mensualiteDe(e) && mensualiteDe(e) > 0) : [];
+  if (!direct && !(await confirmer(`Valider le paiement de ${nomEleve(e)} ?\n${libCible(x)} — ${argent(x.montant)}\n${x.canal}${x.ref ? ', réf. ' + x.ref : ''}${dejaPayes.length ? '\n\n⚠ Déjà payé entre-temps : ' + dejaPayes.map(moisLib).join(', ') : ''}\n\nVérifiez d'abord que l'argent est bien arrivé sur votre compte.`, 'Valider le paiement', 'Valider'))) return;
   if (btn) btn.disabled = true;
   try {
     const no = await numeroSuivant('recu', 'REC'), pid = uid('p'), kid = uid('k'), date = new Date().toISOString(), lib = libCible(x);
-    const pay = { recuNo: no, date, lignes: [{ type: 'formation', lib, montant: num(x.montant), du: num(x.montant) }], total: num(x.montant), mode: x.canal || 'Espèces', motif: 'Formation', saisiPar: S.u.nom, eleveId: eid, caisseId: kid, refTransaction: x.ref || '' };
+    const lignes = iqra ? lignesPaiementIqra(x, e) : [{ type: 'formation', lib, montant: num(x.montant), du: num(x.montant) }];
+    const total = lignes.reduce((t, l) => t + num(l.montant), 0);
+    const pay = { recuNo: no, date, lignes, total, mode: x.canal || 'Espèces', motif: iqra ? 'Mensualité' : 'Formation', saisiPar: S.u.nom, eleveId: eid, caisseId: kid, refTransaction: x.ref || '' };
     const maj = {
       [`paiements/${eid}/${pid}`]: pay,
-      [`caisse/${kid}`]: { date, sens: 'entree', montant: num(x.montant), lib: `${lib} — ${nomEleve(e)} (${no})`, cat: 'Formations', ref: { type: 'paiement', eid, pid }, par: S.u.nom },
-      ['journal/' + uid('j')]: { date, par: S.u.nom, eleveId: eid, action: `Paiement de formation validé : ${lib}, ${argent(x.montant)} (${no})` }
+      [`caisse/${kid}`]: { date, sens: 'entree', montant: total, lib: `${lib} — ${nomEleve(e)} (${no})`, cat: iqra ? 'Mensualités' : 'Formations', ref: { type: 'paiement', eid, pid }, par: S.u.nom },
+      ['journal/' + uid('j')]: { date, par: S.u.nom, eleveId: eid, action: `Paiement validé : ${lib}, ${argent(total)} (${no})` }
     };
     const base = `formations/paiements/${eid}/${direct ? id : x.id}`;
     if (direct) maj[base] = nettoyer(Object.assign({}, x, { statut: 'valide', valideLe: date, validePar: S.u.nom, recuNo: no, paiementId: pid }));
     else Object.assign(maj, { [`${base}/statut`]: 'valide', [`${base}/valideLe`]: date, [`${base}/validePar`]: S.u.nom, [`${base}/recuNo`]: no, [`${base}/paiementId`]: pid });
     await DB.update(chemin(''), maj);
+    if (!S.c.paiements) S.c.paiements = {}; if (!S.c.paiements[eid]) S.c.paiements[eid] = {}; S.c.paiements[eid][pid] = pay;
     toast('Paiement validé. Reçu ' + no, 'ok'); rendreVue(); afficherRecu(Object.assign({ id: pid }, pay), e);
   } catch (er) { if (btn) btn.disabled = false; toast('Validation impossible. Vérifiez la connexion.', 'err'); }
 }
@@ -4279,19 +4357,8 @@ async function refuserPaiementFormation(eid, id) {
     catch (er) { toast('Enregistrement impossible.', 'err'); }
   };
 }
-/* fondateur : paiement reçu en main propre (espèces…) */
-function encaisserFormationDirect(eid, pid) {
-  const C = configPaiementFormation(), cible = cibleCourante(pid), e = eleve(eid);
-  const zz = ouvrirModale('Encaisser la formation', `<p>${esc(nomEleve(e))} — <b>${esc(libCible(Object.assign({}, cible)))}</b></p>
-    <div class="champ"><label>Montant</label><input id="ed-m" type="number" value="${num(C.montant)}"></div>
-    <div class="champ"><label>Mode</label><select id="ed-c">${['Espèces'].concat((C.canaux || []).map(nomCanal)).filter((v, i, a) => a.indexOf(v) === i).map(m => `<option>${esc(m)}</option>`).join('')}</select></div>
-    <div class="champ"><label>N° de transaction (facultatif)</label><input id="ed-r"></div><button class="btn plein" id="ed-ok">Encaisser et imprimer le reçu</button>`);
-  $('#ed-ok', zz).onclick = () => {
-    const m = Math.round(num($('#ed-m', zz).value)); if (m <= 0) return toast('Montant invalide.', 'err');
-    const x = Object.assign({ montant: m, periode: C.periode, canal: $('#ed-c', zz).value, ref: $('#ed-r', zz).value.trim(), preuve: '', statut: 'en_attente', envoyeLe: new Date().toISOString(), parCentre: true }, cible);
-    fermerModale(); validerPaiementFormation(eid, uid('fp'), null, x);
-  };
-}
+/* fondateur : paiement reçu en main propre (espèces…) — c'est l'encaissement de la mensualité (module Mensualités) */
+function encaisserFormationDirect(eid) { fermerToutes(); S._eleveEnc = eid; S._moisEnc = []; S._ongMens = 'encaisser'; aller('mensualites'); }
 
 /* ============================ COURS DANS IQRA ============================
    Tous les cours des savants sont lus DANS l'application : l'élève ne quitte jamais IQRA.
@@ -5482,6 +5549,7 @@ const Appel = {
   signal(s) {
     if (!s || !estEleve()) return majBandeauAppel();
     if (s.type === 'lecon') { if (!this._vuLecon || this._vuLecon !== s.id) { this._vuLecon = s.id; if (Date.now() - s.at < 10 * 60000) toast(`🎙️ Nouvelle leçon vocale de ${s.de}.`, 'ok'); } return; }
+    if (s.type === 'message') { const k = s.id + ':' + s.at; if (this._vuMsg !== k) { this._vuMsg = k; if (Date.now() - s.at < 10 * 60000) toast(`${s.titre || 'Message du centre'} — ${s.texte || ''}`, 'ok'); } return majBandeauAppel(); }
     if (s.type !== 'appel') return;
     majBandeauAppel();
     if (this.actif() || s.repondu || s.refuse || s.manque || Date.now() - s.at > 50000 || (this._sonne && this._sonne.id === s.id && this._sonne.at === s.at)) return;
@@ -5763,6 +5831,491 @@ function poVers(c) {
   });
 }
 
+/* ============================ MENSUALITÉ : PAUSES, BLOCAGE DES IMPAYÉS, DETTES ============================
+   Un seul paiement pour tout IQRA : la mensualité de l'élève (le Coran et toutes les formations).
+   - Pauses (inactivité) : le fondateur met un élève en pause, ou l'élève déclare ses absences (voyage,
+     vacances…). Les mois entièrement couverts par une pause ne sont pas facturés ; le mois où la pause
+     commence et le mois de la reprise restent dus. À la reprise, l'élève reçoit un message : sa mensualité
+     est de nouveau comptée.
+   - Blocage : le fondateur peut bloquer les élèves qui n'ont pas payé (réglage général, avec un délai en
+     début de mois), ou un élève précis jusqu'au paiement ; il peut aussi exempter un élève.
+     Un élève bloqué ne voit plus que ses paiements (dette, payer en ligne), son profil et son badge.
+   Données (nouvelles, à côté de l'existant) :
+     regles = { blocage: { actif, jour, portee: 'tout'|'mois' }, pauses: { validation: 'fondateur'|'auto' },
+                exemptes: { <élève>: { par, le } }, bloques: { <élève>: { par, le } } }
+     pauses/<élève>/<id> = { du, au, motif, statut: demandee|acceptee|refusee|annulee, demandeLe, demandePar,
+                             parEleve, decideLe, decidePar, motifRefus, repriseLe, reprisePar, repriseVue }
+   ===================================================================================================== */
+const REGLES = () => (S.c && S.c.regles) || {};
+const reglesBlocage = () => Object.assign({ actif: false, jour: 10, portee: 'tout' }, REGLES().blocage || {});
+const reglesPauses = () => Object.assign({ validation: 'fondateur' }, REGLES().pauses || {});
+const pausesDe = eid => Object.entries(((S.c && S.c.pauses) || {})[eid] || {}).filter(([, p]) => p && typeof p === 'object').map(([id, p]) => Object.assign({ id, eid }, p)).sort((a, b) => String(b.du).localeCompare(String(a.du)));
+const toutesPauses = () => { const r = []; for (const eid in ((S.c && S.c.pauses) || {})) if (eleve(eid)) r.push(...pausesDe(eid)); return r; };
+const pausesDemandees = () => S.c && !estEleve() ? toutesPauses().filter(p => p.statut === 'demandee') : [];
+const decalerJour = (d, n) => { const x = new Date(String(d).slice(0, 10) + 'T12:00:00'); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+const dernierJourMois = k => { const [a, m] = k.split('-').map(Number); return k + '-' + pad(new Date(a, m, 0).getDate()); };
+/* dernier jour de pause (inclus) ; '' = jusqu'à la reprise (date inconnue) */
+function finPause(p) {
+  const r = p.repriseLe ? decalerJour(p.repriseLe, -1) : '';
+  if (r && p.au) return r < p.au ? r : p.au;
+  return r || p.au || '';
+}
+const pauseValide = p => p.statut === 'acceptee' && (!finPause(p) || finPause(p) >= p.du);
+/* un mois n'est pas facturé quand une pause le couvre en entier (pause en cours : jusqu'à aujourd'hui et au-delà) */
+function moisEnPause(e, k) {
+  if (!e || !S.c || !S.c.pauses) return false;
+  const d = k + '-01', f = dernierJourMois(k);
+  return pausesDe(e.id).some(p => pauseValide(p) && p.du <= d && (!finPause(p) || finPause(p) >= f));
+}
+function pauseEnCours(eid) { const t = auj(); return pausesDe(eid).find(p => pauseValide(p) && p.du <= t && (!finPause(p) || finPause(p) >= t)) || null; }
+const pausesAVenir = eid => { const t = auj(); return pausesDe(eid).filter(p => p.statut === 'acceptee' && p.du > t && !p.repriseLe); };
+const moisReprise = p => decalerJour(finPause(p), 1).slice(0, 7);
+const reprisesNonVues = eid => { const t = auj(); return pausesDe(eid).filter(p => pauseValide(p) && finPause(p) && finPause(p) < t && !p.repriseVue); };
+const libPause = p => `du ${dateFr(p.du)}${p.au ? ' au ' + dateFr(p.au) : ' jusqu’à la reprise'}${p.motif ? ' · ' + p.motif : ''}`;
+const texteReprise = (p, e) => `Bon retour au centre ! Votre pause est terminée : vous avez repris le ${dateFr(decalerJour(finPause(p), 1))}. Votre mensualité${mensualiteDe(e) ? ' de ' + argent(mensualiteDe(e)) : ''} est de nouveau comptée à partir de ${moisLib(moisReprise(p))}.`;
+
+/* ---------- blocage des impayés ---------- */
+const moisEnVerification = eid => new Set(configPaiementFormation().acces === 'immediat' ? paiementsFormationDe(eid).filter(x => x.statut === 'en_attente').flatMap(x => x.periodes || []) : []);
+function moisDusBlocage(e) {
+  const B = reglesBlocage(), sit = situationEleve(e), k0 = moisCle(), att = moisEnVerification(e.id);
+  let l = sit.mois.filter(x => x.reste > 0 && !att.has(x.mois));
+  // le mois en cours ne compte qu'après le délai fixé ; après une reprise, ce délai part du jour de la reprise
+  const rep = pausesDe(e.id).find(p => pauseValide(p) && finPause(p) && moisReprise(p) === k0);
+  const depart = rep ? decalerJour(finPause(rep), 1) : k0 + '-01', limite = decalerJour(depart, Math.max(0, num(B.jour) - 1));
+  if (auj() <= limite) l = l.filter(x => x.mois !== k0);
+  if (B.portee === 'mois') l = l.filter(x => x.mois === k0);
+  return l;
+}
+function blocageEleve(eid) {
+  const e = eleve(eid); if (!e || e.statut === 'sorti' || mensualiteDe(e) <= 0) return null;
+  const R = REGLES(), B = reglesBlocage();
+  if ((R.exemptes || {})[eid]) return null;
+  const manuel = !!(R.bloques || {})[eid];
+  if (!manuel && !B.actif) return null;
+  const att = moisEnVerification(eid);
+  const l = manuel ? situationEleve(e).mois.filter(x => x.reste > 0 && !att.has(x.mois)) : moisDusBlocage(e);
+  if (!l.length) return null;
+  return { manuel, mois: l, reste: l.reduce((t, x) => t + x.reste, 0) };
+}
+/* ce qui limite l'accès de l'élève : une pause en cours, ou un impayé bloquant */
+function restrictionEleve(eid) {
+  if (!S.c) return null;
+  const p = pauseEnCours(eid); if (p) return { type: 'pause', p };
+  const b = blocageEleve(eid); return b ? Object.assign({ type: 'impaye' }, b) : null;
+}
+const VUES_LIBRES_RESTREINT = new Set(['e_restreint', 'e_paiements', 'e_profil', 'badge', 'aide', 'compagnon']);
+const libSituationPaie = eid => { const r = restrictionEleve(eid); return !r ? '' : r.type === 'pause' ? '<span class="badge bleu">⏸️ En pause</span>' : '<span class="badge rouge">🔒 Bloqué (impayé)</span>'; };
+
+/* ---------- dette de l'élève : mois non payés (élève et personnel) ---------- */
+function htmlDetteEleve(e, staff) {
+  const s = situationEleve(e), l = s.mois.filter(x => x.reste > 0), pauses = moisFacturablesBruts(e).filter(k => moisEnPause(e, k));
+  const att = paiementsFormationDe(e.id).filter(x => x.statut === 'en_attente').flatMap(x => x.periodes || []);
+  if (!l.length) return `<div class="alerte ok">✅ Mensualités à jour${pauses.length ? ` · ${pauses.length} mois de pause non comptés` : ''}.</div>`;
+  return `<div class="carte" style="border-left:6px solid var(--rouge)"><h3>${staff ? 'Situation' : 'Ma situation'} : dette de ${argent(s.reste)}</h3>
+    <p class="aide">${l.length} mois non payé(s) depuis ${moisLib(l[0].mois)}${pauses.length ? ` · ${pauses.length} mois de pause non comptés` : ''}.</p>
+    <table class="dette"><tr><th>Mois</th><th class="num">Reste à payer</th></tr>
+      ${l.map(x => `<tr><td>${moisLib(x.mois)}${x.paye > 0 ? `<div class="aide">payé ${argent(x.paye)} sur ${argent(x.du)}</div>` : ''}${att.includes(x.mois) ? ' <span class="badge or">en vérification</span>' : ''}</td><td class="num"><b>${argent(x.reste)}</b></td></tr>`).join('')}
+      <tr><td><b>Total</b></td><td class="num"><b style="color:var(--rouge)">${argent(s.reste)}</b></td></tr></table></div>`;
+}
+
+/* ---------- écran de l'élève en pause ou bloqué ---------- */
+VUES.e_restreint = z => {
+  const e = moi(), r = restrictionEleve(e.id), i = S.c.info || {};
+  if (!r) { S.vue = 'e_lecon'; return rendreVue(true); }
+  const contact = i.tel1 ? `<div class="flex mt" style="flex-wrap:wrap;gap:6px"><a class="btn blanc" href="tel:${esc(i.tel1)}">📞 Appeler le centre</a><a class="btn wa" target="_blank" href="${lienWA(i.tel1, `Assalamou alaykoum. Je suis ${nomEleve(e)} (${e.matricule || ''}). `)}">WhatsApp du centre</a></div>` : '';
+  if (r.type === 'pause') {
+    const p = r.p;
+    z.innerHTML = `<div class="titre-vue"><h2>⏸️ Vous êtes en pause</h2></div>
+      <div class="carte"><div class="alerte info">Pause ${esc(libPause(p))}.</div>
+        <p>Pendant la pause, vos leçons et vos formations sont arrêtées et votre mensualité n'est pas comptée pour les mois entiers de pause.</p>
+        <button class="btn or plein" id="rs-rep">▶️ Je reprends aujourd'hui</button>
+        <p class="aide mt">En reprenant, votre mensualité est de nouveau comptée à partir de ${moisLib(moisCle())}.</p>${contact}</div>`;
+    $('#rs-rep', z).onclick = () => reprendrePause(e.id, p.id, true);
+    return;
+  }
+  const att = paiementsFormationDe(e.id).filter(x => x.statut === 'en_attente'), ap = moisAPayer(e, true);
+  const enLigne = paiementFormationActif() && (configPaiementFormation().canaux || []).length && ap.mois.some(x => x.mois <= moisCle());   // rien à payer si la preuve envoyée couvre déjà la dette
+  z.innerHTML = `<div class="titre-vue"><h2>🔒 Accès suspendu</h2></div>
+    <div class="carte"><div class="alerte err">Votre accès à IQRA est suspendu car votre mensualité n'est pas payée : <b>${argent(r.reste)}</b> (${r.mois.map(x => moisLib(x.mois)).join(', ')}).</div>
+      <p>Dès que votre paiement est enregistré, vos leçons du Coran et vos formations se rouvrent.</p>
+      ${att.length ? `<div class="alerte info">Votre paiement envoyé le ${dateFr(att[0].envoyeLe)} est en cours de vérification par le centre.</div>` : ''}
+      ${enLigne ? `<button class="btn or plein" id="rs-pay">💳 Payer ${argent(ap.montant)} maintenant</button>` : att.length ? '' : '<div class="alerte att">Payez votre mensualité au centre.</div>'}
+      ${contact}</div>
+    ${htmlDetteEleve(e)}`;
+  if ($('#rs-pay', z)) $('#rs-pay', z).onclick = () => ouvrirPaiementFormation(e.id, true);
+};
+
+/* ---------- message de reprise (accueil et paiements de l'élève) ---------- */
+function htmlRepriseEleve(eid) {
+  const e = eleve(eid);
+  return reprisesNonVues(eid).map(p => `<div class="carte" style="border-left:6px solid var(--vert, #0f6b4f)"><h3>▶️ Reprise au centre</h3><p>${esc(texteReprise(p, e))}</p>
+    <button class="btn petit" data-vu-reprise="${p.id}">J'ai compris</button></div>`).join('');
+}
+function brancherRepriseEleve(z, eid) {
+  $$('[data-vu-reprise]', z).forEach(b => b.onclick = async () => { b.closest('.carte').remove(); try { await DB.set(chemin(`pauses/${eid}/${b.dataset.vuReprise}/repriseVue`), new Date().toISOString()); } catch (er) { } });
+}
+
+/* ---------- l'élève déclare ses absences ---------- */
+function htmlPausesEleve(eid) {
+  const l = pausesDe(eid).filter(p => p.statut !== 'annulee').slice(0, 8), V = reglesPauses();
+  const st = p => p.statut === 'demandee' ? '<span class="badge or">En attente</span>' : p.statut === 'refusee' ? '<span class="badge rouge">Refusée</span>' : pauseEnCours(eid) && pauseEnCours(eid).id === p.id ? '<span class="badge bleu">En cours</span>' : p.du > auj() ? '<span class="badge">Prévue</span>' : '<span class="badge gris">Terminée</span>';
+  return `<div class="carte"><h3>⏸️ Mes absences et pauses</h3>
+    <p class="aide">Vous partez en voyage, en vacances, ou vous arrêtez quelque temps ? Indiquez-le : les mois entiers de pause ne sont pas comptés dans votre mensualité. Elle reprend à votre retour.${V.validation === 'auto' ? '' : ' Le centre valide votre demande.'}</p>
+    <button class="btn sec" id="pa-dec">➕ Déclarer une absence</button>
+    ${l.length ? `<div class="liste mt">${l.map(p => `<div class="item"><div class="corps"><div class="nom">${esc(libPause(p))}</div><div class="sous">${p.statut === 'refusee' && p.motifRefus ? 'Motif : ' + esc(p.motifRefus) : p.repriseLe ? 'Reprise le ' + dateFr(p.repriseLe) : ''}</div></div><div class="actions">${st(p)}${p.statut === 'demandee' || (p.statut === 'acceptee' && p.du > auj()) ? `<button class="btn petit blanc" data-annul-pause="${p.id}">Annuler</button>` : ''}</div></div>`).join('')}</div>` : ''}</div>`;
+}
+function brancherPausesEleve(z, eid) {
+  if ($('#pa-dec', z)) $('#pa-dec', z).onclick = () => formulairePause(eid, true);
+  $$('[data-annul-pause]', z).forEach(b => b.onclick = async () => {
+    if (!(await confirmer('Annuler cette absence ?', 'Absence', 'Annuler l’absence', true)) || !exigerEnLigne()) return;
+    await DB.update(chemin(`pauses/${eid}/${b.dataset.annulPause}`), { statut: 'annulee', annuleLe: new Date().toISOString(), annulePar: S.u.nom }); toast('Absence annulée.', 'ok'); rendreVue(true);
+  });
+}
+/* fenêtre « absence / pause » : par l'élève (demande) ou par le centre (pause acceptée aussitôt) */
+function formulairePause(eid, parEleve) {
+  const e = eleve(eid); if (!e) return;
+  const zz = ouvrirModale(parEleve ? '⏸️ Déclarer une absence' : '⏸️ Mettre en pause — ' + esc(nomEleve(e)), `
+    <div class="grille"><div class="champ"><label class="req">Début de l'absence</label><input type="date" id="pz-du" value="${auj()}" ${parEleve ? `min="${auj()}"` : ''}></div>
+      <div class="champ"><label>Date de reprise prévue</label><input type="date" id="pz-au"></div></div>
+    <label class="flex" style="gap:8px;align-items:center"><input type="checkbox" id="pz-inc" checked style="width:22px;height:22px"> Je ne connais pas encore la date de reprise</label>
+    <div class="champ mt"><label>Motif</label><select id="pz-m">${['Voyage', 'Vacances', 'Maladie', 'Examens scolaires', 'Raisons familiales', 'Autre'].map(m => `<option>${m}</option>`).join('')}</select></div>
+    <div class="champ"><label>Précision (facultatif)</label><input id="pz-p" placeholder="ex. voyage à Labé"></div>
+    <p class="aide">Les mois entiers d'absence ne sont pas comptés dans la mensualité ; le mois du départ et celui de la reprise restent dus.</p>
+    <button class="btn plein" id="pz-ok">${parEleve ? '📤 Envoyer' : '⏸️ Mettre en pause'}</button>`);
+  const inc = $('#pz-inc', zz), au = $('#pz-au', zz);
+  const maj = () => { au.disabled = inc.checked; if (inc.checked) au.value = ''; }; inc.onchange = maj; au.oninput = () => { if (au.value) inc.checked = false; maj(); }; maj();
+  $('#pz-ok', zz).onclick = async () => {
+    const du = $('#pz-du', zz).value, fin = inc.checked ? '' : au.value;
+    if (!du) return toast('Indiquez le début de l’absence.', 'err');
+    if (parEleve && du < auj()) return toast('La date de début ne peut pas être passée.', 'err');
+    if (fin && fin <= du) return toast('La reprise doit venir après le début.', 'err');
+    if (pausesDe(eid).some(p => ['acceptee', 'demandee'].includes(p.statut) && !p.repriseLe && (!p.au || p.au >= du) && (!fin || p.du <= fin))) return toast('Une absence est déjà prévue sur cette période.', 'err');
+    if (!exigerEnLigne()) return;
+    const maint = new Date().toISOString(), id = uid('pz'), auto = !parEleve || reglesPauses().validation === 'auto';
+    const motif = [$('#pz-m', zz).value, $('#pz-p', zz).value.trim()].filter(Boolean).join(' — ');
+    const rec = nettoyer({ du, au: fin, motif, statut: auto ? 'acceptee' : 'demandee', demandeLe: maint, demandePar: S.u.nom, parEleve: !!parEleve, decideLe: auto ? maint : '', decidePar: auto ? (parEleve ? 'Automatique' : S.u.nom) : '' });
+    try {
+      await DB.update(chemin(''), { [`pauses/${eid}/${id}`]: rec, ['journal/' + uid('j')]: { date: maint, par: S.u.nom, eleveId: eid, action: `${parEleve ? 'Absence déclarée' : 'Mise en pause'} : ${nomEleve(e)} ${libPause(rec)}` } });
+      fermerModale(); toast(auto ? 'Pause enregistrée.' : 'Demande envoyée : le centre va la valider.', 'ok'); rendreVue(true);
+    } catch (er) { toast('Enregistrement impossible. Vérifiez la connexion.', 'err'); }
+  };
+}
+/* reprise : par l'élève (« Je reprends ») ou par le centre ; l'élève reçoit le message de reprise */
+async function reprendrePause(eid, pid, parEleve, date) {
+  const e = eleve(eid), p = pausesDe(eid).find(x => x.id === pid); if (!e || !p || !exigerEnLigne()) return;
+  const jour = date || auj(), mr = jour.slice(0, 7);
+  if (parEleve && !(await confirmer(`Reprendre aujourd'hui ?\nVotre mensualité sera de nouveau comptée à partir de ${moisLib(mr)}.`, 'Reprise', 'Je reprends'))) return;
+  const maint = new Date().toISOString(), maj = {}, base = `pauses/${eid}/${pid}`;
+  if (jour <= p.du) Object.assign(maj, { [`${base}/statut`]: 'annulee', [`${base}/annuleLe`]: maint, [`${base}/annulePar`]: S.u.nom });
+  else Object.assign(maj, { [`${base}/repriseLe`]: jour, [`${base}/reprisePar`]: S.u.nom, [`${base}/repriseVue`]: null });
+  maj['journal/' + uid('j')] = { date: maint, par: S.u.nom, eleveId: eid, action: `Reprise : ${nomEleve(e)} le ${dateFr(jour)} (mensualité comptée à partir de ${moisLib(mr)})` };
+  const apres = Object.assign({}, p, { repriseLe: jour });
+  if (!parEleve && jour > p.du) maj[`signaux/${eid}`] = { type: 'message', id: pid, titre: '▶️ Reprise au centre', texte: texteReprise(apres, e), vue: 'e_paiements', at: Date.now() };
+  try {
+    await DB.update(chemin(''), maj);
+    if (!parEleve && jour > p.du) sonnerAppareils([eid]);
+    toast(parEleve ? 'Bon retour ! Vos leçons sont rouvertes.' : 'Reprise enregistrée : l’élève est prévenu.', 'ok');
+    if (parEleve) { S.vue = 'e_lecon'; } rendreVue(true);
+  } catch (er) { toast('Enregistrement impossible. Vérifiez la connexion.', 'err'); }
+}
+function formulaireReprise(eid, pid) {
+  const e = eleve(eid), p = pausesDe(eid).find(x => x.id === pid); if (!e || !p) return;
+  const cp = contactParent(e);
+  const zz = ouvrirModale('▶️ Reprise — ' + esc(nomEleve(e)), `<p>Pause ${esc(libPause(p))}.</p>
+    <div class="champ"><label>Date de reprise</label><input type="date" id="rp-d" value="${auj()}"></div>
+    <p class="aide" id="rp-a"></p><button class="btn plein" id="rp-ok">Enregistrer la reprise et prévenir l'élève</button>
+    ${cp.tel ? `<a class="btn wa plein mt" id="rp-wa" target="_blank">Prévenir aussi le parent sur WhatsApp</a>` : ''}`);
+  const maj = () => { const d = $('#rp-d', zz).value || auj(); $('#rp-a', zz).textContent = `La mensualité sera de nouveau comptée à partir de ${moisLib(d.slice(0, 7))}.`; if ($('#rp-wa', zz)) $('#rp-wa', zz).href = lienWA(cp.tel, `Assalamou alaykoum ${cp.nom}. ${S.c.info.nom} : ${nomEleve(e)} reprend le ${dateFr(d)}. Sa mensualité${mensualiteDe(e) ? ' de ' + argent(mensualiteDe(e)) : ''} est de nouveau comptée à partir de ${moisLib(d.slice(0, 7))}. Barakallahou fikoum.`); };
+  $('#rp-d', zz).oninput = maj; maj();
+  $('#rp-ok', zz).onclick = async () => { const d = $('#rp-d', zz).value || auj(); if (d < p.du) return toast('La reprise ne peut pas précéder le début de la pause.', 'err'); fermerModale(); await reprendrePause(eid, pid, false, d); };
+}
+async function deciderPause(eid, pid, ok) {
+  const e = eleve(eid), p = pausesDe(eid).find(x => x.id === pid); if (!e || !p || !exigerEnLigne()) return;
+  const maint = new Date().toISOString(), base = `pauses/${eid}/${pid}`;
+  let motifRefus = '';
+  if (!ok) { const zz = ouvrirModale('Refuser la demande', `<div class="champ"><label>Motif (visible par l'élève)</label><input id="dp-m" value="Période non acceptée par le centre"></div><button class="btn rouge plein" id="dp-ok">Refuser</button>`); await new Promise(r => { $('#dp-ok', zz).onclick = () => { motifRefus = $('#dp-m', zz).value.trim(); fermerModale(); r(); }; }); }
+  await DB.update(chemin(''), { [`${base}/statut`]: ok ? 'acceptee' : 'refusee', [`${base}/decideLe`]: maint, [`${base}/decidePar`]: S.u.nom, [`${base}/motifRefus`]: motifRefus || null, ['journal/' + uid('j')]: { date: maint, par: S.u.nom, eleveId: eid, action: `Absence ${ok ? 'acceptée' : 'refusée'} : ${nomEleve(e)} ${libPause(p)}` } });
+  toast(ok ? 'Absence acceptée.' : 'Demande refusée.', 'ok'); rendreVue(true);
+}
+function htmlLignePause(p, actions) {
+  const e = eleve(p.eid);
+  return `<div class="item">${avatar(e.photo, e.nom, e.prenom)}<div class="corps"><div class="nom">${esc(nomEleve(e))}</div><div class="sous">${esc(libPause(p))}${p.parEleve ? ' · déclarée par l’élève' : ''}${p.repriseLe ? ' · reprise le ' + dateFr(p.repriseLe) : ''}</div></div><div class="actions" style="flex-wrap:wrap">${actions}</div></div>`;
+}
+function brancherPauses(z) {
+  $$('[data-pz-ok]', z).forEach(b => b.onclick = () => { const [e, p] = b.dataset.pzOk.split('|'); deciderPause(e, p, true); });
+  $$('[data-pz-non]', z).forEach(b => b.onclick = () => { const [e, p] = b.dataset.pzNon.split('|'); deciderPause(e, p, false); });
+  $$('[data-pz-rep]', z).forEach(b => b.onclick = () => { const [e, p] = b.dataset.pzRep.split('|'); formulaireReprise(e, p); });
+  $$('[data-pz-annul]', z).forEach(b => b.onclick = async () => { const [e, p] = b.dataset.pzAnnul.split('|'); if (!(await confirmer('Annuler cette pause prévue ?', 'Pause', 'Annuler la pause', true)) || !exigerEnLigne()) return; await DB.update(chemin(`pauses/${e}/${p}`), { statut: 'annulee', annuleLe: new Date().toISOString(), annulePar: S.u.nom }); toast('Pause annulée.', 'ok'); rendreVue(true); });
+}
+const boutonsDemandePause = p => `<button class="btn petit" data-pz-ok="${p.eid}|${p.id}">✅ Accepter</button><button class="btn petit rouge" data-pz-non="${p.eid}|${p.id}">✕ Refuser</button>`;
+/* onglet « Pauses » des Mensualités */
+function vuePauses(zz) {
+  const l = toutesPauses(), dem = l.filter(p => p.statut === 'demandee'), enc = vals(S.c.eleves).map(e => pauseEnCours(e.id)).filter(Boolean);
+  const avenir = l.filter(p => p.statut === 'acceptee' && p.du > auj() && !p.repriseLe), hist = l.filter(p => p.statut === 'acceptee' && finPause(p) && finPause(p) < auj()).slice(0, 30);
+  const els = vals(S.c.eleves).filter(e => e.statut !== 'sorti' && !pauseEnCours(e.id)).sort((a, b) => nomEleve(a).localeCompare(nomEleve(b)));
+  zz.innerHTML = `<div class="carte"><p class="aide">Un élève en pause n'a plus accès aux leçons et aux formations ; les mois entiers de pause ne sont pas facturés. À la reprise, il reçoit un message.</p>
+      <div class="flex" style="flex-wrap:wrap;gap:6px"><select class="recherche" id="pz-el" style="max-width:280px"><option value="">Choisir l'élève à mettre en pause…</option>${els.map(e => `<option value="${e.id}">${esc(nomEleve(e))} · ${esc(e.matricule || '')}</option>`).join('')}</select><button class="btn" id="pz-go">⏸️ Mettre en pause</button></div></div>
+    <div class="carte"><h3>Demandes des élèves (${dem.length})</h3>${dem.length ? `<div class="liste">${dem.map(p => htmlLignePause(p, boutonsDemandePause(p))).join('')}</div>` : '<p class="aide">Aucune demande.</p>'}</div>
+    <div class="carte"><h3>En pause maintenant (${enc.length})</h3>${enc.length ? `<div class="liste">${enc.map(p => htmlLignePause(p, `<button class="btn petit or" data-pz-rep="${p.eid}|${p.id}">▶️ Reprise</button>`)).join('')}</div>` : '<p class="aide">Aucun élève en pause.</p>'}</div>
+    ${avenir.length ? `<div class="carte"><h3>Pauses prévues (${avenir.length})</h3><div class="liste">${avenir.map(p => htmlLignePause(p, `<button class="btn petit blanc" data-pz-annul="${p.eid}|${p.id}">Annuler</button>`)).join('')}</div></div>` : ''}
+    ${hist.length ? `<div class="carte"><h3>Pauses terminées</h3><div class="liste">${hist.map(p => htmlLignePause(p, '')).join('')}</div></div>` : ''}`;
+  $('#pz-go', zz).onclick = () => { const id = $('#pz-el', zz).value; if (!id) return toast('Choisissez un élève.', 'err'); formulairePause(id, false); };
+  brancherPauses(zz);
+}
+
+/* ---------- onglet « Dettes » des Mensualités : élèves qui n'ont pas payé ---------- */
+function vueDettes(zz) {
+  const R = REGLES(), l = elevesVisibles(true).filter(e => e.statut !== 'sorti').map(e => ({ e, s: situationEleve(e) })).filter(x => x.s.reste > 0).sort((a, b) => b.s.reste - a.s.reste);
+  const total = l.reduce((t, x) => t + x.s.reste, 0), nbBloq = l.filter(x => blocageEleve(x.e.id)).length;
+  zz.innerHTML = `<div class="stats"><div class="stat rouge"><div class="v">${argent(total)}</div><div class="l">Dettes à ce jour</div></div><div class="stat"><div class="v">${l.length}</div><div class="l">Élève(s) en retard</div></div><div class="stat or"><div class="v">${nbBloq}</div><div class="l">Bloqué(s)</div></div></div>
+    <div class="flex" style="margin:10px 0;flex-wrap:wrap;gap:6px"><input class="recherche" id="dt-q" placeholder="Rechercher un élève…" style="max-width:260px"><button class="btn blanc" id="dt-pr">🖨 Imprimer la liste des dettes</button></div>
+    <div class="liste" id="dt-l">${l.map(({ e, s }) => { const m = s.mois.filter(x => x.reste > 0), b = blocageEleve(e.id), ex = (R.exemptes || {})[e.id], man = (R.bloques || {})[e.id], cp = contactParent(e);
+      return `<div class="item" style="display:block"><div class="flex">${avatar(e.photo, e.nom, e.prenom)}<div class="corps"><div class="nom">${esc(nomEleve(e))} ${b ? '<span class="badge rouge">🔒 Bloqué</span>' : ''}${ex ? '<span class="badge gris">Jamais bloqué</span>' : ''}${pauseEnCours(e.id) ? '<span class="badge bleu">⏸️ En pause</span>' : ''}</div>
+        <div class="sous">${esc(e.matricule || '')} · ${m.length} mois depuis ${moisLib(m[0].mois)} : ${m.map(x => moisLib(x.mois).split(' ')[0]).join(', ')}</div></div><b style="color:var(--rouge);white-space:nowrap">${argent(s.reste)}</b></div>
+        <div class="flex mt" style="flex-wrap:wrap;gap:6px">${peut('mensualites') ? `<button class="btn petit or" data-dt-enc="${e.id}">💳 Encaisser</button>` : ''}
+          ${cp.tel ? `<a class="btn petit wa" target="_blank" href="${lienWA(cp.tel, `Assalamou alaykoum ${cp.nom}. ${S.c.info.nom} vous informe que ${nomEleve(e)} a ${m.length} mois de mensualité non payés (${m.map(x => moisLib(x.mois)).join(', ')}) : ${argent(s.reste)} au total. Merci de régulariser. Barakallahou fikoum.`)}">WhatsApp parent</a>` : ''}
+          ${estFondateur() ? (man ? `<button class="btn petit blanc" data-dt-debl="${e.id}">🔓 Débloquer</button>` : !b ? `<button class="btn petit rouge" data-dt-bl="${e.id}">🔒 Bloquer jusqu'au paiement</button>` : '') + (ex ? `<button class="btn petit blanc" data-dt-ex="${e.id}">Peut être bloqué</button>` : `<button class="btn petit blanc" data-dt-ex="${e.id}">Ne jamais bloquer</button>`) : ''}</div></div>`; }).join('') || '<div class="vide">Aucune dette : tous les élèves sont à jour.</div>'}</div>`;
+  const q = $('#dt-q', zz); q.oninput = () => $$('#dt-l > .item', zz).forEach(i => i.style.display = i.textContent.toLowerCase().includes(q.value.toLowerCase()) ? '' : 'none');
+  $$('[data-dt-enc]', zz).forEach(b => b.onclick = () => { S._eleveEnc = b.dataset.dtEnc; S._moisEnc = []; S._ongMens = 'encaisser'; rendreVue(true); });
+  $$('[data-dt-bl]', zz).forEach(b => b.onclick = () => basculerBlocage(b.dataset.dtBl, true));
+  $$('[data-dt-debl]', zz).forEach(b => b.onclick = () => basculerBlocage(b.dataset.dtDebl, false));
+  $$('[data-dt-ex]', zz).forEach(b => b.onclick = () => basculerExemption(b.dataset.dtEx));
+  $('#dt-pr', zz).onclick = () => imprimer(`<div class="doc">${enteteDoc()}<div class="titre-doc">DETTES DES ÉLÈVES AU ${dateFr(auj()).toUpperCase()}</div><table><tr><th>#</th><th>Élève</th><th>Matricule</th><th>Contact parent</th><th>Mois non payés</th><th class="num">Dette</th></tr>${l.map(({ e, s }, i) => { const cp = contactParent(e); return `<tr><td>${i + 1}</td><td>${esc(nomEleve(e))}</td><td>${esc(e.matricule || '')}</td><td>${esc(cp.nom || '')} ${esc(cp.tel || '')}</td><td>${s.mois.filter(x => x.reste > 0).map(x => moisLib(x.mois)).join(', ')}</td><td class="num">${argent(s.reste)}</td></tr>`; }).join('')}<tr><td colspan="5"><b>Total</b></td><td class="num"><b>${argent(total)}</b></td></tr></table></div>`);
+}
+async function basculerBlocage(eid, bloquer) {
+  const e = eleve(eid); if (!e || !estFondateur() || !exigerEnLigne()) return;
+  if (bloquer && !(await confirmer(`Bloquer ${nomEleve(e)} jusqu'au paiement de sa dette (${argent(situationEleve(e).reste)}) ?\nIl ne verra plus que ses paiements tant qu'il n'aura pas payé.`, 'Bloquer un élève', 'Bloquer', true))) return;
+  const maint = new Date().toISOString();
+  await DB.update(chemin(''), { [`regles/bloques/${eid}`]: bloquer ? { par: S.u.nom, le: maint } : null, [`regles/exemptes/${eid}`]: bloquer ? null : ((REGLES().exemptes || {})[eid] || null), ['journal/' + uid('j')]: { date: maint, par: S.u.nom, eleveId: eid, action: `${bloquer ? 'Élève bloqué jusqu’au paiement' : 'Élève débloqué'} : ${nomEleve(e)}` } });
+  toast(bloquer ? 'Élève bloqué jusqu’au paiement.' : 'Élève débloqué.', 'ok'); rendreVue(true);
+}
+async function basculerExemption(eid) {
+  const e = eleve(eid); if (!e || !estFondateur() || !exigerEnLigne()) return;
+  const ex = !!(REGLES().exemptes || {})[eid], maint = new Date().toISOString();
+  await DB.update(chemin(''), { [`regles/exemptes/${eid}`]: ex ? null : { par: S.u.nom, le: maint }, [`regles/bloques/${eid}`]: ex ? ((REGLES().bloques || {})[eid] || null) : null, ['journal/' + uid('j')]: { date: maint, par: S.u.nom, eleveId: eid, action: `${ex ? 'Exemption de blocage retirée' : 'Élève jamais bloqué'} : ${nomEleve(e)}` } });
+  toast(ex ? 'Cet élève peut de nouveau être bloqué.' : 'Cet élève ne sera jamais bloqué.', 'ok'); rendreVue(true);
+}
+
+/* ---------- onglet « Réglages » des Mensualités (fondateur) ---------- */
+function vueReglesMensualite(zz) {
+  const B = Object.assign(reglesBlocage(), S._rgBrouillon || {}), V = reglesPauses();
+  const apercu = () => { const sauv = S.c.regles; S.c.regles = Object.assign({}, sauv || {}, { blocage: Object.assign({}, B, { actif: true }) }); const n = vals(S.c.eleves).filter(e => blocageEleve(e.id)).length; S.c.regles = sauv; return n; };
+  const ex = Object.keys(REGLES().exemptes || {}).map(eleve).filter(Boolean);
+  zz.innerHTML = `<div class="carte"><h3>🔒 Bloquer les élèves qui n'ont pas payé</h3>
+      <label class="flex item" style="cursor:pointer"><input type="checkbox" id="rg-act" ${B.actif ? 'checked' : ''}> <span><b>Bloquer automatiquement les élèves en retard de paiement</b><br><span class="aide">Un élève bloqué ne voit plus que ses paiements (sa dette, payer en ligne), son profil et son badge. Il est débloqué dès que son paiement est enregistré.</span></span></label>
+      <div class="grille mt"><div class="champ"><label>Délai en début de mois</label><select id="rg-j">${[1, 3, 5, 7, 10, 15, 20, 25].map(j => `<option value="${j}" ${num(B.jour) === j ? 'selected' : ''}>${j === 1 ? 'Dès le 1er du mois' : 'Jusqu’au ' + j + ' du mois'}</option>`).join('')}</select></div>
+        <div class="champ"><label>Ce qui bloque</label><select id="rg-p"><option value="tout" ${B.portee !== 'mois' ? 'selected' : ''}>Toute dette (mois précédents et mois en cours)</option><option value="mois" ${B.portee === 'mois' ? 'selected' : ''}>Seulement la mensualité du mois en cours</option></select></div></div>
+      <div class="alerte info" id="rg-ap">Avec ces réglages, ${apercu()} élève(s) seraient bloqués aujourd'hui.</div>
+      ${ex.length ? `<p class="aide">Jamais bloqués : ${ex.map(e => esc(nomEleve(e))).join(', ')} (onglet Dettes).</p>` : ''}</div>
+    <div class="carte"><h3>⏸️ Absences déclarées par les élèves</h3>
+      <div class="champ"><label>Quand un élève déclare une absence</label><select id="rg-v"><option value="fondateur" ${V.validation !== 'auto' ? 'selected' : ''}>Je la valide d'abord</option><option value="auto" ${V.validation === 'auto' ? 'selected' : ''}>Elle est acceptée automatiquement</option></select></div></div>
+    <button class="btn plein" id="rg-ok">Enregistrer les réglages</button>`;
+  const lire = () => ({ actif: $('#rg-act', zz).checked, jour: +$('#rg-j', zz).value, portee: $('#rg-p', zz).value });
+  ['#rg-j', '#rg-p'].forEach(s => $(s, zz).onchange = () => { S._rgBrouillon = lire(); Object.assign(B, S._rgBrouillon); $('#rg-ap', zz).textContent = `Avec ces réglages, ${apercu()} élève(s) seraient bloqués aujourd'hui.`; });
+  $('#rg-ok', zz).onclick = async () => {
+    if (!exigerEnLigne()) return;
+    const n = lire(), maint = new Date().toISOString();
+    try {
+      await DB.update(chemin(''), { 'regles/blocage': n, 'regles/pauses/validation': $('#rg-v', zz).value, ['journal/' + uid('j')]: { date: maint, par: S.u.nom, action: `Mensualités : blocage des impayés ${n.actif ? 'activé (délai ' + n.jour + ' jours, ' + (n.portee === 'mois' ? 'mois en cours' : 'toute dette') + ')' : 'désactivé'}` } });
+      S._rgBrouillon = null; toast('Réglages enregistrés.', 'ok'); rendreVue(true);
+    } catch (er) { toast('Enregistrement impossible. Vérifiez la connexion.', 'err'); }
+  };
+}
+
+/* ============================ BADGES ============================
+   Chaque élève, chaque membre du personnel et le fondateur ont un badge (carte 54 × 85,6 mm) :
+   photo, nom, rôle, matricule ou identifiant, centre, code QR. Chacun voit le sien (« Mon badge »)
+   et peut l'imprimer ; le fondateur imprime les badges du centre par planches de 9 (A4).
+   Le code QR ouvre IQRA sur une page de vérification : identité, centre et statut du titulaire.
+   ================================================================ */
+
+/* ---------- Code QR (octets, niveau M, versions 1 à 10), dessiné en SVG ---------- */
+const QR = (() => {
+  // [codewords de correction par bloc, [[nb de blocs, codewords de données par bloc], …]] — niveau M
+  const TAB = [null, [10, [[1, 16]]], [16, [[1, 28]]], [26, [[1, 44]]], [18, [[2, 32]]], [24, [[2, 43]]], [16, [[4, 27]]], [18, [[4, 31]]], [22, [[2, 38], [2, 39]]], [22, [[3, 36], [2, 37]]], [26, [[4, 43], [1, 44]]]];
+  const ALIGN = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]];
+  const EXP = new Array(512), LOG = new Array(256);
+  for (let i = 0, x = 1; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 256) x ^= 0x11d; }
+  for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255];
+  const mul = (a, b) => a && b ? EXP[LOG[a] + LOG[b]] : 0;
+  function rs(data, n) {
+    let g = [1];
+    for (let i = 0; i < n; i++) { const ng = new Array(g.length + 1).fill(0); g.forEach((c, j) => { ng[j] ^= c; ng[j + 1] ^= mul(c, EXP[i]); }); g = ng; }
+    const r = new Array(n).fill(0);
+    for (const d of data) { const f = d ^ r[0]; r.shift(); r.push(0); for (let j = 0; j < n; j++) r[j] ^= mul(g[j + 1], f); }
+    return r;
+  }
+  const bch = (v, poly, n) => { let r = v; for (let i = 0; i < n; i++) r = (r << 1) ^ ((r >>> (n - 1)) * poly); return (v << n) | (r & ((1 << n) - 1)); };
+  function matrice(texte) {
+    const oct = Array.from(new TextEncoder().encode(texte));
+    let v = 1; for (; v <= 10; v++) { const [, bl] = TAB[v], cap = bl.reduce((t, [n, k]) => t + n * k, 0); if (4 + (v < 10 ? 8 : 16) + oct.length * 8 <= cap * 8) break; }
+    if (v > 10) throw new Error('Texte trop long pour le code QR');
+    const [ecn, bl] = TAB[v], cap = bl.reduce((t, [n, k]) => t + n * k, 0);
+    const bits = []; const put = (val, n) => { for (let i = n - 1; i >= 0; i--) bits.push((val >> i) & 1); };
+    put(4, 4); put(oct.length, v < 10 ? 8 : 16); oct.forEach(o => put(o, 8));
+    for (let i = 0; i < 4 && bits.length < cap * 8; i++) bits.push(0);
+    while (bits.length % 8) bits.push(0);
+    const cw = []; for (let i = 0; i < bits.length; i += 8) cw.push(parseInt(bits.slice(i, i + 8).join(''), 2));
+    for (let p = 0; cw.length < cap; p++) cw.push(p % 2 ? 0x11 : 0xec);
+    const blocs = []; let o = 0;
+    for (const [n, k] of bl) for (let i = 0; i < n; i++) { const d = cw.slice(o, o + k); o += k; blocs.push({ d, e: rs(d, ecn) }); }
+    const fin = [], maxK = Math.max(...blocs.map(b => b.d.length));
+    for (let i = 0; i < maxK; i++) blocs.forEach(b => { if (i < b.d.length) fin.push(b.d[i]); });
+    for (let i = 0; i < ecn; i++) blocs.forEach(b => fin.push(b.e[i]));
+    const N = 17 + 4 * v, M = Array.from({ length: N }, () => new Array(N).fill(null)), R = Array.from({ length: N }, () => new Array(N).fill(false));
+    const fixe = (r, c, x) => { if (r >= 0 && c >= 0 && r < N && c < N) { M[r][c] = x; R[r][c] = true; } };
+    const repere = (r, c) => { for (let i = -1; i <= 7; i++) for (let j = -1; j <= 7; j++) fixe(r + i, c + j, i >= 0 && i <= 6 && j >= 0 && j <= 6 && (i === 0 || i === 6 || j === 0 || j === 6 || (i >= 2 && i <= 4 && j >= 2 && j <= 4)) ? 1 : 0); };
+    repere(0, 0); repere(0, N - 7); repere(N - 7, 0);
+    for (let i = 8; i < N - 8; i++) { fixe(6, i, i % 2 ? 0 : 1); fixe(i, 6, i % 2 ? 0 : 1); }
+    const A = ALIGN[v];
+    const der = A[A.length - 1];
+    for (const r of A) for (const c of A) { if ((r === 6 && c === 6) || (r === 6 && c === der) || (r === der && c === 6)) continue;   /* coins des repères */ for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) fixe(r + i, c + j, Math.max(Math.abs(i), Math.abs(j)) !== 1 ? 1 : 0); }
+    for (let i = 0; i < 9; i++) { if (!R[8][i]) { R[8][i] = true; M[8][i] = 0; } if (!R[i][8]) { R[i][8] = true; M[i][8] = 0; } }
+    for (let i = 0; i < 8; i++) { R[8][N - 1 - i] = true; M[8][N - 1 - i] = 0; R[N - 1 - i][8] = true; M[N - 1 - i][8] = 0; }
+    fixe(N - 8, 8, 1);   // module sombre
+    if (v >= 7) { const vi = bch(v, 0x1f25, 12); for (let i = 0; i < 18; i++) { const b = (vi >> i) & 1, a = Math.floor(i / 3), c = N - 11 + (i % 3); fixe(a, c, b); fixe(c, a, b); } }
+    const flux = []; fin.forEach(x => { for (let i = 7; i >= 0; i--) flux.push((x >> i) & 1); });
+    const libres = [];
+    for (let c = N - 1, haut = true; c > 0; c -= 2, haut = !haut) { if (c === 6) c--; for (let k = 0; k < N; k++) { const r = haut ? N - 1 - k : k; for (const cc of [c, c - 1]) if (!R[r][cc]) libres.push([r, cc]); } }
+    const MASQ = [(r, c) => (r + c) % 2 === 0, (r) => r % 2 === 0, (r, c) => c % 3 === 0, (r, c) => (r + c) % 3 === 0, (r, c) => (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0, (r, c) => (r * c) % 2 + (r * c) % 3 === 0, (r, c) => ((r * c) % 2 + (r * c) % 3) % 2 === 0, (r, c) => ((r + c) % 2 + (r * c) % 3) % 2 === 0];
+    const essai = m => {
+      const X = M.map(l => l.slice());
+      libres.forEach(([r, c], i) => { X[r][c] = (flux[i] || 0) ^ (MASQ[m](r, c) ? 1 : 0); });
+      const f = bch((0 << 3) | m, 0x537, 10) ^ 0x5412;   // niveau M = 00
+      for (let i = 0; i < 15; i++) {
+        const b = (f >> i) & 1;
+        if (i <= 5) X[i][8] = b; else if (i === 6) X[7][8] = b; else if (i === 7) X[8][8] = b; else if (i === 8) X[8][7] = b; else X[8][14 - i] = b;
+        if (i < 8) X[8][N - 1 - i] = b; else X[N - 15 + i][8] = b;
+      }
+      return X;
+    };
+    const penalite = X => {
+      let p = 0;
+      for (let r = 0; r < N; r++) for (let s = 0; s < 2; s++) { let n = 1; for (let c = 1; c < N; c++) { const a = s ? X[c][r] : X[r][c], b = s ? X[c - 1][r] : X[r][c - 1]; if (a === b) { n++; if (n === 5) p += 3; else if (n > 5) p++; } else n = 1; } }
+      for (let r = 0; r < N - 1; r++) for (let c = 0; c < N - 1; c++) { const x = X[r][c]; if (x === X[r + 1][c] && x === X[r][c + 1] && x === X[r + 1][c + 1]) p += 3; }
+      let noirs = 0; X.forEach(l => l.forEach(x => noirs += x)); p += Math.floor(Math.abs(noirs * 20 / (N * N) - 10)) * 10;
+      return p;
+    };
+    let mieux = null, pm = Infinity;
+    for (let m = 0; m < 8; m++) { const X = essai(m), p = penalite(X); if (p < pm) { pm = p; mieux = X; } }
+    return mieux;
+  }
+  function svg(texte, couleur = '#000') {
+    const X = matrice(texte), N = X.length, q = 2; let d = '';   // marge réduite : le badge est blanc autour
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (X[r][c]) d += `M${c + q} ${r + q}h1v1h-1z`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${N + 2 * q} ${N + 2 * q}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="${couleur}"/></svg>`;
+  }
+  return { matrice, svg };
+})();
+
+/* ---------- données d'un badge : e = élève, p = personnel, f = fondateur ---------- */
+const codeCourt = (p, id) => { let h = 7; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return p + '-' + h.toString(36).toUpperCase().padStart(6, '0').slice(-6); };
+const lienBadge = (t, id) => `${location.href.split('#')[0].split('?')[0].replace(/index\.html$/, '')}#badge=${encodeURIComponent(S.cid + '~' + t + '~' + id)}`;
+function donneesBadge(t, id) {
+  if (!S.c) return null;
+  if (t === 'e') {
+    const e = eleve(id); if (!e) return null; const m = membre(e.enseignantId), ens = m ? nomMembre(m) : e.enseignantNom;
+    return { t, id, nom: e.nom, prenom: e.prenom, photo: e.photo, role: 'Élève', coul: '#0f6b4f', code: e.matricule || codeCourt('E', id), l1: ens ? 'Enseignant : ' + ens : '', l2: e.dateInscription ? 'Inscrit(e) le ' + dateFr(e.dateInscription) : '' };
+  }
+  if (t === 'p') {
+    const m = membre(id); if (!m) return null;
+    return { t, id, nom: m.nom, prenom: m.prenom, photo: m.photo, role: m.fonction || libRole(m.role), coul: '#1f4e8c', code: m.matricule || codeCourt('P', id), l1: m.tel ? 'Tél. ' + m.tel : '', l2: '' };
+  }
+  const f = (S.c.info || {}).fondateur || {};
+  return { t: 'f', id: 'f', nom: f.nom, prenom: f.prenom, photo: f.photo, role: 'Fondateur', coul: '#9a6b12', code: codeCourt('F', S.cid), l1: f.tel ? 'Tél. ' + f.tel : '', l2: '' };
+}
+function monBadge() {
+  if (!S.u || !S.c) return null;
+  if (estEleve()) return donneesBadge('e', S.u.refId);
+  if (estFondateur()) return donneesBadge('f', 'f');
+  return S.u.refId && membre(S.u.refId) ? donneesBadge('p', S.u.refId) : null;
+}
+function htmlBadge(d) {
+  const i = S.c.info || {}, initiales = ((d.prenom || ' ')[0] + (d.nom || ' ')[0]).toUpperCase();
+  return `<div class="bdg" style="--b:${d.coul}">
+    <div class="bdg-h"><img src="${i.logo || LOGO_IQRA}" alt=""><div class="bdg-c">${esc(i.nom || 'IQRA')}</div></div>
+    <div class="bdg-ph">${d.photo ? `<img src="${d.photo}" alt="">` : `<span>${esc(initiales)}</span>`}</div>
+    <div class="bdg-n">${esc(d.prenom || '')}<br><b>${esc(String(d.nom || '').toUpperCase())}</b></div>
+    <div class="bdg-r">${esc(d.role)}</div>
+    <div class="bdg-b"><div class="bdg-t"><div class="bdg-code">${esc(d.code)}</div>${d.l1 ? `<div>${esc(d.l1)}</div>` : ''}${d.l2 ? `<div>${esc(d.l2)}</div>` : ''}</div><div class="bdg-qr">${QR.svg(lienBadge(d.t, d.id))}</div></div>
+    <div class="bdg-p">${i.tel1 ? 'Centre : ' + esc(i.tel1) : esc(i.adresse || 'Plateforme IQRA')}</div></div>`;
+}
+/* impression : planches A4 de 9 badges, à découper */
+function imprimerBadges(liste) {
+  const l = liste.filter(Boolean); if (!l.length) return toast('Aucun badge à imprimer.', 'err');
+  const pages = []; for (let i = 0; i < l.length; i += 9) pages.push(l.slice(i, i + 9));
+  imprimer(pages.map(p => `<div class="planche-bdg">${p.map(htmlBadge).join('')}</div>`).join(''));
+}
+VUES.badge = z => {
+  const d = monBadge();
+  if (!d) { z.innerHTML = '<div class="titre-vue"><h2>Mon badge</h2></div><div class="vide">Aucun badge pour ce compte.</div>'; return; }
+  z.innerHTML = `<div class="titre-vue"><h2>Mon badge</h2></div>
+    <div class="carte" style="text-align:center"><div class="bdg-ecran">${htmlBadge(d)}</div>
+      <button class="btn or plein mt" id="bg-pr">🖨 Imprimer mon badge</button>
+      <p class="aide mt">Imprimez sur du papier épais ou du carton, découpez le long du trait, puis plastifiez si possible. Le code QR permet au centre de vérifier le badge avec un téléphone.</p></div>`;
+  $('#bg-pr', z).onclick = () => imprimerBadges([d]);
+};
+VUES.badges = z => {
+  const ong = S._ongBadges || 'e', q = (S._qBadges || '').toLowerCase(), choix = S._choixBadges || (S._choixBadges = new Set());
+  let l = ong === 'e' ? elevesVisibles(true).filter(e => e.statut !== 'sorti').map(e => donneesBadge('e', e.id))
+    : [donneesBadge('f', 'f')].concat(vals(S.c.personnel).filter(m => m.statut !== 'parti').sort((a, b) => nomMembre(a).localeCompare(nomMembre(b))).map(m => donneesBadge('p', m.id)));
+  l = l.filter(Boolean); const cle = d => d.t + '|' + d.id;
+  const vis = l.filter(d => !q || `${d.prenom} ${d.nom} ${d.code} ${d.role}`.toLowerCase().includes(q));
+  z.innerHTML = `<div class="titre-vue"><h2>Badges du centre</h2></div>
+    <div class="onglets">${[['e', 'Élèves'], ['p', 'Personnel et fondateur']].map(([k, t]) => `<button class="${k === ong ? 'actif' : ''}" data-o="${k}">${t}</button>`).join('')}</div>
+    <div class="carte"><input class="recherche" id="bd-q" placeholder="Rechercher (nom, matricule, fonction)…" value="${esc(S._qBadges || '')}">
+      <div class="flex mt" style="flex-wrap:wrap;gap:6px"><button class="btn petit blanc" id="bd-tout">☑️ Tout sélectionner</button><button class="btn petit blanc" id="bd-rien">Désélectionner</button>
+        <button class="btn or" id="bd-pr">🖨 Imprimer la sélection (${l.filter(d => choix.has(cle(d))).length})</button></div>
+      <p class="aide">Planches A4 de 9 badges (54 × 86 mm), à découper.</p>
+      <div class="liste mt">${vis.map(d => `<label class="item" style="cursor:pointer"><input type="checkbox" data-c="${esc(cle(d))}" ${choix.has(cle(d)) ? 'checked' : ''} style="width:22px;height:22px">${avatar(d.photo, d.nom, d.prenom)}<div class="corps"><div class="nom">${esc((d.prenom || '') + ' ' + (d.nom || ''))}</div><div class="sous">${esc(d.role)} · ${esc(d.code)}</div></div><div class="actions"><button class="btn petit blanc" data-voir="${esc(cle(d))}">👁 Voir</button></div></label>`).join('') || '<div class="vide">Aucun résultat.</div>'}</div></div>`;
+  $$('[data-o]', z).forEach(b => b.onclick = () => { S._ongBadges = b.dataset.o; rendreVue(true); });
+  const qq = $('#bd-q', z); qq.oninput = () => { S._qBadges = qq.value; clearTimeout(S._tBadges); S._tBadges = setTimeout(() => { rendreVue(true); const n = $('#bd-q'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 350); };
+  $$('[data-c]', z).forEach(c => c.onchange = () => { c.checked ? choix.add(c.dataset.c) : choix.delete(c.dataset.c); $('#bd-pr', z).textContent = `🖨 Imprimer la sélection (${l.filter(d => choix.has(cle(d))).length})`; });
+  $('#bd-tout', z).onclick = () => { vis.forEach(d => choix.add(cle(d))); rendreVue(true); };
+  $('#bd-rien', z).onclick = () => { choix.clear(); rendreVue(true); };
+  $('#bd-pr', z).onclick = () => imprimerBadges(l.filter(d => choix.has(cle(d))));
+  $$('[data-voir]', z).forEach(b => b.onclick = ev => { ev.preventDefault(); const [t, id] = b.dataset.voir.split('|'); voirBadge(t, id); });
+};
+function voirBadge(t, id) {
+  const d = donneesBadge(t, id); if (!d) return;
+  const zz = ouvrirModale('🪪 Badge — ' + esc((d.prenom || '') + ' ' + (d.nom || '')), `<div style="text-align:center"><div class="bdg-ecran">${htmlBadge(d)}</div><button class="btn or plein mt" id="vb-pr">🖨 Imprimer ce badge</button></div>`);
+  $('#vb-pr', zz).onclick = () => imprimerBadges([d]);
+}
+
+/* ---------- vérification d'un badge (code QR scanné avec un téléphone) ---------- */
+async function verifierBadge(brut) {
+  const [cid, t, id] = decodeURIComponent(brut).split('~');
+  const continuer = () => { history.replaceState(null, '', location.pathname + location.search); demarrer(); };
+  const R = $('#racine');
+  R.innerHTML = `<div class="landing"><div class="boite" style="text-align:center">${logoHTML()}<p class="aide">Vérification du badge…</p></div></div>`;
+  let info = null, p = null, pauses = null;
+  try {
+    info = await DB.get(`iqra_centres/${cid}/info`, 12000);
+    if (info) p = t === 'e' ? await DB.get(`iqra_centres/${cid}/eleves/${id}`, 12000) : t === 'p' ? await DB.get(`iqra_centres/${cid}/personnel/${id}`, 12000) : info.fondateur;
+    if (t === 'e' && p) pauses = await DB.get(`iqra_centres/${cid}/pauses/${id}`, 12000);
+  } catch (e) { }
+  let etat;
+  if (!info || !p) etat = ['err', '⛔ Badge inconnu : ce titulaire n’existe pas (ou plus) dans IQRA.'];
+  else if (info.bloque) etat = ['err', '⛔ Le centre est suspendu sur la plateforme.'];
+  else if (t === 'e' && p.statut === 'sorti') etat = ['err', '⛔ Cet élève ne fait plus partie du centre.'];
+  else if (t === 'e' && p.statut === 'suspendu') etat = ['att', '⚠️ Élève suspendu par le centre.'];
+  else if (t === 'p' && p.statut === 'parti') etat = ['err', '⛔ Ce membre ne fait plus partie du personnel.'];
+  else {
+    const aujd = new Date().toISOString().slice(0, 10), enPause = t === 'e' && Object.values(pauses || {}).some(x => x && x.statut === 'acceptee' && x.du <= aujd && !(x.repriseLe && String(x.repriseLe).slice(0, 10) <= aujd) && !(x.au && x.au < aujd));
+    etat = enPause ? ['info', '⏸️ Badge valide — élève actuellement en pause.'] : ['ok', '✅ Badge valide'];
+  }
+  const role = !p ? '' : t === 'e' ? 'Élève' : t === 'f' ? 'Fondateur' : (p.fonction || libRole(p.role));
+  R.innerHTML = `<div class="landing"><div class="boite" style="text-align:center">
+    ${info && info.logo ? `<img src="${info.logo}" style="width:64px;height:64px;object-fit:contain;border-radius:12px">` : logoHTML()}
+    <h2 style="margin:8px 0 2px">${esc(info ? info.nom : 'IQRA')}</h2><p class="aide">Vérification d'un badge</p>
+    ${p ? `<div style="margin:12px auto;width:120px;height:140px;border-radius:12px;overflow:hidden;background:#eef3f0;display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:700;color:#0f6b4f">${p.photo ? `<img src="${p.photo}" style="width:100%;height:100%;object-fit:cover">` : esc(((p.prenom || ' ')[0] + (p.nom || ' ')[0]).toUpperCase())}</div>
+      <div style="font-size:20px"><b>${esc((p.prenom || '') + ' ' + String(p.nom || '').toUpperCase())}</b></div><div class="aide">${esc(role)}${t === 'e' && p.matricule ? ' · ' + esc(p.matricule) : ''}</div>` : ''}
+    <div class="alerte ${etat[0]} mt" style="font-size:17px">${etat[1]}</div>
+    <p class="aide">Vérifié le ${new Date().toLocaleString('fr-FR')}</p>
+    <button class="btn plein mt" id="vb-ok">Ouvrir IQRA</button></div></div>`;
+  $('#vb-ok').onclick = continuer;
+}
+
 /* ============================ MENSUALITÉS ============================ */
 function paiementsDe(eid) { return Object.entries((S.c.paiements && S.c.paiements[eid]) || {}).map(([id, p]) => Object.assign({ id, eleveId: eid }, p)).sort((a, b) => (b.date || '').localeCompare(a.date || '')); }
 function tousPaiements() { const r = []; for (const eid in (S.c.paiements || {})) r.push(...paiementsDe(eid)); return r.sort((a, b) => (b.date || '').localeCompare(a.date || '')); }
@@ -5771,12 +6324,14 @@ function payeParMois(eid) {
   for (const p of paiementsDe(eid)) { if (p.annule) continue; for (const l of (p.lignes || [])) if (l.type === 'mensualite' && l.mois) m[l.mois] = (m[l.mois] || 0) + num(l.montant); }
   return m;
 }
-function moisFacturables(e, jusqua = moisCle()) {
+function moisFacturablesBruts(e, jusqua = moisCle()) {
   const debut = (e.dateInscription || auj()).slice(0, 7);
   let fin = jusqua;
   if (e.statut === 'sorti' && e.statutLe) fin = e.statutLe.slice(0, 7) < fin ? e.statutLe.slice(0, 7) : fin;
   return moisEntre(debut, fin);
 }
+/* les mois entièrement en pause (élève inactif) ne sont pas facturés */
+function moisFacturables(e, jusqua = moisCle()) { return moisFacturablesBruts(e, jusqua).filter(k => !moisEnPause(e, k)); }
 function situationEleve(e, jusqua = moisCle()) {
   const paye = payeParMois(e.id), m = num(e.mensualite);
   const mois = moisFacturables(e, jusqua).map(k => ({ mois: k, du: m, paye: paye[k] || 0, reste: Math.max(0, m - (paye[k] || 0)) }));
@@ -5788,7 +6343,7 @@ function situationMois(mc) {
   let reste = 0, nb = 0;
   for (const e of vals(S.c.eleves)) {
     if (e.statut === 'sorti' || num(e.mensualite) <= 0) continue;
-    if ((e.dateInscription || '').slice(0, 7) > mc) continue;
+    if ((e.dateInscription || '').slice(0, 7) > mc || moisEnPause(e, mc)) continue;
     const r = Math.max(0, num(e.mensualite) - (payeParMois(e.id)[mc] || 0));
     if (r > 0) { reste += r; nb++; }
   }
@@ -5814,12 +6369,15 @@ async function encaisser(e, lignes, mode, motif, dateIso) {
 }
 
 VUES.mensualites = z => {
-  const ong = S._ongMens || 'encaisser';
+  const ong = S._ongMens || 'encaisser', nDem = pausesDemandees().length;
   z.innerHTML = `<div class="titre-vue"><h2>Mensualités</h2></div>
-    <div class="onglets">${[['encaisser', 'Encaisser'], ['situation', 'Situation du mois'], ['recus', 'Reçus délivrés']].map(([k, l]) => `<button class="${k === ong ? 'actif' : ''}" onclick="S._ongMens='${k}';rendreVue(true)">${l}</button>`).join('')}</div><div id="mn"></div>`;
+    <div class="onglets">${[['encaisser', 'Encaisser'], ['situation', 'Situation du mois'], ['dettes', 'Dettes'], ['pauses', `Pauses${nDem ? ' (' + nDem + ')' : ''}`], ['recus', 'Reçus délivrés']].concat(estFondateur() ? [['regles', 'Réglages']] : []).map(([k, l]) => `<button class="${k === ong ? 'actif' : ''}" onclick="S._ongMens='${k}';rendreVue(true)">${l}</button>`).join('')}</div><div id="mn"></div>`;
   const zz = $('#mn', z);
   if (ong === 'encaisser') vueEncaisser(zz);
   else if (ong === 'situation') vueSituation(zz);
+  else if (ong === 'dettes') vueDettes(zz);
+  else if (ong === 'pauses') vuePauses(zz);
+  else if (ong === 'regles' && estFondateur()) vueReglesMensualite(zz);
   else vueRecus(zz);
 };
 function vueEncaisser(zz) {
@@ -5837,11 +6395,11 @@ function vueEncaisser(zz) {
       ${sit.reste > 0 ? `<div class="alerte err mt">Arriérés jusqu'à ${moisLib(mc)} : <b>${argent(sit.reste)}</b> (${sit.mois.filter(x => x.reste > 0).map(x => moisLib(x.mois)).join(', ')})</div>` : '<div class="alerte ok mt">Mensualités à jour.</div>'}</div>
     <div class="carte"><div class="entre"><h3 class="mb0">Mois à payer</h3><div class="flex"><button class="btn petit blanc" id="an-m">◀</button><b>${an}</b><button class="btn petit blanc" id="an-p">▶</button></div></div>
       <div class="mois mt">${MOIS.map((m, i) => {
-        const k = an + '-' + pad(i + 1), avant = k < debut, paye = sit.paye[k] || 0, du = num(e.mensualite);
-        const cl = avant ? 'na' : paye >= du && du > 0 ? 'paye' : paye > 0 ? 'partiel' : k <= mc ? 'du' : '';
-        return `<button data-m="${k}" class="${cl} ${choix.has(k) ? 'sel' : ''}" ${avant || (paye >= du && du > 0) ? 'disabled' : ''}>${m.slice(0, 4)}.<br><small>${avant ? '—' : paye >= du ? 'payé' : paye > 0 ? 'reste ' + Math.round(du - paye).toLocaleString('fr-FR') : k <= mc ? 'dû' : 'avance'}</small></button>`;
+        const k = an + '-' + pad(i + 1), avant = k < debut, paye = sit.paye[k] || 0, du = num(e.mensualite), pz = !avant && paye < du && moisEnPause(e, k);
+        const cl = avant ? 'na' : paye >= du && du > 0 ? 'paye' : paye > 0 ? 'partiel' : pz ? 'pause' : k <= mc ? 'du' : '';
+        return `<button data-m="${k}" class="${cl} ${choix.has(k) ? 'sel' : ''}" ${avant || pz || (paye >= du && du > 0) ? 'disabled' : ''}>${m.slice(0, 4)}.<br><small>${avant ? '—' : paye >= du ? 'payé' : paye > 0 ? 'reste ' + Math.round(du - paye).toLocaleString('fr-FR') : pz ? 'pause' : k <= mc ? 'dû' : 'avance'}</small></button>`;
       }).join('')}</div>
-      <p class="aide">Vert : payé · orange : partiel · rouge : dû · blanc : paiement d'avance. Touchez les mois à encaisser.</p>
+      <p class="aide">Vert : payé · orange : partiel · rouge : dû · bleu : pause (non facturé) · blanc : paiement d'avance. Touchez les mois à encaisser.</p>
       <div id="enc-f" class="grille mt">
         <div class="champ"><label>Montant reçu (${devise()})</label><input name="montant" inputmode="numeric" id="enc-mt"></div>
         <div class="champ"><label>Mode de paiement</label><select name="mode">${optionsHTML(P().modesPaiement.map(m => [m, m]), 'Espèces')}</select></div>
@@ -5879,7 +6437,7 @@ function vueEncaisser(zz) {
 }
 function vueSituation(zz) {
   const mc = S._moisSit || moisCle();
-  const l = elevesVisibles(true).filter(e => e.statut !== 'sorti' && (e.dateInscription || '').slice(0, 7) <= mc);
+  const l = elevesVisibles(true).filter(e => e.statut !== 'sorti' && (e.dateInscription || '').slice(0, 7) <= mc && !moisEnPause(e, mc));
   const lignes = l.map(e => { const p = payeParMois(e.id)[mc] || 0, du = num(e.mensualite); return { e, p, du, r: Math.max(0, du - p) }; });
   const tDu = lignes.reduce((s, x) => s + x.du, 0), tP = lignes.reduce((s, x) => s + Math.min(x.p, x.du), 0), deb = lignes.filter(x => x.r > 0);
   zz.innerHTML = `<div class="flex" style="margin-bottom:10px"><input type="month" class="recherche" style="max-width:200px" id="sit-m" value="${mc}"><button class="btn blanc" id="sit-pr">🖨 Liste des impayés</button></div>
@@ -5924,23 +6482,34 @@ function afficherRecu(p, e) {
   $('#rc-pr', z).onclick = () => imprimer(`<div class="doc">${htmlRecu(p, e, 'EXEMPLAIRE CENTRE')}<div class="coupe">✂ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -</div>${htmlRecu(p, e, 'EXEMPLAIRE PARENT')}</div>`);
 }
 function htmlPaiementsEleve(e, staff) {
-  const s = situationEleve(e), l = paiementsDe(e.id);
-  return `${s.reste > 0 ? `<div class="alerte err">Reste à payer à ce jour : <b>${argent(s.reste)}</b> — ${s.mois.filter(x => x.reste > 0).map(x => moisLib(x.mois) + ' (' + argent(x.reste) + ')').join(', ')}</div>` : '<div class="alerte ok">Mensualités à jour.</div>'}
-    ${staff && peut('mensualites') ? `<button class="btn or" onclick="fermerToutes();S._eleveEnc='${e.id}';S._moisEnc=[];S._ongMens='encaisser';aller('mensualites')">💳 Encaisser</button>` : ''}
+  const l = paiementsDe(e.id), pz = pauseEnCours(e.id), R = REGLES(), bl = blocageEleve(e.id);
+  return `${htmlDetteEleve(e, staff)}
+    ${staff ? `<div class="flex mt" style="flex-wrap:wrap;gap:6px">${peut('mensualites') ? `<button class="btn or" onclick="fermerToutes();S._eleveEnc='${e.id}';S._moisEnc=[];S._ongMens='encaisser';aller('mensualites')">💳 Encaisser</button>
+      ${pz ? `<button class="btn blanc" onclick="fermerToutes();formulaireReprise('${e.id}','${pz.id}')">▶️ Reprise (en pause depuis le ${dateFr(pz.du)})</button>` : `<button class="btn blanc" onclick="fermerToutes();formulairePause('${e.id}',false)">⏸️ Mettre en pause (inactif)</button>`}` : ''}
+      ${estFondateur() ? ((R.bloques || {})[e.id] ? `<button class="btn blanc" onclick="fermerToutes();basculerBlocage('${e.id}',false)">🔓 Débloquer</button>` : !bl && situationEleve(e).reste > 0 ? `<button class="btn rouge" onclick="fermerToutes();basculerBlocage('${e.id}',true)">🔒 Bloquer jusqu'au paiement</button>` : '') + `<button class="btn blanc" onclick="fermerToutes();basculerExemption('${e.id}')">${(R.exemptes || {})[e.id] ? 'Peut être bloqué' : 'Ne jamais bloquer'}</button>` : ''}</div>
+      ${bl ? '<div class="alerte err mt">🔒 Cet élève est bloqué : il ne voit plus que ses paiements.</div>' : ''}${pausesDe(e.id).filter(p => p.statut === 'acceptee').length ? `<p class="aide mt">Pauses : ${pausesDe(e.id).filter(p => p.statut === 'acceptee').map(p => esc(libPause(p)) + (p.repriseLe ? ' (reprise le ' + dateFr(p.repriseLe) + ')' : '')).join(' · ')}</p>` : ''}` : ''}
     <div class="liste mt">${l.map(p => `<div class="item"><div class="corps"><div class="nom">${esc(p.recuNo)} ${p.annule ? '<span class="badge rouge">Annulé</span>' : ''}</div><div class="sous">${dateFr(p.date)} · ${esc((p.lignes || []).map(x => x.lib).join(', '))}</div></div><b>${argent(p.total)}</b><button class="btn petit blanc" onclick="afficherRecu(paiementsDe('${e.id}').find(x=>x.id==='${p.id}'),eleve('${e.id}'))">Reçu</button></div>`).join('') || '<div class="vide">Aucun paiement enregistré.</div>'}</div>`;
 }
-VUES.e_paiements = z => { const e = moi(); z.innerHTML = `<div class="titre-vue"><h2>Mes paiements</h2></div><div class="carte">Mensualité : <b>${argent(e.mensualite)}</b></div>${htmlPaiementsEleve(e, false)}`; };
+VUES.e_paiements = z => {
+  const e = moi(), enLigne = htmlPaiementEleve(e.id), r = restrictionEleve(e.id);   // paiement en ligne de la mensualité (Coran et formations), si le centre l'a activé
+  z.innerHTML = `<div class="titre-vue"><h2>Mes paiements</h2></div>${htmlRepriseEleve(e.id)}
+    ${r && r.type === 'impaye' ? `<div class="alerte err">🔒 Votre accès est suspendu jusqu'au paiement de ${argent(r.reste)}.</div>` : ''}
+    ${enLigne || `<div class="carte">Mensualité : <b>${argent(e.mensualite)}</b> — elle couvre l'apprentissage du Coran et toutes les formations.</div>`}${htmlPaiementsEleve(e, false)}${htmlPausesEleve(e.id)}`;
+  brancherRepriseEleve(z, e.id); brancherPausesEleve(z, e.id);
+  $$('[data-payer]', z).forEach(b => b.onclick = () => ouvrirPaiementFormation(e.id));
+  $$('[data-video-pf]', z).forEach(b => b.onclick = () => voirVideoAide('paiement'));
+};
 
 /* ============================ PERSONNEL ============================ */
 VUES.personnel = z => {
   const l = vals(S.c.personnel).sort((a, b) => (a.statut === 'parti') - (b.statut === 'parti') || nomMembre(a).localeCompare(nomMembre(b)));
   const f = S.c.info.fondateur || {};
   z.innerHTML = `<div class="titre-vue"><h2>Personnel</h2><button class="btn" onclick="formMembre()">+ Ajouter un membre</button></div>
-    <div class="item" style="border-color:var(--or);background:#fffbf0"><div class="avatar">${f.photo ? `<img src="${f.photo}">` : '👑'}</div><div class="corps"><div class="nom">${esc((f.prenom || '') + ' ' + (f.nom || ''))} <span class="badge or">Fondateur</span></div><div class="sous">${esc(f.tel || '')} · identifiant ${esc(f.login || '')}</div></div>${estFondateur() ? `<button class="btn petit blanc" onclick="formFondateur()">Modifier</button>` : ''}</div>
+    <div class="item" style="border-color:var(--or);background:#fffbf0"><div class="avatar">${f.photo ? `<img src="${f.photo}">` : '👑'}</div><div class="corps"><div class="nom">${esc((f.prenom || '') + ' ' + (f.nom || ''))} <span class="badge or">Fondateur</span></div><div class="sous">${esc(f.tel || '')} · identifiant ${esc(f.login || '')}</div></div><div class="actions">${peut('inscriptions') ? `<button class="btn petit blanc" onclick="voirBadge('f','f')" title="Badge">🪪</button>` : ''}${estFondateur() ? `<button class="btn petit blanc" onclick="formFondateur()">Modifier</button>` : ''}</div></div>
     <div class="liste mt">${l.map(m => { const c = m.login && S.c.comptes && S.c.comptes[m.login]; const nbE = vals(S.c.eleves).filter(e => e.enseignantId === m.id && e.statut !== 'sorti').length; return `<div class="item" style="${m.statut === 'parti' ? 'opacity:.55' : ''}">${avatar(m.photo, m.nom, m.prenom)}<div class="corps"><div class="nom">${esc(nomMembre(m))} ${m.statut === 'parti' ? '<span class="badge gris">Parti</span>' : ''}</div>
       <div class="sous">${esc(m.fonction || libRole(m.role))} · ${esc(m.tel || '')} · salaire ${argent(m.salaire)}${nbE ? ' · ' + nbE + ' élève(s)' : ''}</div>
       <div class="sous">${c ? `Compte : ${esc(m.login)} ${c.actif === false ? '<span class="badge rouge">désactivé</span>' : '<span class="badge">actif</span>'}` : 'Sans accès à l’application'}</div></div>
-      <div class="actions"><button class="btn petit" onclick="formMembre('${m.id}')">Modifier</button></div></div>`; }).join('') || '<div class="vide">Aucun membre du personnel.</div>'}</div>`;
+      <div class="actions"><button class="btn petit blanc" onclick="voirBadge('p','${m.id}')" title="Badge">🪪</button><button class="btn petit" onclick="formMembre('${m.id}')">Modifier</button></div></div>`; }).join('') || '<div class="vide">Aucun membre du personnel.</div>'}</div>`;
 };
 function formFondateur() {
   const f = S.c.info.fondateur || {};
@@ -6242,6 +6811,8 @@ async function demarrer() {
     $('#racine').innerHTML = `<div class="landing"><div class="boite">${logoHTML()}<div class="alerte err mt">Impossible de joindre le service. Vérifiez la connexion Internet.</div><button class="btn plein" onclick="location.reload()">Réessayer</button></div></div>`;
     return;
   }
+  const hb = location.hash.match(/^#badge=(.+)$/);
+  if (hb) return verifierBadge(hb[1]);       // code QR d'un badge scanné
   if (sess && sess.cid && sess.login) {
     try {
       const ms = eleveMemo ? 9000 : 15000;

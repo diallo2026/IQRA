@@ -1,4 +1,4 @@
-IQRA — Apprendre le Coran en Ligne (version 2026.12.19-2)
+IQRA — Apprendre le Coran en Ligne (version 2026.12.19-3)
 ==========================================================
 
 Base de données : Firebase Realtime Database, projet « iqra-f7c12 »
@@ -281,3 +281,65 @@ effacée à la fin de chaque appel (aucune règle nouvelle n'est nécessaire).
 7. Vidéo d'aide « Appels et leçons vocales » (iqra-appels.mp4 et iqra-appels.jpg dans videos/).
 8. À déposer sur GitHub : index.html, sw.js, poesie.js (nouveau, à côté de index.html),
    et les 2 fichiers de la vidéo dans videos/. (livres.json reste celui de la version précédente.)
+
+
+NOUVEAUTÉS DE LA VERSION 2026.12.19-3
+-------------------------------------
+Aucun changement des règles de la base. Les données déjà enregistrées ne sont pas modifiées.
+Nouveaux nœuds dans iqra_centres/<centre> : regles (blocage, exemptions), pauses (absences).
+
+1. Un seul paiement pour tout IQRA (le Coran et toutes les formations)
+   - Il n'y a plus de paiement par programme. La MENSUALITÉ de l'élève (sur sa fiche, ou la
+     mensualité par défaut des Paramètres) couvre l'apprentissage du Coran ET tous les
+     programmes de formation.
+   - Formations → Paiements : le fondateur choisit ce que couvre chaque paiement : 1 mois,
+     2 mois, 3 mois (trimestre), 6 mois (semestre), 9 mois (année scolaire) ou 12 mois.
+   - L'élève paie une seule fois (Orange Money, MTN MoMo… + preuve) depuis « Mes formations »
+     ou « Mes paiements ». Il peut aussi régler les mois précédents non payés (case à cocher).
+   - À la validation, les mois payés sont enregistrés comme ses mensualités : reçu numéroté,
+     module Mensualités, caisse « Mensualités ». Tous les programmes s'ouvrent.
+   - Les paiements « par programme » ou « par mois de formation » déjà validés restent valables.
+   - Fiche « Formations » d'un élève : une seule ligne « Mensualité » et un bouton « Encaisser »
+     qui ouvre l'encaissement des mensualités (espèces au centre).
+2. Bloquer les élèves qui n'ont pas payé (Mensualités → Réglages, fondateur)
+   - « Bloquer automatiquement les élèves en retard de paiement », avec un délai en début de
+     mois (dès le 1er, ou jusqu'au 3, 5, 7, 10, 15, 20, 25 du mois) et le choix : toute dette, ou
+     seulement le mois en cours. IQRA indique combien d'élèves seraient bloqués aujourd'hui.
+   - Un élève bloqué ne voit plus que : Mon accès (sa dette, payer en ligne, appeler ou écrire
+     au centre), Mes paiements, Mon profil, Mon badge, Mon compagnon et les vidéos d'aide.
+     Il est débloqué dès que son paiement est validé ou encaissé.
+   - Mensualités → Dettes : « 🔒 Bloquer jusqu'au paiement » un élève précis (même si le blocage
+     général est coupé), « 🔓 Débloquer », ou « Ne jamais bloquer » (élève exempté).
+3. Élève inactif (pause) : sa mensualité n'est plus comptée
+   - Fiche élève → Paiements → « ⏸️ Mettre en pause (inactif) », ou Mensualités → Pauses.
+   - Les mois ENTIERS de pause ne sont pas facturés ; le mois du départ et celui de la reprise
+     restent dus. Dans l'encaissement, ces mois apparaissent en bleu « pause ».
+   - Un élève en pause ne voit plus ses leçons ni ses formations ; il peut reprendre lui-même
+     (« ▶️ Je reprends aujourd'hui ») ou le centre enregistre la reprise (« ▶️ Reprise »).
+4. L'élève déclare ses absences (Mes paiements → « Mes absences et pauses »)
+   - Début, date de reprise (ou « je ne connais pas encore la date »), motif. Le fondateur la
+     valide (Demandes des élèves, ou Mensualités → Pauses) ; il peut aussi choisir qu'elle soit
+     acceptée automatiquement (Mensualités → Réglages).
+5. Message de reprise
+   - À la reprise, l'élève reçoit le message « Reprise au centre » : il a repris le …, et sa
+     mensualité est de nouveau comptée à partir du mois de la reprise. Le message reste affiché
+     (Ma leçon du jour, Mes paiements) jusqu'à « J'ai compris ». Quand la reprise est enregistrée
+     par le centre, une notification part aussi sur le téléphone (élèves qui ont activé les
+     rappels « application fermée ») ; le centre peut prévenir le parent sur WhatsApp.
+6. Suivi des dettes
+   - Élève : « Mes paiements » montre sa dette mois par mois (reste à payer, total, paiements en
+     vérification) ; l'écran « Accès suspendu » la montre aussi.
+   - Centre : Mensualités → Dettes : total des dettes, élèves en retard, bloqués ; pour chacun,
+     les mois non payés, le total, « Encaisser », « WhatsApp parent », blocage ; impression de la
+     liste. La fiche de l'élève (onglet Paiements) montre la même situation.
+   - Liste des élèves : nouveaux filtres « En pause (inactifs) » et « Bloqués (impayés) ».
+7. Badges (élèves, personnel, fondateur)
+   - Chacun voit son badge dans « Mon badge » (menu) et peut l'imprimer.
+   - « Badges du centre » (fondateur et personnel chargé des inscriptions) : élèves, personnel
+     et fondateur ; cocher, puis « Imprimer la sélection » : planches A4 de 9 badges à découper
+     (54 × 86 mm, format carte). Bouton « 🪪 Badge » aussi sur la fiche élève et dans le Personnel.
+   - Le badge porte la photo, le nom, le rôle, le matricule, le centre, son téléphone et un
+     code QR. Scanné avec un téléphone, le code ouvre IQRA sur une page de vérification :
+     « ✅ Badge valide », ou l'élève en pause, sorti, suspendu, le membre parti.
+8. À déposer sur GitHub : index.html et sw.js (les autres fichiers ne changent pas).
+
