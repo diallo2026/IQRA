@@ -23,7 +23,9 @@ async function preparer(env) {
   await env.DB.batch([
     env.DB.prepare('CREATE TABLE IF NOT EXISTS abonnes (endpoint TEXT PRIMARY KEY, quand TEXT NOT NULL, prochain INTEGER, maj INTEGER)'),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS abonnes_prochain ON abonnes(prochain)'),
-    env.DB.prepare('CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT)')
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS appelables (endpoint TEXT PRIMARY KEY, ident TEXT NOT NULL, maj INTEGER)'),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS appelables_ident ON appelables(ident)')
   ]);
   basePrete = true;
 }
@@ -185,6 +187,37 @@ async function relaisFichier(req, url, cors) {
   return new Response(r.body, { status: r.status, headers: s });
 }
 
+/* ---------- Appels et leçons vocales ----------
+   /sonner : fait sonner les téléphones des élèves appelés (signal vide : le téléphone lit l'appel dans IQRA).
+   /turn   : relais d'appels (TURN) de Cloudflare, pour les réseaux mobiles qui bloquent les appels directs.
+             À activer une fois : Cloudflare → Realtime → TURN Server → Create, puis dans ce Worker :
+             Settings → Variables and Secrets : TURN_KEY_ID et TURN_KEY_API_TOKEN (Secret). */
+async function sonner(env, idents) {
+  const l = Array.from(new Set((idents || []).map(String).filter(x => /^[\w-]{1,80}:[\w-]{1,80}$/.test(x)))).slice(0, 60);
+  if (!l.length) return 0;
+  const { results } = await env.DB.prepare(`SELECT endpoint FROM appelables WHERE ident IN (${l.map(() => '?').join(',')}) LIMIT 200`).bind(...l).all();
+  if (!results || !results.length) return 0;
+  const cles = await clesVapid(env), cache = {}, sup = []; let n = 0;
+  for (const r of results) {
+    try {
+      const t = await jeton(env, cles, new URL(r.endpoint).origin, cache);
+      const rep = await fetch(r.endpoint, { method: 'POST', headers: { TTL: '60', Urgency: 'high', Authorization: `vapid t=${t}, k=${cles.pub}` }, body: '' });
+      if (rep.status === 404 || rep.status === 410) sup.push(env.DB.prepare('DELETE FROM appelables WHERE endpoint = ?').bind(r.endpoint)); else if (rep.ok) n++;
+    } catch (e) { }
+  }
+  if (sup.length) await env.DB.batch(sup);
+  return n;
+}
+async function relaisAppels(env) {
+  if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return { iceServers: [] };
+  const base = `https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/`, h = { Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, 'Content-Type': 'application/json' }, corps = JSON.stringify({ ttl: 43200 });
+  let r = await fetch(base + 'generate-ice-servers', { method: 'POST', headers: h, body: corps });
+  if (r.ok) { const d = await r.json(); return { iceServers: Array.isArray(d.iceServers) ? d.iceServers : [d.iceServers] }; }
+  r = await fetch(base + 'generate', { method: 'POST', headers: h, body: corps });
+  if (r.ok) { const d = await r.json(); return { iceServers: Array.isArray(d.iceServers) ? d.iceServers : [d.iceServers] }; }
+  return { iceServers: [] };
+}
+
 function entetes(req) {
   const o = req.headers.get('Origin') || '';
   const ok = ORIGINES.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
@@ -200,6 +233,7 @@ export default {
     /* cours des savants : n'utilisent pas la base des rappels */
     if (req.method === 'GET' && url.pathname === '/source') return reponseSource(req, url, cors, ctx);
     if (req.method === 'GET' && url.pathname === '/fichier') { try { return await relaisFichier(req, url, cors); } catch (e) { return new Response('fichier indisponible', { status: 502, headers: cors }); } }
+    if (req.method === 'POST' && url.pathname === '/turn') { try { return json(await relaisAppels(env)); } catch (e) { return json({ iceServers: [] }); } }
     try {
       await preparer(env);
       if (url.pathname === '/' || url.pathname === '') return json({ service: 'Rappels IQRA', ok: true, abonnes: (await env.DB.prepare('SELECT COUNT(*) AS n FROM abonnes').first()).n });
@@ -210,13 +244,17 @@ export default {
         const quand = Array.from(new Set((Array.isArray(d.quand) ? d.quand : []).map(Number).filter(t => Number.isFinite(t) && t > now - 60000 && t < now + 16 * 864e5))).sort((a, b) => a - b).slice(0, 300);
         await env.DB.prepare('INSERT INTO abonnes (endpoint, quand, prochain, maj) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(endpoint) DO UPDATE SET quand = ?2, prochain = ?3, maj = ?4')
           .bind(ab.endpoint, JSON.stringify(quand), quand.length ? quand[0] : null, now).run();
+        const ident = String(d.ident || '');   // élève joignable pour les appels : « centre:élève »
+        if (/^[\w-]{1,80}:[\w-]{1,80}$/.test(ident)) await env.DB.prepare('INSERT OR REPLACE INTO appelables (endpoint, ident, maj) VALUES (?, ?, ?)').bind(ab.endpoint, ident, now).run();
+        else await env.DB.prepare('DELETE FROM appelables WHERE endpoint = ?').bind(ab.endpoint).run();
         return json({ ok: true, rappels: quand.length });
       }
       if (req.method === 'POST' && url.pathname === '/desabonner') {
         const d = await req.json();
-        if (adresseValide(d.endpoint)) await env.DB.prepare('DELETE FROM abonnes WHERE endpoint = ?').bind(d.endpoint).run();
+        if (adresseValide(d.endpoint)) await env.DB.batch([env.DB.prepare('DELETE FROM abonnes WHERE endpoint = ?').bind(d.endpoint), env.DB.prepare('DELETE FROM appelables WHERE endpoint = ?').bind(d.endpoint)]);
         return json({ ok: true });
       }
+      if (req.method === 'POST' && url.pathname === '/sonner') { const d = await req.json(); return json({ ok: true, envoyes: await sonner(env, d.idents) }); }
       return json({ erreur: 'introuvable' }, 404);
     } catch (e) {
       return json({ erreur: e.message === 'BASE' ? 'Base D1 non reliée : ajoutez la liaison « DB » dans les réglages du Worker.' : 'Service momentanément indisponible.' }, 500);

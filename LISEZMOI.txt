@@ -1,4 +1,4 @@
-IQRA — Apprendre le Coran en Ligne (version 2026.12.19-1)
+IQRA — Apprendre le Coran en Ligne (version 2026.12.19-2)
 ==========================================================
 
 Base de données : Firebase Realtime Database, projet « iqra-f7c12 »
@@ -13,6 +13,8 @@ Fichiers à déployer ensemble (Firebase Hosting ou tout hébergement HTTPS) :
   videos/ : les vidéos d'aide et leurs affiches (Démo de la page de connexion
             et menu « Vidéos d'aide »)
   livres.json : le texte intégral des livres des formations (lus et imprimés dans IQRA),
+            à déposer à côté de index.html
+  poesie.js : l'atelier de poésie (moteur métrique, cours et vers de DIWÂN – ديوان),
             à déposer à côté de index.html
   (le lecteur de livres PDF, PDF.js — licence Apache 2.0 — est chargé depuis cdnjs ;
    il peut aussi être déposé dans un dossier lib/ : pdf.min.js et pdf.worker.min.js)
@@ -213,3 +215,69 @@ eleves/<élève>/notes et suivis/<programme>/{ecoute, jour, revus, memo}.
 9. À déposer sur GitHub : index.html, sw.js, livres.json (nouveau, à côté de index.html),
    et les 4 fichiers des vidéos dans videos/. Le texte des livres vient du projet libre
    « Riwāq al-Mutūn » (licence MIT) ; les livres PDF sont lus depuis archive.org.
+
+
+NOUVEAUTÉS DE LA VERSION 2026.12.19-2
+-------------------------------------
+Aucun changement des règles de la base. Les données déjà enregistrées ne sont pas modifiées.
+Nouveaux nœuds dans iqra_centres/<centre> : leconsVoix, appels, signaux, poesie.
+La mise en relation des appareils pendant un appel passe par iqra_audio/<centre>/_appels/<appel>,
+effacée à la fin de chaque appel (aucune règle nouvelle n'est nécessaire).
+
+1. Canaux de paiement des formations (corrigé)
+   Formations → Paiements → « ➕ Ajouter un canal de paiement » : une fenêtre s'ouvre (opérateur,
+   numéro, titulaire, code) et le canal est ENREGISTRÉ dès « Enregistrer ce canal ». Chaque canal
+   se modifie (✏️) ou se retire (✕). Avant, le canal n'était gardé qu'après le bouton
+   « Enregistrer » du bas de la page : s'il n'était pas touché, rien n'était gardé.
+   L'onglet Réglages a aussi un raccourci « Ouvrir les paiements ».
+2. Installation immédiate
+   Le service worker est enregistré dès l'ouverture du lien et l'invitation du navigateur est
+   retenue même si elle arrive avant la fin du chargement. La fenêtre « Installer IQRA » s'ouvre
+   aussitôt, et un bouton « 📲 Installer IQRA sur cet appareil » reste sur la page d'accueil.
+   Si le navigateur n'est pas encore prêt, IQRA attend quelques secondes après le toucher, puis
+   montre la marche à suivre (Chrome, Samsung Internet, iPhone).
+3. Leçon vocale (menu « Appels et leçons vocales », ou 🎙️ dans la liste des élèves)
+   Le fondateur ou l'enseignant enregistre sa voix (récitation ou explication, 15 min au plus)
+   et l'envoie à un ou plusieurs élèves : avec leur prochaine leçon du Coran (IQRA la crée selon
+   leur programme, même hors jour d'apprentissage, ou la joint à la leçon en cours), ou comme
+   leçon libre (tajwîd, invocation, conseil, poème). L'élève la trouve dans « Ma leçon du jour »
+   (« La voix de votre enseignant »), avec un compteur dans le menu.
+4. Appels audio et vidéo, seul à seul ou en groupe (classe en direct)
+   - « Appels et leçons vocales » : cochez un ou plusieurs élèves, puis « Appel audio » ou
+     « Appel vidéo » (ou 📞 dans la liste des élèves). Le téléphone de l'élève sonne dans IQRA ;
+     il répond ou refuse. Un élève absent peut rejoindre l'appel tant qu'il dure (bandeau en haut).
+   - Pendant l'appel, le maître peut : couper ou rendre le micro d'un élève, le mettre en avant
+     (sa vidéo est montrée à tous), enregistrer sa récitation (elle arrive dans « Corrections »,
+     prête à être corrigée), le retirer, relancer la sonnerie des absents, écrire dans la
+     discussion. L'élève peut lever la main, couper son micro, sa caméra, changer de caméra.
+   - L'appel se réduit en pastille verte pour continuer à utiliser IQRA.
+   - Chacun est relié au maître et le téléphone du maître mélange les voix : tout le monde
+     s'entend, avec une seule liaison par élève (léger pour les réseaux mobiles). En vidéo,
+     l'image se règle plus légère quand il y a beaucoup d'élèves ; en grand groupe sur réseau
+     mobile, préférez l'appel audio.
+   - Sonnerie même IQRA fermée : pour les élèves qui ont activé les rappels « application
+     fermée » (Mon compagnon), après la mise à jour du service Cloudflare (point 6).
+5. Atelier de poésie (منهج ديوان) — menu « Atelier de poésie » (élèves quand les formations et
+   le programme Poésie sont actifs ; fondateur et enseignants), et depuis le programme Poésie.
+   C'est le système de poésie de DIWÂN, repris tel quel (fichier poesie.js) :
+   - Analyser un vers : تقطيع, بحر, تفاعيل, زحافات et علل, verdict (صحيح / مكسور), mot exact de
+     l'erreur, schéma attendu, propositions de correction, explication en français et en arabe.
+     Clavier des voyelles intégré ; mètre visé au choix.
+   - Les 16 mètres : clé du mètre, pieds, définition, usage, règles, formes, vers attribués.
+   - Cours d'arûd (10) et de qâfiya (4), avec exemples et questions.
+   - Exercices : reconnaître le mètre d'un vers attesté, avec sa scansion.
+   - L'élève envoie un vers à son enseignant ; l'enseignant le voit (« Vers des élèves »),
+     l'analyse et répond ; l'élève lit la réponse dans « Mes vers ».
+   Le moteur est à règles explicites, sans IA : il n'invente ni règle ni référence.
+6. Service Cloudflare « iqra-rappels » : remettez le nouveau iqra-rappels.js (Edit code →
+   coller → Deploy). Il ajoute la sonnerie des appels (/sonner) et le relais d'appels (/turn).
+   Relais d'appels (conseillé pour les réseaux mobiles qui bloquent les appels directs) :
+     a. Tableau de bord Cloudflare → Realtime (ou Calls) → TURN Server → Create : notez
+        le « Turn Token ID » et l'« API Token ».
+     b. Worker iqra-rappels → Settings → Variables and Secrets → Add :
+        TURN_KEY_ID = le Token ID, puis TURN_KEY_API_TOKEN = l'API Token (type Secret) → Deploy.
+     Sans ce relais, les appels passent directement d'un téléphone à l'autre, ce qui marche sur
+     la plupart des réseaux (Wi-Fi, 4G), mais peut échouer derrière certains réseaux d'entreprise.
+7. Vidéo d'aide « Appels et leçons vocales » (iqra-appels.mp4 et iqra-appels.jpg dans videos/).
+8. À déposer sur GitHub : index.html, sw.js, poesie.js (nouveau, à côté de index.html),
+   et les 2 fichiers de la vidéo dans videos/. (livres.json reste celui de la version précédente.)

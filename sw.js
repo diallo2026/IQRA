@@ -1,5 +1,5 @@
 /* IQRA — service worker. Incrémenter CACHE_VERSION à chaque livraison. */
-const CACHE_VERSION = 'iqra-v16-20261219';
+const CACHE_VERSION = 'iqra-v17-20261219';
 const CACHE_EXT = 'iqra-ext-v1';                         // bibliothèques Firebase et polices : gardées hors connexion
 const COQUILLE = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon-maskable-192.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'favicon.png'];
 // Messages vocaux des rappels (voix off naturelle) : disponibles même sans Internet
@@ -60,13 +60,31 @@ async function rappelsDus() {
   }
   await kv('rappels_vus', vus.concat(dus.map(x => x.id + '@' + x.at)).slice(-300));
 }
-self.addEventListener('push', e => { e.waitUntil(rappelsDus()); });
+/* Appel ou leçon vocale qui arrive : le service envoie un signal vide ; on lit ici le signal de l'élève
+   dans la base (iqra_centres/<centre>/signaux/<élève>), puis on montre la sonnerie ou la nouvelle leçon. */
+async function signalRecu() {
+  const p = await kv('rappels_push'); if (!p || !p.db || !p.cid || !p.eid) return false;
+  let s = null; try { const r = await fetch(`${p.db}/iqra_centres/${encodeURIComponent(p.cid)}/signaux/${encodeURIComponent(p.eid)}.json`, { cache: 'no-store' }); if (r.ok) s = await r.json(); } catch (e) { return false; }
+  if (!s || !s.type) return false;
+  const ouverts = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  if (ouverts.some(c => c.visibilityState === 'visible')) return true;     // IQRA est à l'écran : elle sonne elle-même
+  if (s.type === 'appel' && !s.repondu && !s.refuse && !s.fini && Date.now() - s.at < 90000) {
+    await self.registration.showNotification(`📞 ${s.de} vous appelle`, { body: (s.media === 'video' ? 'Appel vidéo' : 'Appel audio') + (s.titre ? ' · ' + s.titre : '') + ' — touchez pour répondre', icon: 'icon-192.png', badge: 'icon-192.png', tag: 'iqra-appel', renotify: true, requireInteraction: true, vibrate: [800, 400, 800, 400, 800, 400, 800, 400, 800], data: { appel: s.id } });
+    return true;
+  }
+  if (s.type === 'lecon' && Date.now() - s.at < 6 * 3600e3) {
+    await self.registration.showNotification(`🎙️ Nouvelle leçon de ${s.de}`, { body: s.titre || 'Une leçon vocale vous attend dans IQRA.', icon: 'icon-192.png', badge: 'icon-192.png', tag: 'iqra-lecon-' + s.id, data: { vue: 'e_lecon' } });
+    return true;
+  }
+  return false;
+}
+self.addEventListener('push', e => { e.waitUntil(signalRecu().then(vu => vu ? null : rappelsDus()).catch(() => rappelsDus())); });
 
 self.addEventListener('notificationclick', e => {
-  e.notification.close(); const d = e.notification.data || {}, vue = d.vue, rappel = d.rappel;
+  e.notification.close(); const d = e.notification.data || {}, vue = d.vue, rappel = d.rappel, appel = d.appel;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => {
     const c = l.find(x => 'focus' in x);
-    if (c) { c.focus(); c.postMessage(rappel ? { rappel } : { vue }); return; }
-    return self.clients.openWindow('./index.html' + (rappel ? '#rappel=' + encodeURIComponent(JSON.stringify({ id: rappel.id, at: rappel.at, type: rappel.type, moment: rappel.moment, vue: rappel.vue })) : ''));
+    if (c) { c.focus(); c.postMessage(appel ? { appel } : rappel ? { rappel } : { vue }); return; }
+    return self.clients.openWindow('./index.html' + (appel ? '#appel=' + encodeURIComponent(appel) : rappel ? '#rappel=' + encodeURIComponent(JSON.stringify({ id: rappel.id, at: rappel.at, type: rappel.type, moment: rappel.moment, vue: rappel.vue })) : ''));
   }));
 });

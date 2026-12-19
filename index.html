@@ -7,6 +7,13 @@
 <meta name="theme-color" content="#0f4c3a">
 <meta name="description" content="IQRA — plateforme de mémorisation du Coran en ligne pour les centres (markaz)">
 <link rel="manifest" href="manifest.json">
+<script>
+/* Installation immédiate : le service worker est enregistré dès l'ouverture du lien, et l'invitation
+   d'installation du navigateur est retenue même si elle arrive avant le chargement complet d'IQRA. */
+window.__invite = null;
+addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__invite = e; if (window.__surInvite) window.__surInvite(e); });
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(function () { });
+</script>
 <link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
@@ -105,6 +112,85 @@ a{color:var(--vert2)}
 .etapes{display:flex;gap:4px;flex-wrap:wrap;margin-top:10px}.etapes span{flex:1;min-width:58px;text-align:center;font-size:12px;background:var(--vert3);color:var(--vert);border-radius:20px;padding:4px 6px;font-weight:600}
 .liste-coches div{padding:3px 0}
 .item.actif{border-color:var(--vert);background:var(--vert3)}
+.etapes-install{padding-left:20px;line-height:1.7}.etapes-install li{margin-bottom:6px}
+/* ---------- appels (écran plein, réductible en pastille) ---------- */
+.bandeau-appel{position:sticky;top:56px;z-index:29;background:#e8f6ee;border-bottom:1px solid #bfe0d2;padding:8px 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}
+.appel{position:fixed;inset:0;z-index:95;background:#0b2a20;color:#fff;display:flex;flex-direction:column}
+.appel .ap-grand{display:flex;flex-direction:column;height:100%;max-width:900px;margin:0 auto;width:100%}
+.appel.mini{inset:auto 12px 86px auto;background:transparent}
+.appel.mini .ap-grand{display:none}
+.appel .ap-pastille{display:none}
+.appel.mini .ap-pastille{display:flex;align-items:center;gap:6px;background:#16a34a;color:#fff;border:0;border-radius:30px;padding:12px 16px;font-size:15px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.3);cursor:pointer}
+.ap-tete{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;padding-top:max(12px,env(safe-area-inset-top));gap:10px}
+.ap-sous{font-size:12px;opacity:.8;margin-top:2px}
+.ap-scene{flex:1;min-height:0;display:grid;gap:6px;padding:6px;grid-template-columns:1fr;align-content:center;position:relative}
+.ap-scene.n2,.ap-scene.n3,.ap-scene.n4{grid-template-columns:1fr 1fr}
+.ap-tuile{position:relative;background:#123d2f;border-radius:14px;overflow:hidden;min-height:140px;display:flex;align-items:center;justify-content:center;aspect-ratio:4/3}
+.ap-scene.n1 .ap-tuile:not(.moi){aspect-ratio:auto;height:100%;min-height:220px}
+.ap-tuile video{width:100%;height:100%;object-fit:cover;background:#000}
+.ap-tuile.moi{position:absolute;right:12px;bottom:12px;width:28%;min-height:0;aspect-ratio:3/4;border:2px solid rgba(255,255,255,.7);z-index:2}
+.ap-tuile.moi video{transform:scaleX(-1)}
+.ap-avatar{width:84px;height:84px;border-radius:50%;background:#1f6b52;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:700}
+.ap-nom{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.5);padding:2px 8px;border-radius:10px;font-size:12px}
+.ap-attente{grid-column:1/-1;text-align:center;opacity:.85;padding:30px 10px}
+.ap-liste{max-height:30vh;overflow:auto;padding:0 10px}
+.ap-ligne{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.07);border-radius:12px;padding:8px;margin-bottom:6px}
+.ap-ligne.absent{opacity:.6}.ap-ligne .corps{flex:1;min-width:0}.ap-ligne .aide{color:#cfe8dd;display:block;font-size:12px}
+.ap-actions{display:flex;gap:4px;flex-wrap:wrap}.ap-actions .btn{min-width:38px;padding:6px 8px}
+.ap-pt{width:10px;height:10px;border-radius:50%;background:#6b8f81;flex-shrink:0}.ap-pt.parle{background:#4ade80;box-shadow:0 0 0 4px rgba(74,222,128,.25)}
+.ap-chat{background:rgba(255,255,255,.06);margin:6px 10px;border-radius:12px;padding:8px}
+.ap-msgs{max-height:22vh;overflow:auto;font-size:14px;margin-bottom:6px}.ap-m{padding:3px 0}.ap-m.moi{color:#bbf7d0}
+.ap-chat input{flex:1;border-radius:10px;border:0;padding:8px}
+.ap-barre{display:flex;justify-content:center;gap:12px;padding:12px;padding-bottom:max(14px,env(safe-area-inset-bottom));flex-wrap:wrap}
+.ap-rond{width:54px;height:54px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:22px;cursor:pointer;position:relative}
+.ap-rond.coupe{background:#fff;color:#0b2a20}.ap-rond.actif{background:#f5c542;color:#0b2a20}
+.ap-rond.rouge{background:#dc2626;transform:rotate(135deg)}
+.ap-rond i{position:absolute;top:-2px;right:-2px;background:#f5c542;color:#000;border-radius:10px;font-size:11px;font-style:normal;padding:0 5px}
+.ap-rond i:empty{display:none}
+#appel-sonne{position:fixed;inset:0;z-index:250;background:rgba(5,25,18,.94);color:#fff;display:flex;align-items:center;justify-content:center}
+.as-boite{text-align:center;padding:20px}
+.as-onde{font-size:54px;width:120px;height:120px;margin:0 auto 18px;border-radius:50%;background:#16a34a;display:flex;align-items:center;justify-content:center;animation:asOnde 1.2s infinite}
+@keyframes asOnde{0%{box-shadow:0 0 0 0 rgba(22,163,74,.7)}100%{box-shadow:0 0 0 40px rgba(22,163,74,0)}}
+.as-titre{font-size:24px;font-weight:700}.as-sous{opacity:.85;margin-top:6px}
+.as-btns{display:flex;justify-content:center;gap:28px;margin-top:36px}
+.as-rond{width:74px;height:74px;border-radius:50%;border:0;color:#fff;font-size:28px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer}
+.as-rond small{font-size:11px;margin-top:2px}.as-rond.rouge{background:#dc2626}.as-rond.vert{background:#16a34a}
+.voix-item.nouveau{border-left:5px solid #f5c542}
+.lv-choix,.ap-choix{max-height:260px;overflow:auto}
+.po-onglets{flex-wrap:wrap}
+.po-saisie{font-family:'Amiri',serif;font-size:22px;line-height:1.9;direction:rtl}
+.po-clavier{display:flex;flex-wrap:wrap;gap:4px;direction:rtl;margin-top:4px}
+.po-clavier button{min-width:36px;padding:4px 6px;font-family:'Amiri',serif;font-size:19px;border:1px solid var(--ligne);background:#fff;border-radius:8px;cursor:pointer}
+.po-clavier button.large{font-family:inherit;font-size:12px}
+.po-bayt{display:grid;grid-template-columns:1fr auto 1fr;align-items:baseline;gap:10px;font-family:'Amiri',serif;font-size:21px;direction:rtl;line-height:2;text-align:center}
+.po-bayt .sep{color:var(--or,#b8913a);font-size:.8em}.po-bayt.seul{grid-template-columns:1fr}
+@media (max-width:520px){.po-bayt{grid-template-columns:1fr;gap:0}.po-bayt .sep{display:none}}
+.po-etapes{display:grid;gap:10px}
+.po-etape{border:1px solid var(--ligne);border-radius:12px;padding:10px 12px;background:#fff}
+.po-etape>.h{font-weight:700;color:var(--vert);margin-bottom:6px}
+.po-arudi{font-family:'Amiri',serif;font-size:19px;direction:rtl}
+.po-scan{direction:rtl;display:flex;flex-wrap:wrap;gap:8px 5px;margin:6px 0;max-width:100%;overflow-x:auto}
+.po-pied{border:1px solid var(--ligne);border-radius:8px;padding:3px 5px 4px;background:#fbf8ef}
+.po-pied.q-w,.po-pied.q-r{border-color:#b8913a}.po-pied.q-t{border-style:dashed}
+.po-pied .fn{font-family:'Amiri',serif;font-size:15px;text-align:center;color:var(--vert);white-space:nowrap}
+.po-pied .fz{font-size:10.5px;text-align:center;color:#667}
+.po-cases{display:flex;gap:1px;justify-content:center;flex-wrap:wrap}
+.po-c{display:flex;flex-direction:column;align-items:center;min-width:22px;padding:0 1px}
+.po-c .lt{font-family:'Amiri',serif;font-size:20px;line-height:1.6}.po-c .sy{font-size:12px;color:#556;font-weight:700}
+.po-c.suppose{background:#f5ecd4;border-radius:4px;outline:1px dashed #b8913a}
+.po-c.faux{background:#fde2e2;border-radius:4px}.po-c.faux .sy{color:#c62828}.po-c.ajout .lt{color:#b8913a}
+.po-sym{direction:rtl;unicode-bidi:bidi-override;letter-spacing:.08em;white-space:nowrap;font-weight:600}
+.po-diag{display:inline-flex;gap:6px;align-items:center;padding:4px 10px;border-radius:20px;font-weight:700}
+.po-diag.sahih{background:#e6f4ea;color:#1e7a3c}.po-diag.tadil{background:#fdf3d8;color:#8a6100}.po-diag.maksur{background:#fde2e2;color:#c62828}
+.po-chip{display:inline-flex;padding:2px 9px;border-radius:20px;border:1px solid var(--ligne);font-size:13px;font-family:'Amiri',serif;background:#fff}
+.po-chip.or{border-color:#b8913a;background:#f5ecd4}
+.po-table{width:100%;border-collapse:collapse;margin-top:6px}.po-table td,.po-table th{border-bottom:1px solid var(--ligne);padding:4px;text-align:center}
+.po-exemple{border-top:1px dashed var(--ligne);padding:8px 0}
+.po-titre-ar{font-family:'Amiri',serif;font-size:22px;text-align:center;color:var(--vert)}
+.po-cours{font-family:'Amiri',serif;font-size:19px;line-height:1.9}
+.po-q{border:1px solid var(--ligne);border-radius:10px;padding:8px;margin-bottom:8px}
+.btn.po-bon,.item.po-bon{background:#e6f4ea!important;border-color:#1e7a3c!important}.btn.po-faux,.item.po-faux{background:#fde2e2!important;border-color:#c62828!important}
+.po-cle .po-bayt{color:var(--vert)}
 /* ---------- livres (texte intégral, mémorisation, PDF) ---------- */
 .lv-texte{font-size:var(--lvt,22px);line-height:2;direction:rtl;text-align:right}
 .lv-texte .lv-r{font-size:.8em;color:var(--vert);margin:12px 0 6px;border-bottom:1px solid var(--ligne);padding-bottom:4px}
@@ -305,7 +391,7 @@ audio{width:100%;margin:8px 0}
    Application HTML mono-fichier · Firebase Realtime Database
    ===================================================================== */
 'use strict';
-const IQRA_VERSION = '2026.12.19-1';
+const IQRA_VERSION = '2026.12.19-2';
 
 /* ---------------------------------------------------------------------
    CONFIGURATION FIREBASE — projet « iqra-f7c12 » (Realtime Database, Europe-ouest)
@@ -527,6 +613,11 @@ const DB = (() => {
       if (MODE_LOCAL) { const v = fn(clone(L.lire(parts(p)))); if (v === undefined) return { committed: false }; L.ecrire(parts(p), v); L.changer(parts(p).join('/')); return { committed: true, value: v }; }
       const r = await delai(fdb.ref(p).transaction(fn), 15000, 'Le serveur ne répond pas.');
       return { committed: r.committed, value: r.snapshot.val() };
+    },
+    /* valeur écrite par le serveur si l'appareil perd la connexion (appels) ; renvoie de quoi l'annuler */
+    surDeconnexion(p, v) {
+      if (MODE_LOCAL || !fdb) return () => { };
+      try { const od = fdb.ref(p).onDisconnect(); (v === null ? od.remove() : od.set(v)).catch(() => { }); return () => { try { od.cancel(); } catch (e) { } }; } catch (e) { return () => { }; }
     },
     on(p, cb) {
       if (MODE_LOCAL) {
@@ -876,6 +967,7 @@ function ecranAccueil(msg) {
   $('#racine').innerHTML = `<div class="landing"><div class="boite">
     ${logoHTML()}
     <div class="verset">وَرَتِّلِ ٱلْقُرْءَانَ تَرْتِيلًا</div>
+    <button class="btn sec plein ${(matchMedia('(display-mode: standalone)').matches || navigator.standalone === true) ? 'hidden' : ''}" id="btn-installer-accueil" style="margin-bottom:12px">📲 Installer IQRA sur cet appareil</button>
     ${MODE_LOCAL ? `<div class="alerte att"><b>Mode local (démonstration).</b> Les données restent sur cet appareil. Renseignez la configuration Firebase dans le fichier pour passer en ligne. Code de création de démonstration : <b>DEMO</b></div>` : ''}
     ${msg ? `<div class="alerte err">${esc(msg)}</div>` : ''}
     <div class="champ"><label>Code du centre</label><input id="code-centre" autocomplete="off" autocapitalize="characters" placeholder="Code reçu à la création du centre"></div>
@@ -885,6 +977,7 @@ function ecranAccueil(msg) {
     ${blocDemo()}
     <div class="pied">IQRA · version ${IQRA_VERSION}</div>
   </div></div>`;
+  majBoutonInstaller();
   const inp = $('#code-centre');
   const go = () => {
     const v = inp.value.trim();
@@ -1339,8 +1432,8 @@ function demarrerSession(sess) {
   const base = `iqra_centres/${sess.cid}`;
   if (sess.role === 'eleve') {
     const e = sess.refId;
-    S.c = { info: null, params: null, eleves: {}, lecons: {}, restitutions: {}, paiements: {}, demandes: {}, comptes: {}, compagnon: {}, formations: { reglages: null, cours: {}, eleves: {}, paiement: null, paiements: {} }, _charges: 0 };
-    const attendus = 15;
+    S.c = { info: null, params: null, eleves: {}, leconsVoix: {}, signaux: {}, poesie: {}, lecons: {}, restitutions: {}, paiements: {}, demandes: {}, comptes: {}, compagnon: {}, formations: { reglages: null, cours: {}, eleves: {}, paiement: null, paiements: {} }, _charges: 0 };
+    const attendus = 18;
     const sub = (ch, fn) => { let premier = true; S.abonnements.push(DB.on(base + '/' + ch, v => { fn(v); if (premier) { premier = false; S.c._charges++; } donneesRecues(S.c._charges >= attendus); })); };
     sub('info', v => S.c.info = v);
     sub('params', v => S.c.params = v);
@@ -1354,6 +1447,9 @@ function demarrerSession(sess) {
     sub('formations/reglages', v => S.c.formations.reglages = v);
     sub('formations/cours', v => S.c.formations.cours = v || {});
     sub('formations/livresAjoutes', v => S.c.formations.livresAjoutes = v || {});
+    sub('leconsVoix/' + e, v => S.c.leconsVoix = { [e]: v || {} });
+    sub('poesie/' + e, v => S.c.poesie = { [e]: v || {} });
+    sub('signaux/' + e, v => { S.c.signaux = { [e]: v }; setTimeout(() => Appel.signal(v), 50); });
     sub('formations/eleves/' + e, v => S.c.formations.eleves = { [e]: v || {} });
     sub('formations/paiement', v => S.c.formations.paiement = v);
     sub('formations/paiements/' + e, v => S.c.formations.paiements = { [e]: v || {} });
@@ -1386,13 +1482,15 @@ const MODULES = [
   { id: 'formations', lib: 'Formations', ico: '📚', fondateur: 1, compteur: () => paiementsFormationAttente().length },
   { id: 'demandes', lib: 'Demandes des élèves', ico: '📨', fondateur: 1, compteur: () => demandesAttente().length },
   { id: 'corrections', lib: 'Corrections', ico: '🎧', perm: 'corrections', compteur: () => restitutionsAttente().length },
+  { id: 'appels', lib: 'Appels et leçons vocales', ico: '📞', perm: 'corrections' },
+  { id: 'poesie', lib: 'Atelier de poésie', ico: '🖋️', tous: 1, si: () => estEleve() ? poesieProposee() : peutAppeler(), compteur: () => estEleve() ? reponsesNonLues() : versAttente() },
   { id: 'mensualites', lib: 'Mensualités', ico: '💳', perm: 'mensualites' },
   { id: 'personnel', lib: 'Personnel', ico: '🧑‍🏫', perm: 'personnel' },
   { id: 'paie', lib: 'Paie', ico: '💼', perm: 'paie' },
   { id: 'caisse', lib: 'Caisse', ico: '💰', perm: 'caisse' },
   { id: 'mesbulletins', lib: 'Mes bulletins de paie', ico: '📄', perso: 1 },
   { id: 'parametres', lib: 'Paramètres', ico: '⚙️', fondateur: 1 },
-  { id: 'e_lecon', lib: 'Ma leçon du jour', ico: '📖', eleve: 1 },
+  { id: 'e_lecon', lib: 'Ma leçon du jour', ico: '📖', eleve: 1, compteur: () => voixNonEcoutees() },
   { id: 'e_revision', lib: 'Réviser mes leçons', ico: '🔁', eleve: 1 },
   { id: 'e_restitution', lib: 'Restitution', ico: '🎙️', eleve: 1 },
   { id: 'e_corrections', lib: 'Mes corrections', ico: '✅', eleve: 1, compteur: () => mesCorrectionsNonLues() },
@@ -1426,6 +1524,7 @@ function construireShell() {
       <button id="btn-installer" class="hidden" title="Installer l'application">⬇︎</button>
       <button onclick="menuCompte()" title="Mon compte">👤</button>
     </header>
+    <div id="bandeau-appel" class="bandeau-appel hidden"></div>
     <div class="cadre"><nav class="sidebar" id="sidebar"></nav><div class="voile" id="voile"></div><main class="vue" id="vue"></main></div>`;
   $('#btn-menu').onclick = () => { $('#sidebar').classList.add('ouvert'); $('#voile').classList.add('ouvert'); };
   $('#voile').onclick = fermerTiroir;
@@ -1457,7 +1556,7 @@ function menuCompte() {
 }
 
 /* Vues qui ne doivent pas être redessinées par une mise à jour (formulaires, lecteur, micro) */
-const VUES_STATIQUES = new Set(['inscription', 'parametres', 'e_lecon', 'e_restitution', 'e_programme', 'e_profil', 'e_revision', 'compagnon', 'formations', 'e_formations', 'e_cours', 'livre']);   // formations : le lecteur de cours ne doit pas s'arrêter
+const VUES_STATIQUES = new Set(['inscription', 'parametres', 'e_lecon', 'e_restitution', 'e_programme', 'e_profil', 'e_revision', 'compagnon', 'formations', 'e_formations', 'e_cours', 'livre', 'poesie', 'appels']);   // formations : le lecteur de cours ne doit pas s'arrêter
 function aller(vue, param = null) {
   const m = MODULES.find(x => x.id === vue);
   if (m && !moduleVisible(m)) return toast("Vous n'avez pas accès à cet élément.", 'err');
@@ -1490,7 +1589,7 @@ function planifierRendu() {
 }
 function rendreVue(force) {
   const z = $('#vue'); if (!z || !S.c) return;
-  rendreMenu();
+  rendreMenu(); if (estEleve()) majBandeauAppel();
   const f = VUES[S.vue] || VUES.accueil;
   const defil = window.scrollY;
   if (estEleve()) S._sigVue = signatureEleve();
@@ -1502,7 +1601,7 @@ const VUES = {};
 function signatureEleve() {
   const id = S.u && S.u.refId; if (!id || !S.c) return '';
   const l = leconCourante(id), e = eleve(id) || {};
-  return [l ? l.id + l.statut : '-', restitutionsDe(id).map(r => r.id + r.statut).join(','), JSON.stringify(e.prog || {}), demandesDe(id).map(d => d.id + d.statut).join(',')].join('|');
+  return [l ? l.id + l.statut : '-', restitutionsDe(id).map(r => r.id + r.statut).join(','), JSON.stringify(e.prog || {}), demandesDe(id).map(d => d.id + d.statut).join(','), leconsVoixDe(id).map(v => v.id).join(',')].join('|');
 }
 
 /* ============================ ACCÈS AUX DONNÉES ============================ */
@@ -1586,7 +1685,7 @@ VUES.eleves = z => {
       return `<div class="item">${avatar(e.photo, e.nom, e.prenom)}<div class="corps"><div class="nom">${esc(nomEleve(e))} ${libStatut(e.statut)}</div>
         <div class="sous">${esc(e.matricule)} · ${m ? esc(nomMembre(m)) : esc(e.enseignantNom || 'Sans enseignant')}</div>
         <div class="sous">${lc ? '📖 ' + libLecon(lc) + ' — ' + libEtatLecon(lc) : (e.prog ? `📍 Page ${e.prog.page}, ligne ${e.prog.ligne}` : '')}</div></div>
-        <div class="actions"><button class="btn petit" onclick="ficheEleve('${e.id}')">Fiche</button></div></div>`;
+        <div class="actions">${peutAppeler() ? `<button class="btn petit blanc" onclick="appelerEleve('${e.id}','audio')" title="Appeler">📞</button><button class="btn petit blanc" onclick="donnerLeconVocale(['${e.id}'])" title="Leçon vocale">🎙️</button>` : ''}<button class="btn petit" onclick="ficheEleve('${e.id}')">Fiche</button></div></div>`;
     }).join('') || '<div class="vide">Aucun élève.</div>'}</div>`;
   const q = $('#el-q', z); q.oninput = () => { f.q = q.value; rendreVue(); $('#el-q').focus(); const v = $('#el-q'); v.setSelectionRange(v.value.length, v.value.length); };
   $('#el-st', z).onchange = e => { f.statut = e.target.value; rendreVue(); };
@@ -2133,20 +2232,24 @@ VUES.e_lecon = async z => {
   if (!r.lecon) {
     const msg = { horsligne: `Vous êtes hors connexion : une <b>nouvelle leçon</b> ne s'obtient qu'avec Internet. Vous pouvez réviser vos leçons déjà téléchargées. <button class="btn petit" onclick="aller('e_revision')">🔁 Réviser mes leçons</button>`, programme: `Votre programme n'est pas encore défini. <button class="btn petit" onclick="aller('e_programme')">Définir mon programme</button>`, termine: 'Machâ Allah ! Vous avez terminé tout le parcours prévu. Votre enseignant fixera la suite.', jour: `Pas de nouvelle leçon aujourd'hui. Prochain jour d'apprentissage : <b>${esc(prochainJour(e, 'app') || '—')}</b>.` }[r.raison] || '';
     const dv = derniereValidee(e.id);
-    zz.innerHTML = `<div class="carte"><p>${msg}</p></div>${dv ? `<div class="carte"><h3>Révision : dernière leçon validée</h3><p class="aide">${libLecon(dv)}</p><div id="lc-texte"></div><div id="lc-lecteur"></div></div>` : ''}`;
+    const vx0 = htmlVoixEleve(e.id, null);
+    zz.innerHTML = vx0.autres + `<div class="carte"><p>${msg}</p></div>${dv ? `<div class="carte"><h3>Révision : dernière leçon validée</h3><p class="aide">${libLecon(dv)}</p><div id="lc-texte"></div><div id="lc-lecteur"></div></div>` : ''}`;
     if (dv) afficherTexteEtLecteur(zz, dv, e);
+    brancherVoixEleve(zz);
     return;
   }
   const l = r.lecon;
   const rests = restitutionsDe(e.id).filter(x => x.leconId === l.id || (x.lecons || []).some(y => y.id === l.id));
   const derCorr = rests.find(x => x.statut === 'corrigee');
-  zz.innerHTML = `<div class="carte"><div class="entre"><div><h3 class="mb0">Ma leçon : ${libLecon(l)}</h3><div class="aide">${l.lignes.length} ligne(s) · ${esc(souratesLecon(l).map(nomSourate).join(', '))} · Juz ${juzDePage(l.page)}${l.tentatives ? ' · tentative n° ' + (l.tentatives + 1) : ''}</div></div>${libEtatLecon(l)}</div>
+  const vx = htmlVoixEleve(e.id, l.id);
+  zz.innerHTML = vx.autres + `<div class="carte"><div class="entre"><div><h3 class="mb0">Ma leçon : ${libLecon(l)}</h3><div class="aide">${l.lignes.length} ligne(s) · ${esc(souratesLecon(l).map(nomSourate).join(', '))} · Juz ${juzDePage(l.page)}${l.tentatives ? ' · tentative n° ' + (l.tentatives + 1) : ''}</div></div>${libEtatLecon(l)}</div>
       ${r.nouvelle ? '<div class="alerte ok mt">Nouvelle leçon attribuée aujourd’hui. Écoutez la lecture de référence plusieurs fois, puis récitez de mémoire.</div>' : ''}
       ${l.statut === 'a_reprendre' && derCorr ? `<div class="alerte err mt">Leçon à reprendre — note ${derCorr.correction.note}/${derCorr.correction.noteMax || P().noteMax}. <button class="btn petit blanc" onclick="voirCorrection('${e.id}','${derCorr.id}')">Voir la correction</button></div>` : ''}
       <div class="mt" id="lc-hl"></div>
       <div class="entre mt"><label class="flex"><input type="checkbox" id="lc-seul" ${S.seulLecon !== false ? 'checked' : ''}> Afficher seulement mes lignes</label>${reglageTaille()}</div></div>
-    <div id="lc-texte"></div><div id="lc-lecteur"></div>
+    ${vx.jointes}<div id="lc-texte"></div><div id="lc-lecteur"></div>
     <div class="carte mt">${estJour(e, 'res') || P().restitutionHorsJours ? `<button class="btn plein or" onclick="aller('e_restitution')" ${l.statut === 'soumise' ? 'disabled' : ''}>🎙️ ${l.statut === 'soumise' ? 'Restitution déjà envoyée' : 'Je suis prêt(e) : réciter au professeur'}</button>` : `<p class="aide mb0">Prochaine restitution : <b>${esc(prochainJour(e, 'res') || '—')}</b>. Vous pouvez vous entraîner à réciter dans l'onglet Restitution.</p>`}</div>`;
+  brancherVoixEleve(zz);
   $('#lc-seul', zz).onchange = ev => { S.seulLecon = ev.target.checked; afficherTexteEtLecteur(zz, l, e, true); };
   afficherTexteEtLecteur(zz, l, e);
   brancherTaille(zz, () => afficherTexteEtLecteur(zz, l, e, true));
@@ -2827,6 +2930,9 @@ const Compagnon = {
     const hr = location.hash.match(/^#rappel=(.+)$/);
     setTimeout(() => prechargerAdhkar(), 9000);   // versets des invocations stockés pour la lecture sans Internet
     if (hr) { try { history.replaceState(null, '', location.pathname + location.search); const r = JSON.parse(decodeURIComponent(hr[1])); setTimeout(() => RappelsWeb.ouvrirRappel(r), 1200); } catch (e) { } }
+    // IQRA ouverte en touchant une notification d'appel : l'appel s'ouvre aussitôt
+    const ha = location.hash.match(/^#appel=(.+)$/);
+    if (ha) { try { history.replaceState(null, '', location.pathname + location.search); const id = decodeURIComponent(ha[1]); setTimeout(() => Appel.rejoindre(id, false), 900); } catch (e) { } }
     this.minuterie = setInterval(() => this.verifier(), 20000);
     this._vis = () => { if (!document.hidden) this.verifier(); }; document.addEventListener('visibilitychange', this._vis);
     setTimeout(() => this.verifier(), 2500);
@@ -3150,6 +3256,7 @@ const VIDEOS_AIDE = [
   { id: 'paiement', titre: 'Payer sa formation', pour: 'Élèves, parents et fondateurs', duree: '3 min 14', desc: 'Réglages du fondateur, numéros Orange Money et Mobile Money, envoi du numéro de transaction ou de la capture, vérification et reçu.', roles: ['eleve', 'fondateur', 'comptable'] },
   { id: 'formation', titre: 'Suivre une formation', pour: 'Élèves, parents et fondateurs', duree: '3 min 37', desc: 'Séances réglées par le fondateur, les cinq étapes de la leçon (lire, écouter, noter, mémoriser, valider) et les révisions.', roles: ['eleve', 'fondateur', 'enseignant'] },
   { id: 'livre', titre: 'Lire et imprimer le livre du cours', pour: 'Élèves, parents et fondateurs', duree: '2 min 16', desc: 'Le livre dans IQRA (texte ou PDF), la taille du texte, imprimer ou enregistrer en PDF, la leçon avec ses notes.', roles: ['eleve', 'fondateur', 'enseignant'] },
+  { id: 'appels', titre: 'Appels et leçons vocales', pour: 'Fondateurs, enseignants et élèves', duree: '3 min 37', desc: 'Leçon vocale envoyée à l’élève, appel seul à seul, classe en direct en groupe, micro coupé, élève en avant, récitation enregistrée pour la corriger.', roles: ['fondateur', 'enseignant', 'eleve', 'directeur'] },
   { id: 'enseignant', titre: 'Utiliser son compte enseignant', pour: 'Enseignants', duree: '3 min 41', desc: 'Corriger les restitutions, suivre ses élèves, programmation, bulletins de paie et compagnon.', roles: ['enseignant', 'directeur', 'fondateur'] }
 ];
 const DOSSIERS_VIDEO = ['videos/', '', 'Vidéos/', 'Videos/'];   // le lecteur essaie chaque emplacement dans l'ordre
@@ -3338,7 +3445,7 @@ const RappelsWeb = {
     if (!S.u || !S.c || !this.active()) return;
     if (Notification.permission !== 'granted') { this.etat = { refus: true }; return this.majEtat(); }
     const evts = this.prevus(essai);
-    await IDB.set('rappels_push', { cid: S.cid, login: S.u.login, evts });        // textes des rappels : lus par le service worker
+    await IDB.set('rappels_push', { cid: S.cid, login: S.u.login, evts, db: FIREBASE_CONFIG.databaseURL || '', eid: estEleve() ? S.u.refId : '' });   // lus par le service worker (rappels, appels)
     const svc = await this.adresse();
     if (!svc) { this.etat = { sansService: true }; return this.majEtat(); }
     const sig = evts.map(e => e.at).join(',');
@@ -3346,7 +3453,7 @@ const RappelsWeb = {
     if (!enLigne()) { this.etat = { attente: true, nb: evts.length, prochain: evts[0] }; return this.majEtat(); }
     try {
       const sub = await this.abonnement(true);
-      const r = await fetch(svc + '/abonner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ abonnement: sub.toJSON(), quand: evts.map(e => e.at) }) });
+      const r = await fetch(svc + '/abonner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ abonnement: sub.toJSON(), quand: evts.map(e => e.at), ident: estEleve() ? S.cid + ':' + S.u.refId : '' }) });
       if (!r.ok) throw new Error('service');
       this._sig = sig; this.etat = { ok: true, nb: evts.length, prochain: evts[0] };
     } catch (e) { this.etat = { erreur: true }; }
@@ -3777,7 +3884,7 @@ function carteProgrammeEleve(e, s, langue) {
     ${repli && cours ? `<div class="alerte att">Pas encore de cours en ${LANGUES_COURS[langue] || langue} pour ce livre : voici le cours en ${LANGUES_COURS[cours.langue] || cours.langue}.</div>` : ''}
     ${!acces ? htmlVerrouPaiement(e.id, s.pid, et) : `${cours ? `<p class="aide">${esc(ligneSeance(e.id, s.pid, livre))}</p>` : `<div class="alerte att">Le centre n'a pas encore ajouté d'explication pour ce livre. Étudiez-le avec votre enseignant${aUnLivre(livre) ? ' et lisez le livre dans IQRA' : ''}.</div>`}
       <button class="btn plein" data-lecon="${s.pid}">▶ ${ec && ec.max ? 'Continuer' : 'Commencer'} la leçon ${n}</button>
-      <div class="flex mt" style="flex-wrap:wrap;gap:6px">${aUnLivre(livre) ? `<button class="btn petit blanc" data-livre="${livre.id}|${n}">📖 Lire le livre</button>` : ''}<button class="btn petit blanc" data-video="formation">🎬 Comment suivre</button></div>`}
+      <div class="flex mt" style="flex-wrap:wrap;gap:6px">${aUnLivre(livre) ? `<button class="btn petit blanc" data-livre="${livre.id}|${n}">📖 Lire le livre</button>` : ''}<button class="btn petit blanc" data-video="formation">🎬 Comment suivre</button>${p.id === 'shir' ? `<button class="btn petit blanc" onclick="aller('poesie')">🖋️ Atelier de poésie</button>` : ''}</div>`}
     ${acces && (p.ressources || []).length ? `<p class="aide mt">Cours complémentaires (dans IQRA) :</p><div class="flex" style="flex-wrap:wrap;gap:6px">${p.ressources.map((r, k) => `<button class="btn petit blanc" data-ress="${p.id}|${k}">🎧 ${esc(r.serie)} — ${esc((SAVANTS[r.sav] || {}).nom || r.sav)}</button>`).join('')}</div>` : ''}</div>`;
 }
 function htmlVerrouPaiement(eid, pid, et) {
@@ -3851,6 +3958,7 @@ function htmlReglagesFormation(R) {
       <div class="champ mt"><label>Lien Telegram</label><input data-ch="${k}" data-champ="telegram" value="${esc(c.telegram || '')}" placeholder="https://t.me/…"></div>
       <div class="champ"><label>Lien YouTube</label><input data-ch="${k}" data-champ="youtube" value="${esc(c.youtube || '')}" placeholder="https://www.youtube.com/…"></div></div>`).join('')}</div>
     <button class="btn plein mt" id="fr-ok">Enregistrer</button></div>
+    <div class="carte"><h3>💳 Paiement des formations</h3><p class="aide">Montant, numéros Orange Money / Mobile Money et vérification des preuves : onglet « Paiements ».</p><button class="btn sec" onclick="S._ongForm='paiements'; rendreVue()">Ouvrir les paiements</button></div>
     <div class="alerte info">Tous les cours sont lus <b>dans IQRA</b> : l'élève ne quitte jamais l'application. Un cours qui ne peut pas être lu dans IQRA n'est pas montré aux élèves. Il faut Internet pour écouter un cours ; un livre déjà ouvert se relit sans connexion.</div>`;
 }
 function brancherReglagesFormation(z, R) {
@@ -4053,18 +4161,40 @@ function htmlPaiementEleve(eid) {
     ${l.length ? `<div class="liste mt">${l.slice(0, 6).map(x => `<div class="item"><div class="corps"><div class="nom">${esc(libCible(x))} · ${argent(x.montant)}</div><div class="sous">${dateFr(x.envoyeLe)} · ${esc(x.canal || '')}${x.ref ? ' · réf. ' + esc(x.ref) : ''}${x.statut === 'refuse' && x.motifRefus ? ' · motif : ' + esc(x.motifRefus) : ''}</div></div>${badgeStatutPF(x)}</div>`).join('')}</div>` : ''}
     <button class="btn blanc petit mt" data-video-pf>🎬 Comment payer sa formation</button></div>`;
 }
+/* fenêtre « Canal de paiement » : ajout ou modification, enregistré aussitôt */
+function editerCanalPaiement(i) {
+  const l = (configPaiementFormation().canaux || []).slice(), c = i >= 0 ? Object.assign({}, l[i]) : { type: l.some(x => x.type === 'om') ? 'momo' : 'om' };
+  const zz = ouvrirModale(i >= 0 ? 'Modifier le canal de paiement' : 'Nouveau canal de paiement', `
+    <div class="champ"><label>Opérateur</label><select id="cp-type">${Object.entries(OPERATEURS).map(([k, o]) => `<option value="${k}" ${c.type === k ? 'selected' : ''}>${o.ico} ${o.nom}</option>`).join('')}</select></div>
+    <div class="champ" id="cp-nom-z" ${c.type === 'autre' ? '' : 'hidden'}><label>Nom du canal</label><input id="cp-nom" value="${esc(c.nom || '')}" placeholder="ex. Wave, banque…"></div>
+    <div class="champ"><label>Numéro de paiement *</label><input id="cp-num" value="${esc(c.numero || '')}" inputmode="tel" placeholder="ex. 622 00 00 00"></div>
+    <div class="champ"><label>Au nom de</label><input id="cp-tit" value="${esc(c.titulaire || '')}" placeholder="nom du titulaire du compte"></div>
+    <div class="champ"><label>Code à composer (facultatif)</label><input id="cp-ussd" value="${esc(c.ussd || '')}" placeholder="code USSD de l'opérateur"></div>
+    <button class="btn plein" id="cp-ok">💾 Enregistrer ce canal</button>`);
+  $('#cp-type', zz).onchange = ev => { $('#cp-nom-z', zz).hidden = ev.target.value !== 'autre'; };
+  $('#cp-ok', zz).onclick = async () => {
+    const n = { type: $('#cp-type', zz).value, nom: $('#cp-nom', zz).value.trim(), numero: $('#cp-num', zz).value.trim(), titulaire: $('#cp-tit', zz).value.trim(), ussd: $('#cp-ussd', zz).value.trim() };
+    if ((n.numero.match(/\d/g) || []).length < 6) return toast('Indiquez le numéro de paiement (au moins 6 chiffres).', 'err');
+    if (n.type === 'autre' && !n.nom) return toast('Indiquez le nom du canal.', 'err');
+    if (n.type !== 'autre') delete n.nom;
+    if (!exigerEnLigne()) return;
+    const bt = $('#cp-ok', zz); bt.disabled = true;
+    const liste = (configPaiementFormation().canaux || []).slice(); if (i >= 0 && i < liste.length) liste[i] = nettoyer(n); else liste.push(nettoyer(n));
+    try {
+      await DB.update(chemin(''), { 'formations/paiement/canaux': liste, ['journal/' + uid('j')]: { date: new Date().toISOString(), par: S.u.nom, action: `Paiement des formations : canal ${i >= 0 ? 'modifié' : 'ajouté'} (${nomCanal(n)} ${n.numero})` } });
+      fermerModale(); toast(`Canal ${nomCanal(n)} enregistré.`, 'ok'); rendreVue();
+    } catch (er) { bt.disabled = false; toast('Enregistrement impossible. Vérifiez la connexion.', 'err'); }
+  };
+}
 /* fondateur : réglages et vérification des preuves */
 function htmlPaiementsFormation() {
-  const C = Object.assign(configPaiementFormation(), S._ppBrouillon || {}), att = paiementsFormationAttente(), hist = tousPaiementsFormation().filter(x => x.statut !== 'en_attente').slice(0, 40);
+  const base = configPaiementFormation(), C = Object.assign({}, base, S._ppBrouillon || {}, { canaux: base.canaux || [] }), att = paiementsFormationAttente(), hist = tousPaiementsFormation().filter(x => x.statut !== 'en_attente').slice(0, 40);
   const tous = tousPaiementsFormation(), refsVues = {};
   tous.forEach(x => { const r = refNormale(x.ref); if (r) (refsVues[r] = refsVues[r] || []).push(x); });
-  const ligneCanal = (c, i) => `<div class="item" style="display:block" data-canal="${i}"><div class="grille">
-      <div class="champ"><label>Opérateur</label><select data-k="type">${Object.entries(OPERATEURS).map(([k, o]) => `<option value="${k}" ${c.type === k ? 'selected' : ''}>${o.ico} ${o.nom}</option>`).join('')}</select></div>
-      <div class="champ"><label>Nom (si « Autre »)</label><input data-k="nom" value="${esc(c.nom || '')}"></div>
-      <div class="champ"><label>Numéro de paiement</label><input data-k="numero" value="${esc(c.numero || '')}" inputmode="tel" placeholder="ex. 622 00 00 00"></div>
-      <div class="champ"><label>Au nom de</label><input data-k="titulaire" value="${esc(c.titulaire || '')}"></div>
-      <div class="champ"><label>Code à composer (facultatif)</label><input data-k="ussd" value="${esc(c.ussd || '')}" placeholder="code USSD de l'opérateur"></div></div>
-      <button class="btn petit blanc" data-suppr-canal="${i}">✕ Retirer ce canal</button></div>`;
+  /* chaque canal est enregistré dès qu'il est ajouté ou modifié (fenêtre « Canal de paiement ») */
+  const ligneCanal = (c, i) => { const o = OPERATEURS[c.type] || OPERATEURS.autre; return `<div class="item" style="border-left:6px solid ${o.coul}"><div class="corps"><div class="nom">${o.ico} ${esc(nomCanal(c))}</div>
+      <div class="sous">N° <b>${esc(c.numero || '—')}</b>${c.titulaire ? ' · au nom de ' + esc(c.titulaire) : ''}${c.ussd ? ' · code ' + esc(c.ussd) : ''}</div></div>
+      <div class="actions"><button class="btn petit blanc" data-mod-canal="${i}" title="Modifier">✏️</button><button class="btn petit blanc" data-suppr-canal="${i}" title="Retirer">✕</button></div></div>`; };
   return `<div class="carte"><h3>Réglages du paiement</h3>
     <label class="flex item" style="cursor:pointer"><input type="checkbox" id="pp-actif" ${C.actif ? 'checked' : ''}> <span><b>Les formations sont payantes</b><br><span class="aide">Sinon elles sont gratuites pour les élèves.</span></span></label>
     <div class="grille mt">
@@ -4072,10 +4202,12 @@ function htmlPaiementsFormation() {
       <div class="champ"><label>Le montant couvre</label><select id="pp-p"><option value="programme" ${C.periode === 'programme' ? 'selected' : ''}>Un programme complet (payé avant de commencer)</option><option value="mois" ${C.periode === 'mois' ? 'selected' : ''}>Un mois de formation (tous les programmes)</option></select></div>
       <div class="champ"><label>Accès de l'élève</label><select id="pp-a"><option value="immediat" ${C.acces === 'immediat' ? 'selected' : ''}>Automatique dès l'envoi de la preuve (vérifiée ensuite)</option><option value="validation" ${C.acces !== 'immediat' ? 'selected' : ''}>Après ma validation</option></select></div>
     </div>
-    <h3 class="mt">Canaux de paiement</h3><div class="liste" id="pp-canaux">${(C.canaux || []).map(ligneCanal).join('')}</div>
-    <button class="btn petit sec mt" id="pp-ajout">➕ Ajouter un canal (Orange Money, Mobile Money…)</button>
+    <h3 class="mt">Canaux de paiement (${C.canaux.length})</h3>
+    <p class="aide">Ajoutez vos numéros Orange Money, MTN Mobile Money ou autre : chaque canal est enregistré dès que vous touchez « Enregistrer ce canal ».</p>
+    <div class="liste" id="pp-canaux">${C.canaux.length ? C.canaux.map(ligneCanal).join('') : '<div class="alerte att">Aucun canal pour le moment : les élèves ne voient pas encore où payer.</div>'}</div>
+    <button class="btn sec mt" id="pp-ajout">➕ Ajouter un canal de paiement</button>
     <div class="champ mt"><label>Consignes pour les élèves (facultatif)</label><textarea id="pp-c" rows="3" placeholder="ex. Indiquez votre matricule dans le motif du transfert.">${esc(C.consignes || '')}</textarea></div>
-    <button class="btn plein" id="pp-ok">Enregistrer</button></div>
+    <button class="btn plein" id="pp-ok">Enregistrer le montant et les réglages</button></div>
     <div class="carte"><h3>Preuves à vérifier (${att.length})</h3>${att.length ? `<div class="liste">${att.map(x => { const e = eleve(x.eid), dbl = x.ref && (refsVues[refNormale(x.ref)] || []).length > 1;
       return `<div class="item" style="display:block"><div class="nom">${esc(nomEleve(e))} — ${esc(libCible(x))}</div>
         <div class="sous">${dateHeure(x.envoyeLe)} · <b>${argent(x.montant)}</b> · ${esc(x.canal || '')}${x.numeroCanal ? ' (' + esc(x.numeroCanal) + ')' : ''}<br>N° de transaction : <b>${esc(x.ref || '—')}</b>${x.preuve ? ' · 📷 capture jointe' : ''}</div>
@@ -4084,18 +4216,26 @@ function htmlPaiementsFormation() {
     ${hist.length ? `<div class="carte"><h3>Historique</h3><div class="liste">${hist.map(x => `<div class="item"><div class="corps"><div class="nom">${esc(nomEleve(eleve(x.eid)))} — ${esc(libCible(x))}</div><div class="sous">${dateFr(x.envoyeLe)} · ${argent(x.montant)} · ${esc(x.canal || '')}${x.ref ? ' · réf. ' + esc(x.ref) : ''}${x.motifRefus ? ' · ' + esc(x.motifRefus) : ''}</div></div>${badgeStatutPF(x)}</div>`).join('')}</div></div>` : ''}`;
 }
 function brancherPaiementsFormation(z) {
-  const lire = () => $$('#pp-canaux [data-canal]', z).map(d => { const c = {}; $$('[data-k]', d).forEach(i => c[i.dataset.k] = i.value.trim()); return c; });
-  /* brouillon : les champs déjà saisis restent quand on ajoute ou retire un canal */
-  const redessiner = canaux => { S._ppBrouillon = { actif: $('#pp-actif', z).checked, montant: $('#pp-m', z).value, periode: $('#pp-p', z).value, acces: $('#pp-a', z).value, consignes: $('#pp-c', z).value, canaux }; rendreVue(); };
-  $('#pp-ajout', z).onclick = () => redessiner(lire().concat([{ type: lire().length ? 'momo' : 'om', numero: '', titulaire: '', ussd: '' }]));
-  $$('[data-suppr-canal]', z).forEach(b => b.onclick = () => { const l = lire(); l.splice(+b.dataset.supprCanal, 1); redessiner(l); });
+  /* les champs du montant restent tels que saisis quand la page se redessine après l'ajout d'un canal */
+  const garder = () => { S._ppBrouillon = { actif: $('#pp-actif', z).checked, montant: $('#pp-m', z).value, periode: $('#pp-p', z).value, acces: $('#pp-a', z).value, consignes: $('#pp-c', z).value }; };
+  $('#pp-ajout', z).onclick = () => { garder(); editerCanalPaiement(-1); };
+  $$('[data-mod-canal]', z).forEach(b => b.onclick = () => { garder(); editerCanalPaiement(+b.dataset.modCanal); });
+  $$('[data-suppr-canal]', z).forEach(b => b.onclick = async () => {
+    const l = (configPaiementFormation().canaux || []).slice(), c = l[+b.dataset.supprCanal]; if (!c || !exigerEnLigne()) return;
+    if (!(await confirmer(`Retirer le canal ${nomCanal(c)} (${c.numero}) ?`, 'Retirer un canal', 'Retirer', true))) return;
+    garder(); l.splice(+b.dataset.supprCanal, 1);
+    try { await DB.update(chemin(''), { 'formations/paiement/canaux': l.length ? l : null, ['journal/' + uid('j')]: { date: new Date().toISOString(), par: S.u.nom, action: `Paiement des formations : canal retiré (${nomCanal(c)} ${c.numero})` } }); toast('Canal retiré.', 'ok'); rendreVue(); }
+    catch (er) { toast('Enregistrement impossible. Vérifiez la connexion.', 'err'); }
+  });
   $('#pp-ok', z).onclick = async () => {
-    const canaux = lire().filter(c => c.numero);
-    const n = { actif: $('#pp-actif', z).checked, montant: Math.max(0, Math.round(num($('#pp-m', z).value))), periode: $('#pp-p', z).value, acces: $('#pp-a', z).value, canaux, consignes: $('#pp-c', z).value.trim() };
+    const canaux = configPaiementFormation().canaux || [];
+    const n = { actif: $('#pp-actif', z).checked, montant: Math.max(0, Math.round(num($('#pp-m', z).value))), periode: $('#pp-p', z).value, acces: $('#pp-a', z).value, consignes: $('#pp-c', z).value.trim() };
     if (n.actif && !n.montant) return toast('Indiquez le montant de la formation.', 'err');
-    if (n.actif && !canaux.length) return toast('Ajoutez au moins un numéro de paiement.', 'err');
+    if (n.actif && !canaux.length) return toast('Ajoutez d’abord au moins un canal de paiement (bouton « ➕ Ajouter un canal de paiement »).', 'err');
     if (!exigerEnLigne()) return;
-    try { await DB.update(chemin(''), { 'formations/paiement': nettoyer(n), ['journal/' + uid('j')]: { date: new Date().toISOString(), par: S.u.nom, action: `Paiement des formations : ${n.actif ? argent(n.montant) + (n.periode === 'mois' ? ' par mois' : ' par programme') : 'gratuit'} (${canaux.map(nomCanal).join(', ') || 'aucun canal'})` } }); S._ppBrouillon = null; toast('Réglages du paiement enregistrés.', 'ok'); rendreVue(); }
+    const maj = { ['journal/' + uid('j')]: { date: new Date().toISOString(), par: S.u.nom, action: `Paiement des formations : ${n.actif ? argent(n.montant) + (n.periode === 'mois' ? ' par mois' : ' par programme') : 'gratuit'} (${canaux.map(nomCanal).join(', ') || 'aucun canal'})` } };
+    for (const k of Object.keys(n)) maj['formations/paiement/' + k] = n[k] === '' ? null : n[k];   // les canaux déjà enregistrés ne sont pas touchés
+    try { await DB.update(chemin(''), maj); S._ppBrouillon = null; toast('Réglages du paiement enregistrés.', 'ok'); rendreVue(); }
     catch (er) { toast('Enregistrement impossible. Vérifiez la connexion.', 'err'); }
   };
   $$('[data-capture]', z).forEach(b => b.onclick = async () => {
@@ -4466,7 +4606,7 @@ VUES.e_cours = (z, prm) => {
       <div class="alerte ${revision ? 'att' : 'info'} mt"><b>${revision ? '🔁 Révision — ' : ''}Leçon ${n} / ${total}</b>${cours ? ` · ${esc(cours.nomSavant)} (${LANGUES_COURS[cours.langue] || cours.langue})` : ''}</div>
       ${choix.repli && cours ? `<div class="alerte att">Pas encore de cours en ${LANGUES_COURS[langue] || langue} pour ce livre : voici le cours en ${LANGUES_COURS[cours.langue] || cours.langue}.</div>` : ''}
       <div class="etapes"><span>① Lire</span><span>② Écouter</span><span>③ Noter</span><span>④ Mémoriser</span><span>⑤ Valider</span></div>
-      <div class="flex mt" style="flex-wrap:wrap;gap:6px">${aUnLivre(livre) ? `<button class="btn petit blanc" id="ec-livre">📖 Le livre entier</button>` : ''}<button class="btn petit blanc" data-video="formation">🎬 Comment suivre</button></div></div>
+      <div class="flex mt" style="flex-wrap:wrap;gap:6px">${aUnLivre(livre) ? `<button class="btn petit blanc" id="ec-livre">📖 Le livre entier</button>` : ''}${['shir', 'lugha', 'balagha'].includes(pid) && poesieProposee() ? `<button class="btn petit blanc" onclick="aller('poesie')">🖋️ Atelier de poésie</button>` : ''}<button class="btn petit blanc" data-video="formation">🎬 Comment suivre</button></div></div>
     <div class="carte" id="ec-texte"><h3>① Le texte de la leçon</h3><div class="aide">${livre.texte ? 'Chargement du texte…' : ''}</div></div>
     <div class="carte"><h3>② L'explication du savant</h3>${cours ? `<div id="ec-lecteur"></div>${choix.tous.length > 1 && !revision ? `<div class="champ mt"><label>Autre explication</label><select id="ec-autre">${choix.tous.map(c => `<option value="${c.cle}" ${c.cle === cours.cle ? 'selected' : ''}>${esc(c.nomSavant)} — ${LANGUES_COURS[c.langue] || c.langue}</option>`).join('')}</select></div>` : ''}` : `<div class="alerte att">Le centre n'a pas encore ajouté d'explication pour ce livre. Étudiez la leçon avec votre enseignant.</div>`}</div>
     <div class="carte"><h3>③ Mes notes</h3><div class="champ" style="margin:0"><textarea id="ec-notes" rows="5" maxlength="4000" placeholder="Ce que j'ai compris, les mots nouveaux, les questions pour mon enseignant…">${esc(note)}</textarea></div>
@@ -4829,6 +4969,798 @@ async function chercherNouveautes(pid) {
   if (erreurs === Object.keys(ARTISTES_MOUHSIN).length) { z.innerHTML = `<div class="alerte err">Connexion impossible à la bibliothèque des cours. Réessayez avec un meilleur réseau.</div>`; return; }
   z.innerHTML = trouves.length ? `<div class="liste">${trouves.map((x, i) => `<div class="item"><div class="corps"><div class="nom" dir="auto">${esc(x.titre)}</div><div class="sous">${esc(SAVANTS[x.sav].nom)}</div></div><div class="actions"><button class="btn petit" data-nv="${i}">Ajouter</button></div></div>`).join('')}</div>` : `<div class="alerte ok">Tous les cours connus de nos savants sont déjà dans les programmes.</div>`;
   $$('[data-nv]', z).forEach(b => b.onclick = () => { const x = trouves[+b.dataset.nv]; fermerModale(); importerLivre(pid, { lien: `https://mouhsin.com/station/${x.slug}/`, sav: x.sav }); });
+}
+
+/* ============================ EN DIRECT : leçons vocales et appels ============================
+   1. Leçon vocale : le fondateur ou l'enseignant enregistre sa voix (récitation ou explication) et l'envoie
+      à un ou plusieurs élèves : soit avec leur prochaine leçon du Coran, soit comme leçon libre.
+   2. Appels audio ou vidéo, seul à seul ou avec un groupe d'élèves, dans IQRA (WebRTC).
+      Organisation « en étoile » : chaque élève est relié au maître ; l'appareil du maître mélange les voix,
+      ainsi chacun entend tout le monde, avec une seule liaison par élève (léger pour les réseaux mobiles).
+      Le maître peut couper un micro, mettre un élève en avant (sa vidéo est montrée à tous), enregistrer
+      sa récitation (elle part dans « Corrections »), retirer un participant, écrire dans la discussion.
+   Données : iqra_centres/<centre>/leconsVoix/<élève>/<id>, appels/<id> (fiche de l'appel), signaux/<élève>
+   (appel ou leçon qui arrive) ; la mise en relation des appareils passe par iqra_audio/<centre>/_appels/<id>,
+   effacée à la fin de l'appel.
+   ========================================================================================== */
+const cleSure = s => String(s || '').replace(/[.#$\[\]\/]/g, '_');
+const pidDe = u => cleSure(u.role === 'eleve' ? 'e_' + u.refId : 'u_' + u.login);
+const monPid = () => S.u ? pidDe(S.u) : '';
+const peutAppeler = () => !!S.u && !estEleve() && (estFondateur() || peut('corrections'));
+const cheminDirect = id => `iqra_audio/${S.cid}/_appels/${id}`;
+const initialesNom = n => String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0].toUpperCase()).join('');
+const eidDePid = pid => String(pid).startsWith('e_') ? pid.slice(2) : '';
+
+/* ---------- sonnerie sur le téléphone de l'élève, même IQRA fermée (service « Rappels IQRA ») ---------- */
+async function sonnerAppareils(eids) {
+  try { const svc = await RappelsWeb.adresse(); if (!svc || !eids.length) return; await fetch(svc + '/sonner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idents: eids.map(e => S.cid + ':' + e) }) }); } catch (e) { }
+}
+
+/* ============================ 1. LEÇONS VOCALES ============================ */
+const leconsVoixDe = eid => Object.entries(((S.c && S.c.leconsVoix) || {})[eid] || {}).map(([id, v]) => Object.assign({ id, eid }, v)).sort((a, b) => String(b.creeLe).localeCompare(String(a.creeLe)));
+const voixNonEcoutees = () => estEleve() && S.c ? leconsVoixDe(S.u.refId).filter(v => !v.lu).length : 0;
+/* la leçon du Coran à laquelle la voix est jointe : la leçon en cours, sinon la prochaine leçon de son programme */
+async function leconPourVoix(e) {
+  const cur = leconCourante(e.id);
+  if (cur && (!chaqueJour(e) || memeJour(cur.creeLe))) return { lecon: cur, existante: true };
+  if (!programmeDefini(e)) return { raison: "son programme n'est pas encore défini" };
+  if (e.prog.termine) return { raison: 'il a terminé son programme' };
+  const calc = await calculerLecon(e.prog);
+  if (calc.fin) return { raison: 'il a terminé son programme' };
+  const lid = uid('l'), maint = new Date().toISOString();
+  const l = { page: calc.page, lignes: calc.lignes, sourates: calc.sourates, de: calc.de, a: calc.a, statut: 'en_cours', tentatives: 0, creeLe: maint, lignesParJour: e.prog.lignesParJour, sens: e.prog.sens, donneePar: S.u.nom };
+  const maj = { [`lecons/${e.id}/${lid}`]: l };
+  if (chaqueJour(e)) {          // mode « une leçon chaque jour » : la position du programme avance aussitôt
+    l.quotidienne = true;
+    const pos = await positionApres(e.prog, Object.assign({ id: lid }, l));
+    maj[`eleves/${e.id}/prog/page`] = Math.max(1, Math.min(604, pos.page)); maj[`eleves/${e.id}/prog/ligne`] = pos.ligne;
+    if (pos.termine) maj[`eleves/${e.id}/prog/termine`] = true;
+  }
+  return { lecon: Object.assign({ id: lid }, l), maj };
+}
+function donnerLeconVocale(ids) {
+  if (!peutAppeler()) return;
+  const tous = elevesVisibles().filter(e => (e.statut || 'actif') === 'actif'), choisis = new Set(ids || []);
+  const zz = ouvrirModale('🎙️ Donner une leçon vocale', `
+    <div class="champ"><label>Élève(s)</label>${ids && ids.length ? `<div class="aide">${ids.map(i => esc(nomEleve(eleve(i)))).join(', ')}</div>` : `<input class="recherche" id="lv-q" placeholder="Rechercher un élève…"><div class="liste lv-choix" id="lv-eleves">${tous.map(e => `<label class="item" style="cursor:pointer"><input type="checkbox" value="${e.id}"> <div class="corps"><div class="nom">${esc(nomEleve(e))}</div><div class="sous">${esc(e.matricule || '')}</div></div></label>`).join('') || '<p class="aide">Aucun élève.</p>'}</div><button class="lien" id="lv-tous">Tout cocher</button>`}</div>
+    <div class="champ"><label>La leçon</label><select id="lv-type"><option value="coran">📖 Sa prochaine leçon du Coran (selon son programme)</option><option value="libre">📝 Leçon libre (tajwîd, invocation, conseil, poème…)</option></select></div>
+    <div id="lv-info" class="aide"></div>
+    <div class="champ" id="lv-titre-z" hidden><label>Titre de la leçon</label><input id="lv-titre" placeholder="ex. Les règles du noûn sâkin"></div>
+    <div class="champ"><label>Message écrit (facultatif)</label><textarea id="lv-texte" rows="2" placeholder="ex. Écoutez ma récitation trois fois avant de réciter."></textarea></div>
+    <div class="champ"><label>Votre voix</label><div id="lv-enreg"></div></div>
+    <button class="btn plein" id="lv-ok" disabled>📤 Envoyer la leçon</button>`, { large: true, surFermeture: () => Enregistreur.annuler() });
+  let res = null;
+  const choix = () => ids && ids.length ? ids.slice() : $$('#lv-eleves input:checked', zz).map(c => c.value);
+  const majInfo = async () => {
+    const t = $('#lv-type', zz).value, l = choix();
+    $('#lv-titre-z', zz).hidden = t !== 'libre';
+    const zi = $('#lv-info', zz);
+    if (t === 'libre') { zi.textContent = 'La leçon arrive dans « Ma leçon du jour » de l’élève, avec votre voix et votre message.'; return; }
+    if (l.length !== 1) { zi.textContent = 'Chaque élève reçoit votre voix avec sa leçon : la leçon en cours s’il en a une, sinon sa prochaine leçon (même si ce n’est pas un jour d’apprentissage).'; return; }
+    const e = eleve(l[0]), cur = e && leconCourante(e.id);
+    zi.innerHTML = cur ? `Leçon en cours de l’élève : <b>${esc(libLecon(cur))}</b>. Votre voix y sera jointe.` : programmeDefini(e) ? 'Une nouvelle leçon lui sera donnée maintenant, selon son programme, avec votre voix.' : '<span class="badge rouge">Programme non défini</span> Choisissez plutôt une leçon libre, ou définissez sa programmation.';
+  };
+  $('#lv-type', zz).onchange = majInfo;
+  if ($('#lv-eleves', zz)) {
+    $$('#lv-eleves input', zz).forEach(c => { if (choisis.has(c.value)) c.checked = true; c.onchange = majInfo; });
+    $('#lv-q', zz).oninput = ev => { const q = ev.target.value.toLowerCase(); $$('#lv-eleves .item', zz).forEach(it => { it.hidden = q && !it.textContent.toLowerCase().includes(q); }); };
+    $('#lv-tous', zz).onclick = () => { $$('#lv-eleves .item', zz).filter(it => !it.hidden).forEach(it => { $('input', it).checked = true; }); majInfo(); };
+  }
+  majInfo();
+  composantEnregistreur($('#lv-enreg', zz), { consigne: 'Appuyez sur le micro, récitez ou expliquez la leçon, puis appuyez à nouveau pour arrêter.', maxMin: 15, surResultat: r => { res = r; $('#lv-ok', zz).disabled = false; } });
+  $('#lv-ok', zz).onclick = async () => {
+    const l = choix(), t = $('#lv-type', zz).value, titre = $('#lv-titre', zz).value.trim(), texte = $('#lv-texte', zz).value.trim(), bt = $('#lv-ok', zz);
+    if (!l.length) return toast('Choisissez au moins un élève.', 'err');
+    if (!res) return toast('Enregistrez d’abord votre voix.', 'err');
+    if (t === 'libre' && !titre) return toast('Donnez un titre à la leçon libre.', 'err');
+    if (!exigerEnLigne('Envoyer la leçon')) return;
+    bt.disabled = true; bt.textContent = 'Envoi…';
+    try {
+      const data = await blobEnDataURL(res.blob);
+      if (data.length > 9.5e6) throw new Error('Enregistrement trop long : faites-le en plusieurs fois.');
+      const aid = uid('a'), maint = new Date().toISOString();
+      await DB.setConfirme(`iqra_audio/${S.cid}/${aid}`, { data, mime: res.mime, duree: res.duree, cree: maint, par: S.u.login, voixLecon: true });
+      const maj = {}, notes = [];
+      for (const eid of l) {
+        const e = eleve(eid); if (!e) continue;
+        let lecon = null, titreL = titre;
+        if (t === 'coran') {
+          const r = await leconPourVoix(e);
+          if (r.lecon) { lecon = r.lecon; Object.assign(maj, r.maj || {}); titreL = 'Leçon : ' + libLecon(r.lecon); if (!r.existante) notes.push(`${nomEleve(e)} : nouvelle leçon (${libLecon(r.lecon)})`); }
+          else { titreL = 'Leçon vocale'; notes.push(`${nomEleve(e)} : leçon libre (${r.raison})`); }
+        }
+        const vid = uid('v');
+        maj[`leconsVoix/${eid}/${vid}`] = nettoyer({ titre: titreL, texte, audioId: aid, duree: res.duree, par: S.u.login, parNom: S.u.nom, creeLe: maint, lecon: lecon ? lecon.id : null, type: lecon ? 'coran' : 'libre' });
+        maj[`signaux/${eid}`] = { type: 'lecon', id: vid, de: S.u.nom, titre: titreL, at: Date.now() };
+      }
+      maj['journal/' + uid('j')] = { date: maint, par: S.u.nom, action: `Leçon vocale envoyée à ${l.length} élève(s)${titre ? ' : ' + titre : ''}` };
+      await DB.update(chemin(''), maj);
+      sonnerAppareils(l);
+      fermerModale(); toast(`Leçon vocale envoyée à ${l.length} élève(s).${notes.length ? ' ' + notes.slice(0, 2).join(' · ') : ''}`, 'ok');
+      rendreVue();
+    } catch (er) { bt.disabled = false; bt.textContent = '📤 Envoyer la leçon'; toast(er.message || 'Envoi impossible. Vérifiez la connexion.', 'err'); }
+  };
+}
+/* côté élève : la voix de l'enseignant dans « Ma leçon du jour » */
+function htmlVoixEleve(eid, leconId) {
+  const toutes = leconsVoixDe(eid), jointes = leconId ? toutes.filter(v => v.lecon === leconId) : [], autres = toutes.filter(v => !leconId || v.lecon !== leconId).filter(v => !v.lu || Date.now() - new Date(v.creeLe) < 14 * 864e5).slice(0, 6);
+  const ligne = v => `<div class="item voix-item ${v.lu ? '' : 'nouveau'}" style="display:block"><div class="nom">🎙️ ${esc(v.titre || 'Leçon vocale')} ${v.lu ? '' : '<span class="badge or">nouveau</span>'}</div><div class="sous">${esc(v.parNom || '')} · ${dateHeure(v.creeLe)}${v.duree ? ' · ' + fmtDuree(v.duree) : ''}</div>${v.texte ? `<p class="mt" style="margin-bottom:4px">${esc(v.texte)}</p>` : ''}
+    <div class="flex mt" style="gap:6px;flex-wrap:wrap"><button class="btn petit" data-voix="${v.id}">▶ Écouter</button>${v.lu ? '' : `<button class="btn petit blanc" data-voix-lu="${v.id}">✓ Écoutée</button>`}</div><div class="voix-lecteur" id="vx-${v.id}"></div></div>`;
+  return { jointes: jointes.length ? `<div class="carte voix-carte"><h3>🎙️ La voix de votre enseignant</h3><div class="liste">${jointes.map(ligne).join('')}</div></div>` : '', autres: autres.length ? `<div class="carte voix-carte"><h3>🎙️ Leçons de mes enseignants</h3><div class="liste">${autres.map(ligne).join('')}</div></div>` : '' };
+}
+function brancherVoixEleve(z) {
+  const eid = S.u.refId;
+  $$('[data-voix]', z).forEach(b => b.onclick = async () => {
+    const v = leconsVoixDe(eid).find(x => x.id === b.dataset.voix), zl = $('#vx-' + b.dataset.voix, z); if (!v || !zl) return;
+    b.disabled = true; b.textContent = 'Chargement…';
+    const data = await chargerAudio(v.audioId).catch(() => null);
+    b.disabled = false; b.textContent = '▶ Écouter';
+    if (!data) return toast('La voix n’a pas pu être chargée. Vérifiez la connexion.', 'err');
+    Lecteur.pause && Lecteur.pause();
+    zl.innerHTML = `<audio controls autoplay src="${data}" style="width:100%;margin-top:6px"></audio>`;
+    if (!v.lu) DB.set(chemin(`leconsVoix/${eid}/${v.id}/lu`), new Date().toISOString()).catch(() => { });
+  });
+  $$('[data-voix-lu]', z).forEach(b => b.onclick = () => DB.set(chemin(`leconsVoix/${eid}/${b.dataset.voixLu}/lu`), new Date().toISOString()));
+}
+
+/* ============================ 2. APPELS ============================ */
+const ICE_DEFAUT = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }];
+let _ice = null;
+async function serveursIce() {
+  if (_ice && Date.now() - _ice.t < 6 * 3600e3) return _ice.l;
+  let l = ICE_DEFAUT;
+  try {   // relais d'appels (TURN) du service « Rappels IQRA » : traverse les réseaux mobiles difficiles
+    const svc = await RappelsWeb.adresse();
+    if (svc) { const r = await fetch(svc + '/turn', { method: 'POST' }); if (r.ok) { const d = await r.json(); if (d && d.iceServers && d.iceServers.length) l = d.iceServers.concat(ICE_DEFAUT); } }
+  } catch (e) { }
+  _ice = { t: Date.now(), l }; return l;
+}
+const CONTRAINTES_AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+const CONTRAINTES_VIDEO = (face = 'user') => ({ facingMode: face, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 20, max: 24 } });
+async function fluxLocal(video, face) {
+  if (!navigator.mediaDevices || !window.RTCPeerConnection) throw new Error("Ce navigateur ne permet pas les appels. Utilisez Chrome ou Safari récent.");
+  try { return await navigator.mediaDevices.getUserMedia({ audio: CONTRAINTES_AUDIO, video: video ? CONTRAINTES_VIDEO(face) : false }); }
+  catch (e) {
+    if (video) { try { const f = await navigator.mediaDevices.getUserMedia({ audio: CONTRAINTES_AUDIO, video: false }); toast('Caméra indisponible : appel en audio.', 'err'); return f; } catch (e2) { } }
+    throw new Error("Accès au micro refusé. Autorisez le micro (et la caméra) pour IQRA dans les réglages du navigateur.");
+  }
+}
+
+const Appel = {
+  id: null, hote: false, meta: null, moi: '', local: null, pcs: {}, off: null, debut: 0, ice: null, ctx: null, micGain: null,
+  mini: false, chatVu: 0, dernier: null, enreg: null, avant: '', face: 'user', tentatives: 0, cam: null, micro: true, camera: false, sonnerie: null, coupes: {},
+  actif() { return !!this.id; },
+  base() { return cheminDirect(this.id); },
+
+  /* ---------- le maître lance l'appel ---------- */
+  async lancer(eids, type, titre) {
+    if (this.actif()) return toast('Un appel est déjà en cours.', 'err');
+    if (!eids.length) return toast('Choisissez au moins un élève.', 'err');
+    if (!exigerEnLigne('Lancer un appel')) return;
+    let local; try { local = await fluxLocal(type === 'video'); } catch (e) { return toast(e.message, 'err'); }
+    const id = uid('ap'), maint = new Date().toISOString(), moi = monPid();
+    const nomsE = eids.map(e => nomEleve(eleve(e)));
+    const meta = { hote: moi, hoteNom: S.u.nom, hoteLogin: S.u.login, type, titre: titre || (eids.length === 1 ? `Appel avec ${nomsE[0]}` : `Classe en direct (${eids.length} élèves)`), invites: Object.fromEntries(eids.map(e => [e, true])), cree: maint, etat: 'actif' };
+    const maj = { [`appels/${id}`]: meta };
+    for (const e of eids) maj[`signaux/${e}`] = { type: 'appel', id, de: S.u.nom, media: type, titre: meta.titre, at: Date.now() };
+    try { await DB.update(chemin(''), maj); } catch (e) { local.getTracks().forEach(t => t.stop()); return toast('Appel impossible : vérifiez la connexion.', 'err'); }
+    Object.assign(this, { id, hote: true, meta, moi, local, pcs: {}, debut: Date.now(), ice: await serveursIce(), micro: true, camera: type === 'video', avant: '', mini: false, chatVu: 0, tentatives: 0, coupes: {}, dernier: null, vus: {} });
+    this.preparerMelange();
+    await DB.set(`${this.base()}/presents/${moi}`, { nom: S.u.nom, role: 'hote', rejoint: maint, micro: true, camera: this.camera });
+    this.annulerDeco = DB.surDeconnexion(`${this.base()}/fin`, true);
+    this.off = DB.on(this.base(), v => this.recu(v || {}));
+    sonnerAppareils(eids);
+    this.afficher();
+  },
+  /* le mélange des voix chez le maître : chaque élève reçoit la voix du maître et celles des autres élèves */
+  preparerMelange() {
+    try {
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      this.ctx.resume && this.ctx.resume();
+      this.micSource = this.ctx.createMediaStreamSource(new MediaStream(this.local.getAudioTracks()));
+      this.micGain = this.ctx.createGain(); this.micSource.connect(this.micGain);
+    } catch (e) { this.ctx = null; }
+  },
+  pisteAudioPour(pair) {
+    if (!this.ctx) return this.local.getAudioTracks()[0] || null;
+    pair.dest = this.ctx.createMediaStreamDestination();
+    this.micGain.connect(pair.dest);
+    for (const q of Object.values(this.pcs)) if (q !== pair && q.gain) q.gain.connect(pair.dest);
+    return pair.dest.stream.getAudioTracks()[0];
+  },
+  /* ---------- l'élève rejoint ---------- */
+  async rejoindre(id, video) {
+    if (this.actif()) { if (this.id === id) return this.agrandir(); return toast('Un appel est déjà en cours.', 'err'); }
+    this.arreterSonnerie();
+    if (!exigerEnLigne('Rejoindre l’appel')) return;
+    let meta = null; try { meta = await DB.get(chemin(`appels/${id}`), 10000); } catch (e) { }
+    if (!meta || meta.etat !== 'actif') { this._sonne = { id }; this.marquerSignal({ fini: true }); majBandeauAppel(); return toast('Cet appel est terminé.', 'err'); }
+    let local; try { local = await fluxLocal(meta.type === 'video' && video); } catch (e) { return toast(e.message, 'err'); }
+    Object.assign(this, { id, hote: false, meta, moi: monPid(), local, pcs: {}, debut: Date.now(), ice: await serveursIce(), micro: true, camera: !!local.getVideoTracks().length, avant: '', mini: false, chatVu: 0, tentatives: 0, coupes: {}, dernier: null, _coupe: false, main: false });
+    this.marquerSignal({ repondu: true });
+    await DB.set(`${this.base()}/presents/${this.moi}`, { nom: S.u.nom, role: S.u.role, rejoint: new Date().toISOString(), micro: true, camera: this.camera });
+    this.annulerDeco = DB.surDeconnexion(`${this.base()}/presents/${this.moi}`, null);
+    this.annulerDeco2 = DB.surDeconnexion(`${this.base()}/sig/${this.moi}`, null);
+    this.off = DB.on(this.base(), v => this.recu(v || {}));
+    this.afficher();
+    await this.offrir();
+  },
+  async offrir() {
+    const ancien = this.pcs.hote; if (ancien) { try { ancien.pc.close(); } catch (e) { } }
+    const pc = new RTCPeerConnection({ iceServers: this.ice }), t = Date.now(), pair = { pc, t, vus: {}, flux: {} };
+    this.pcs.hote = pair;
+    const a = this.local.getAudioTracks()[0], v = this.local.getVideoTracks()[0];
+    pair.trA = pc.addTransceiver(a || 'audio', { direction: 'sendrecv', streams: [this.local] });
+    if (this.meta.type === 'video') {
+      pair.trV = pc.addTransceiver(v || 'video', { direction: v ? 'sendrecv' : 'recvonly', streams: [this.local] });
+      pair.trX = pc.addTransceiver('video', { direction: 'recvonly' });
+    }
+    pc.onicecandidate = e => { if (e.candidate && this.pcs.hote === pair) DB.set(`${this.base()}/sig/${this.moi}/iceP/${uid('c')}`, e.candidate.toJSON()).catch(() => { }); };
+    pc.ontrack = e => this.pisteEleve(pair, e);
+    pc.onconnectionstatechange = () => {
+      this.majEtatReseau(pc.connectionState);
+      if (pc.connectionState === 'failed' && this.pcs.hote === pair && this.tentatives < 3) { this.tentatives++; setTimeout(() => this.actif() && this.offrir(), 1500); }
+      if (pc.connectionState === 'connected') this.tentatives = 0;
+    };
+    const o = await pc.createOffer(); await pc.setLocalDescription(o);
+    await DB.update(this.base(), { [`sig/${this.moi}`]: { offre: { type: 'offer', sdp: o.sdp, t } } });
+  },
+  pisteEleve(pair, e) {   // ce que l'élève reçoit du maître
+    if (e.track.kind === 'audio') { const el = this.audioDe('hote'); el.srcObject = new MediaStream([e.track]); el.play().catch(() => { }); return; }
+    const qui = e.transceiver === pair.trX ? 'avant' : 'hote';
+    pair.flux[qui] = new MediaStream([e.track]); this.dessinerVideos();
+  },
+  audioDe(pid) { this._audios = this._audios || {}; if (!this._audios[pid]) { const el = new Audio(); el.autoplay = true; el.playsInline = true; this._audios[pid] = el; } return this._audios[pid]; },
+
+  /* ---------- le maître accepte chaque élève ---------- */
+  async accepter(pid, offre) {
+    this.fermerPair(pid);
+    const pc = new RTCPeerConnection({ iceServers: this.ice }), pair = { pc, pid, t: offre.t, vus: {}, flux: null };
+    this.pcs[pid] = pair;
+    pc.onicecandidate = e => { if (e.candidate && this.pcs[pid] === pair) DB.set(`${this.base()}/sig/${pid}/iceH/${uid('c')}`, e.candidate.toJSON()).catch(() => { }); };
+    pc.ontrack = e => this.pisteMaitre(pair, e);
+    pc.onconnectionstatechange = () => this.dessinerListe();
+    try {
+      await pc.setRemoteDescription({ type: 'offer', sdp: offre.sdp });
+      const tr = pc.getTransceivers();
+      if (tr[0]) { tr[0].direction = 'sendrecv'; await tr[0].sender.replaceTrack(this.pisteAudioPour(pair)); }
+      if (tr[1]) { tr[1].direction = 'sendrecv'; await tr[1].sender.replaceTrack(this.local.getVideoTracks()[0] || null); pair.trV = tr[1]; }
+      if (tr[2]) { tr[2].direction = 'sendonly'; await tr[2].sender.replaceTrack(this.pisteAvantPour(pid)); pair.trX = tr[2]; }
+      const rep = await pc.createAnswer(); await pc.setLocalDescription(rep);
+      await DB.update(this.base(), { [`sig/${pid}/reponse`]: { type: 'answer', sdp: rep.sdp, t: offre.t } });
+      this.ajusterDebits();
+    } catch (er) { console.error(er); }
+  },
+  pisteMaitre(pair, e) {   // ce que le maître reçoit d'un élève
+    if (e.track.kind === 'audio') {
+      const fl = new MediaStream([e.track]), el = this.audioDe(pair.pid); el.srcObject = fl; el.play().catch(() => { });
+      pair.audio = fl;
+      if (this.ctx) {
+        pair.source = this.ctx.createMediaStreamSource(fl); pair.gain = this.ctx.createGain(); pair.source.connect(pair.gain);
+        if (this.coupes && this.coupes[pair.pid]) pair.gain.gain.value = 0;
+        for (const q of Object.values(this.pcs)) if (q !== pair && q.dest) pair.gain.connect(q.dest);
+        pair.niveau = this.ctx.createAnalyser(); pair.niveau.fftSize = 256; pair.source.connect(pair.niveau);
+      }
+    } else { pair.flux = new MediaStream([e.track]); pair.video = e.track; if (this.avant === pair.pid) this.envoyerAvant(pair.pid); }
+    this.dessinerVideos(); this.dessinerListe();
+  },
+  pisteAvantPour(pid) { const p = this.avant && this.pcs[this.avant]; return p && p.video && this.avant !== pid ? p.video : null; },
+  envoyerAvant(pid) {
+    this.avant = pid || '';
+    for (const q of Object.values(this.pcs)) if (q.trX) q.trX.sender.replaceTrack(this.pisteAvantPour(q.pid)).catch(() => { });
+    const pres = (this.dernier && this.dernier.presents) || {};
+    DB.set(`${this.base()}/avant`, pid ? { pid, nom: (pres[pid] || {}).nom || '' } : null).catch(() => { });
+    this.dessinerVideos(); this.dessinerListe();
+  },
+  /* plus il y a d'élèves, plus la vidéo du maître est légère (une copie par élève) */
+  ajusterDebits() {
+    const n = Math.max(1, Object.keys(this.pcs).length), kbps = Math.max(90, Math.min(600, Math.round(1100 / n)));
+    for (const q of Object.values(this.pcs)) for (const tr of [q.trV, q.trX]) {
+      if (!tr || !tr.sender || !tr.sender.getParameters) continue;
+      try { const p = tr.sender.getParameters(); p.encodings = p.encodings && p.encodings.length ? p.encodings : [{}]; p.encodings[0].maxBitrate = kbps * 1000; p.encodings[0].scaleResolutionDownBy = n > 4 ? 2 : 1; tr.sender.setParameters(p).catch(() => { }); } catch (e) { }
+    }
+  },
+  fermerPair(pid) {
+    const p = this.pcs[pid]; if (!p) return;
+    try { p.pc.close(); } catch (e) { } try { p.gain && p.gain.disconnect(); p.source && p.source.disconnect(); p.dest && this.micGain && this.micGain.disconnect(p.dest); } catch (e) { }
+    if (this._audios && this._audios[pid]) { this._audios[pid].srcObject = null; delete this._audios[pid]; }
+    delete this.pcs[pid]; if (this.avant === pid) this.envoyerAvant('');
+  },
+
+  /* ---------- tout ce qui change dans l'appel ---------- */
+  recu(v) {
+    this.dernier = v; this.coupes = v.coupes || {};
+    if (v.fin) return this.raccrocher(this.hote ? null : 'L’appel est terminé.');
+    if (this.hote) {
+      const sig = v.sig || {}, pres = v.presents || {};
+      for (const [pid, s] of Object.entries(sig)) {
+        if (s && s.offre && (!this.pcs[pid] || this.pcs[pid].t !== s.offre.t)) this.accepter(pid, s.offre);
+        const p = this.pcs[pid];
+        if (p && s && s.iceP) for (const [k, c] of Object.entries(s.iceP)) if (!p.vus[k]) { p.vus[k] = 1; p.pc.addIceCandidate(c).catch(() => { }); }
+      }
+      for (const pid of Object.keys(this.pcs)) if (!pres[pid] || !sig[pid]) this.fermerPair(pid);
+      this.vus = this.vus || {}; for (const [pid, x] of Object.entries(pres)) if (pid !== this.moi) this.vus[pid] = x.nom;
+    } else {
+      const s = (v.sig || {})[this.moi], p = this.pcs.hote;
+      if ((v.retires || {})[this.moi]) return this.raccrocher('Le maître vous a retiré de l’appel.');
+      if (p && s && s.reponse && s.reponse.t === p.t && !p.repondu) { p.repondu = true; p.pc.setRemoteDescription(s.reponse).then(() => { for (const c of p.attente || []) p.pc.addIceCandidate(c).catch(() => { }); }).catch(() => { }); }
+      if (p && s && s.iceH) for (const [k, c] of Object.entries(s.iceH)) if (!p.vus[k]) { p.vus[k] = 1; if (p.repondu) p.pc.addIceCandidate(c).catch(() => { }); else (p.attente = p.attente || []).push(c); }
+      const coupe = !!this.coupes[this.moi]; if (coupe !== !!this._coupe) { this._coupe = coupe; if (coupe) { this.micro = false; this.appliquerMicro(); toast('Le maître a coupé votre micro.'); } else toast('Le maître vous a rendu la parole.', 'ok'); }
+      this.avantInfo = v.avant || null;
+    }
+    this.dessinerListe(); this.dessinerChat(v.chat || {}); this.dessinerVideos(); this.majTete();
+  },
+
+  /* ---------- écran de l'appel ---------- */
+  afficher() {
+    let z = $('#appel-ecran'); if (!z) { z = document.createElement('div'); z.id = 'appel-ecran'; document.body.appendChild(z); }
+    z.className = 'appel' + (this.mini ? ' mini' : '');
+    z.innerHTML = `<div class="ap-grand">
+      <div class="ap-tete"><div><b id="ap-titre">${esc(this.meta.titre)}</b><div class="ap-sous" id="ap-sous"></div></div><button class="ap-rond" data-ap="mini" title="Réduire">⤡</button></div>
+      <div class="ap-scene" id="ap-scene"></div>
+      ${this.hote ? '<div class="ap-liste" id="ap-liste"></div>' : '<div class="ap-liste" id="ap-liste"></div>'}
+      <div class="ap-chat" id="ap-chat" hidden><div class="ap-msgs" id="ap-msgs"></div><div class="flex" style="gap:6px"><input id="ap-msg" placeholder="Écrire un message…" maxlength="300"><button class="btn petit" data-ap="envoyer">Envoyer</button></div></div>
+      <div class="ap-barre">
+        <button class="ap-rond" data-ap="micro" title="Micro">🎙️</button>
+        ${this.meta.type === 'video' ? '<button class="ap-rond" data-ap="camera" title="Caméra">📷</button><button class="ap-rond" data-ap="tourner" title="Changer de caméra">🔄</button>' : ''}
+        ${this.hote ? '' : '<button class="ap-rond" data-ap="main" title="Lever la main">✋</button>'}
+        <button class="ap-rond" data-ap="chat" title="Discussion">💬<i id="ap-nbchat"></i></button>
+        ${this.hote ? '<button class="ap-rond" data-ap="inviter" title="Relancer les absents">🔔</button>' : ''}
+        <button class="ap-rond rouge" data-ap="raccrocher" title="${this.hote ? 'Terminer l’appel pour tous' : 'Quitter'}">📞</button>
+      </div></div>
+      <button class="ap-pastille" data-ap="agrandir">📞 <span id="ap-chrono">00:00</span></button>`;
+    z.onclick = ev => { const b = ev.target.closest('[data-ap]'); if (b) this.action(b.dataset.ap, b); };
+    $('#ap-msg', z).onkeydown = ev => { if (ev.key === 'Enter') this.action('envoyer'); };
+    clearInterval(this._tic); this._tic = setInterval(() => this.majTete(), 1000);
+    this.majBoutons(); this.dessinerVideos(); this.dessinerListe(); this.majTete();
+  },
+  agrandir() { this.mini = false; const z = $('#appel-ecran'); if (z) z.classList.remove('mini'); },
+  majTete() {
+    const z = $('#appel-ecran'); if (!z || !this.actif()) return;
+    const s = Math.round((Date.now() - this.debut) / 1000), t = fmtDuree(s), pres = (this.dernier && this.dernier.presents) || {}, n = Object.keys(pres).length;
+    const c = $('#ap-chrono', z); if (c) c.textContent = t;
+    const ss = $('#ap-sous', z); if (ss) ss.textContent = `${this.meta.type === 'video' ? '🎥 Vidéo' : '🎧 Audio'} · ${t} · ${n} présent(s)${this.etatReseau && this.etatReseau !== 'connected' && !this.hote ? ' · ' + ({ new: 'connexion…', connecting: 'connexion…', disconnected: 'réseau faible…', failed: 'reconnexion…' }[this.etatReseau] || '') : ''}`;
+    if (this.hote) for (const q of Object.values(this.pcs)) if (q.niveau) { const b = new Uint8Array(q.niveau.fftSize); q.niveau.getByteTimeDomainData(b); let m = 0; for (const x of b) m = Math.max(m, Math.abs(x - 128)); const el = $(`[data-parle="${q.pid}"]`, z); if (el) el.classList.toggle('parle', m > 12); }
+  },
+  majEtatReseau(e) { this.etatReseau = e; this.majTete(); },
+  majBoutons() {
+    const z = $('#appel-ecran'); if (!z) return;
+    const m = $('[data-ap=micro]', z), c = $('[data-ap=camera]', z), h = $('[data-ap=main]', z);
+    if (m) { m.classList.toggle('coupe', !this.micro); m.textContent = this.micro ? '🎙️' : '🔇'; }
+    if (c) { c.classList.toggle('coupe', !this.camera); }
+    if (h) h.classList.toggle('actif', !!this.main);
+  },
+  dessinerVideos() {
+    const z = $('#ap-scene'); if (!z || !this.actif()) return;
+    const tuile = (fl, nom, cle, local) => `<div class="ap-tuile ${local ? 'moi' : ''}" data-tuile="${cle}">${fl ? '<video autoplay playsinline muted></video>' : `<div class="ap-avatar">${esc(initialesNom(nom))}</div>`}<span class="ap-nom">${esc(nom)}</span></div>`;
+    const sources = [];
+    if (this.hote) {
+      if (this.avant && this.pcs[this.avant]) { const q = this.pcs[this.avant]; sources.push(['avant', q.flux, '⭐ ' + ((this.dernier && this.dernier.presents && this.dernier.presents[this.avant]) || {}).nom]); }
+      for (const q of Object.values(this.pcs)) if (q.pid !== this.avant) sources.push([q.pid, q.flux, ((this.dernier && this.dernier.presents && this.dernier.presents[q.pid]) || {}).nom || 'Élève']);
+    } else {
+      const p = this.pcs.hote || { flux: {} };
+      sources.push(['hote', p.flux.hote, this.meta.hoteNom]);
+      if (this.avantInfo && p.flux.avant) sources.push(['avant', p.flux.avant, '⭐ ' + this.avantInfo.nom]);
+    }
+    const loc = this.meta.type === 'video' && this.local && this.local.getVideoTracks().length ? this.local : null;
+    const cle = sources.map(s => s[0] + (s[1] ? s[1].id : '-')).join(',') + '|' + (loc ? loc.id + this.camera : '-') + this.meta.type;
+    if (z.dataset.cle === cle) return; z.dataset.cle = cle;
+    z.className = 'ap-scene n' + Math.min(4, sources.length);
+    z.innerHTML = (this.meta.type === 'video' ? sources.map(s => tuile(s[1], s[2], s[0])).join('') : sources.map(s => tuile(null, s[2], s[0])).join(''))
+      + (loc ? tuile(loc, 'Moi', 'moi', true) : '');
+    const vid = (cleT, fl) => { const v = $(`[data-tuile="${cleT}"] video`, z); if (v && fl) { v.srcObject = fl; v.play().catch(() => { }); } };
+    sources.forEach(s => vid(s[0], s[1])); if (loc) vid('moi', loc);
+    if (!sources.length) z.innerHTML = `<div class="ap-attente">${this.hote ? 'Les élèves sont appelés… Leur téléphone sonne.' : 'Connexion au maître…'}</div>` + (loc ? tuile(loc, 'Moi', 'moi', true) : '');
+    if (!sources.length && loc) vid('moi', loc);
+  },
+  dessinerListe() {
+    const z = $('#ap-liste'); if (!z || !this.actif()) return;
+    const v = this.dernier || {}, pres = v.presents || {}, mains = v.mains || {};
+    if (!this.hote) { const n = Object.values(pres).filter(x => x.role !== 'hote').length; z.innerHTML = `<div class="aide">${n} élève(s) dans l'appel${this.avantInfo ? ` · ⭐ ${esc(this.avantInfo.nom)} est en avant` : ''}${this._coupe ? ' · 🔇 votre micro est coupé par le maître' : ''}</div>`; return; }
+    const invites = Object.keys(this.meta.invites || {}), refus = v.refus || {};
+    const lignes = invites.map(eid => {
+      const pid = 'e_' + cleSure(eid), p = pres[pid], q = this.pcs[pid], e = eleve(eid), nom = (p && p.nom) || nomEleve(e);
+      const etat = p ? (q && q.pc.connectionState === 'connected' ? '' : ' · connexion…') : refus[pid] ? ' · a refusé' : ' · sonnerie…';
+      return `<div class="ap-ligne ${p ? '' : 'absent'}"><span class="ap-pt" data-parle="${pid}"></span><div class="corps"><b>${esc(nom)}</b>${mains[pid] ? ' ✋' : ''}<span class="aide">${etat}${this.coupes[pid] ? ' · 🔇 coupé' : ''}${this.avant === pid ? ' · ⭐ en avant' : ''}</span></div>
+        ${p ? `<div class="ap-actions"><button class="btn petit blanc" data-ap="couper" data-pid="${pid}" title="Couper / rendre le micro">${this.coupes[pid] ? '🎙️' : '🔇'}</button>
+          ${this.meta.type === 'video' ? `<button class="btn petit blanc" data-ap="avant" data-pid="${pid}" title="Mettre en avant (sa vidéo est montrée à tous)">⭐</button>` : ''}
+          ${e ? `<button class="btn petit ${this.enreg && this.enreg.pid === pid ? 'rouge' : 'blanc'}" data-ap="enreg" data-pid="${pid}" title="Enregistrer sa récitation">${this.enreg && this.enreg.pid === pid ? '⏹' : '⏺'}</button>` : ''}
+          <button class="btn petit blanc" data-ap="retirer" data-pid="${pid}" title="Retirer">✕</button></div>` : ''}</div>`;
+    }).join('');
+    z.innerHTML = lignes || '<div class="aide">Aucun élève invité.</div>';
+  },
+  dessinerChat(chat) {
+    const l = Object.values(chat).sort((a, b) => a.at - b.at), z = $('#ap-msgs');
+    if (z) { z.innerHTML = l.slice(-40).map(m => `<div class="ap-m ${m.de === this.moi ? 'moi' : ''}"><b>${esc(m.nom)}</b> ${esc(m.t)}</div>`).join(''); z.scrollTop = z.scrollHeight; }
+    const ouvert = $('#ap-chat') && !$('#ap-chat').hidden; if (ouvert) this.chatVu = l.length;
+    const nb = $('#ap-nbchat'); if (nb) nb.textContent = l.length > this.chatVu ? String(l.length - this.chatVu) : '';
+  },
+
+  /* ---------- boutons ---------- */
+  async action(a, b) {
+    const pid = b && b.dataset.pid;
+    if (a === 'mini') { this.mini = true; $('#appel-ecran').classList.add('mini'); return; }
+    if (a === 'agrandir') return this.agrandir();
+    if (a === 'micro') { if (!this.hote && this._coupe && !this.micro) return toast('Le maître a coupé votre micro : levez la main pour parler.', 'err'); this.micro = !this.micro; this.appliquerMicro(); return; }
+    if (a === 'camera') { this.camera = !this.camera; this.local.getVideoTracks().forEach(t => t.enabled = this.camera); this.majBoutons(); DB.set(`${this.base()}/presents/${this.moi}/camera`, this.camera).catch(() => { }); return; }
+    if (a === 'tourner') return this.tournerCamera();
+    if (a === 'main') { this.main = !this.main; DB.set(`${this.base()}/mains/${this.moi}`, this.main ? true : null).catch(() => { }); this.majBoutons(); if (this.main) toast('Main levée : le maître est prévenu.', 'ok'); return; }
+    if (a === 'chat') { const c = $('#ap-chat'); c.hidden = !c.hidden; if (!c.hidden) { $('#ap-msg').focus(); this.dessinerChat((this.dernier || {}).chat || {}); } return; }
+    if (a === 'envoyer') { const i = $('#ap-msg'), t = i.value.trim(); if (!t) return; i.value = ''; DB.set(`${this.base()}/chat/${uid('m')}`, { de: this.moi, nom: S.u.nom, t, at: Date.now() }).catch(() => { }); return; }
+    if (a === 'raccrocher') {
+      if (this.hote && !(await confirmer('Terminer l’appel pour tout le monde ?', 'Terminer l’appel', 'Terminer', true))) return;
+      return this.raccrocher();
+    }
+    if (a === 'inviter' && this.hote) {
+      const pres = (this.dernier && this.dernier.presents) || {}, abs = Object.keys(this.meta.invites || {}).filter(e => !pres['e_' + cleSure(e)]);
+      if (!abs.length) return toast('Tous les élèves invités sont présents.', 'ok');
+      const maj = {}; for (const e of abs) maj[`signaux/${e}`] = { type: 'appel', id: this.id, de: S.u.nom, media: this.meta.type, titre: this.meta.titre, at: Date.now() };
+      await DB.update(chemin(''), maj).catch(() => { }); sonnerAppareils(abs); return toast(`Sonnerie relancée pour ${abs.length} élève(s).`, 'ok');
+    }
+    if (!this.hote || !pid) return;
+    if (a === 'couper') { const c = !this.coupes[pid]; const q = this.pcs[pid]; if (q && q.gain) q.gain.gain.value = c ? 0 : 1; if (this._audios && this._audios[pid]) this._audios[pid].muted = c; await DB.set(`${this.base()}/coupes/${pid}`, c ? true : null).catch(() => { }); if (!c) DB.set(`${this.base()}/mains/${pid}`, null).catch(() => { }); return; }
+    if (a === 'avant') { this.envoyerAvant(this.avant === pid ? '' : pid); DB.set(`${this.base()}/mains/${pid}`, null).catch(() => { }); return; }
+    if (a === 'retirer') { if (!(await confirmer('Retirer cet élève de l’appel ?', 'Retirer', 'Retirer', true))) return; await DB.set(`${this.base()}/retires/${pid}`, true).catch(() => { }); this.fermerPair(pid); return; }
+    if (a === 'enreg') return this.enregistrerRecitation(pid);
+  },
+  appliquerMicro() { this.local.getAudioTracks().forEach(t => t.enabled = this.micro); this.majBoutons(); DB.set(`${this.base()}/presents/${this.moi}/micro`, this.micro).catch(() => { }); },
+  async tournerCamera() {
+    if (!this.local.getVideoTracks().length) return;
+    this.face = this.face === 'user' ? 'environment' : 'user';
+    try {
+      const f = await navigator.mediaDevices.getUserMedia({ video: CONTRAINTES_VIDEO(this.face) }), nv = f.getVideoTracks()[0], an = this.local.getVideoTracks()[0];
+      for (const q of Object.values(this.pcs)) if (q.trV) await q.trV.sender.replaceTrack(nv);
+      this.local.removeTrack(an); an.stop(); this.local.addTrack(nv); nv.enabled = this.camera;
+      const z = $('#ap-scene'); if (z) z.dataset.cle = ''; this.dessinerVideos();
+    } catch (e) { toast('Impossible de changer de caméra.', 'err'); }
+  },
+  /* le maître enregistre la récitation d'un élève pendant l'appel : elle arrive dans « Corrections » */
+  async enregistrerRecitation(pid) {
+    if (this.enreg) {
+      const r = this.enreg; this.enreg = null; this.dessinerListe();
+      r.rec.onstop = async () => {
+        const blob = new Blob(r.morceaux, { type: r.rec.mimeType || 'audio/webm' }), duree = Math.round((Date.now() - r.debut) / 1000);
+        if (duree < 3) return toast('Enregistrement trop court.', 'err');
+        try {
+          const eid = eidDePid(pid), e = eleve(eid), l = e && leconCourante(eid); if (!e) return;
+          const data = await blobEnDataURL(blob), aid = uid('a'), rid = uid('r'), maint = new Date().toISOString();
+          await DB.setConfirme(`iqra_audio/${S.cid}/${aid}`, { data, mime: blob.type, duree, cree: maint, eleveId: eid, viaAppel: true });
+          if (l) {
+            const rest = { leconId: l.id, page: l.page, lignes: l.lignes, de: l.de, a: l.a, tentative: (l.tentatives || 0) + 1, envoyeLe: maint, audioId: aid, duree, statut: 'en_attente', enseignantId: e.enseignantId || '', viaAppel: true, enregistrePar: S.u.nom };
+            await DB.update(chemin(''), { [`restitutions/${eid}/${rid}`]: rest, [`lecons/${eid}/${l.id}/statut`]: 'soumise', [`lecons/${eid}/${l.id}/derniereRestitution`]: rid });
+            const zz = ouvrirModale('⏺ Récitation enregistrée', `<p>La récitation de <b>${esc(nomEleve(e))}</b> (${fmtDuree(duree)}) est dans « Corrections ».</p><div class="flex" style="gap:8px;flex-wrap:wrap"><button class="btn" id="rc-corr">Corriger maintenant</button><button class="btn blanc" onclick="fermerModale()">Plus tard</button></div>`);
+            $('#rc-corr', zz).onclick = () => { fermerModale(); this.mini = true; $('#appel-ecran').classList.add('mini'); ouvrirCorrection(eid, rid); };
+          } else {
+            const vid = uid('v');
+            await DB.update(chemin(''), { [`leconsVoix/${eid}/${vid}`]: { titre: 'Ma récitation pendant l’appel', audioId: aid, duree, par: S.u.login, parNom: S.u.nom, creeLe: maint, type: 'recitation' } });
+            toast(`${nomEleve(e)} n'a pas de leçon en cours : l'enregistrement lui est envoyé dans ses leçons vocales.`, 'ok');
+          }
+        } catch (er) { toast('Enregistrement non envoyé. Vérifiez la connexion.', 'err'); }
+      };
+      try { r.rec.stop(); } catch (e) { }
+      return;
+    }
+    const q = this.pcs[pid]; if (!q || !q.audio) return toast('La voix de cet élève n’arrive pas encore.', 'err');
+    const mime = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
+    try {
+      const rec = new MediaRecorder(q.audio, Object.assign({ audioBitsPerSecond: 32000 }, mime ? { mimeType: mime } : {})), morceaux = [];
+      rec.ondataavailable = e => { if (e.data && e.data.size) morceaux.push(e.data); };
+      rec.start(1000); this.enreg = { pid, rec, morceaux, debut: Date.now() };
+      toast('Enregistrement de la récitation… touchez ⏹ pour arrêter.', 'ok'); this.dessinerListe();
+    } catch (e) { toast("L'enregistrement n'est pas possible sur ce navigateur.", 'err'); }
+  },
+  marquerSignal(o) { if (estEleve() && S.u) { const s = ((S.c && S.c.signaux) || {})[S.u.refId]; if (s && s.id === (this.id || (this._sonne || {}).id)) DB.update(chemin(`signaux/${S.u.refId}`), o).catch(() => { }); } },
+  async raccrocher(msg) {
+    if (!this.actif()) return;
+    const id = this.id, base = this.base(), hote = this.hote, duree = Math.round((Date.now() - this.debut) / 1000);
+    if (this.enreg) { try { this.enreg.rec.stop(); } catch (e) { } this.enreg = null; }
+    try { this.off && this.off(); } catch (e) { }
+    for (const pid of Object.keys(this.pcs)) this.fermerPair(pid);
+    try { this.local && this.local.getTracks().forEach(t => t.stop()); } catch (e) { }
+    try { this.ctx && this.ctx.close(); } catch (e) { }
+    for (const el of Object.values(this._audios || {})) el.srcObject = null; this._audios = {};
+    try { this.annulerDeco && this.annulerDeco(); this.annulerDeco2 && this.annulerDeco2(); } catch (e) { }
+    clearInterval(this._tic);
+    const pres = Object.assign({}, this.vus || {});
+    Object.assign(this, { id: null, meta: Object.assign({}, this.meta), pcs: {}, off: null, local: null, ctx: null, dernier: null, main: false, _coupe: false, avant: '', vus: {} });
+    const z = $('#appel-ecran'); if (z) z.remove();
+    if (hote) {
+      const maj = { [`appels/${id}/etat`]: 'fini', [`appels/${id}/fin`]: new Date().toISOString(), [`appels/${id}/duree`]: duree, [`appels/${id}/presents`]: Object.keys(pres).length ? pres : null };
+      for (const e of Object.keys(this.meta.invites || {})) { const s = ((S.c && S.c.signaux) || {})[e]; if (s && s.id === id) maj[`signaux/${e}`] = null; }
+      DB.update(chemin(''), maj).catch(() => { });
+      DB.set(`${base}/fin`, true).then(() => setTimeout(() => DB.remove(base).catch(() => { }), 8000)).catch(() => { });
+      toast(`Appel terminé (${fmtDuree(duree)}).`, 'ok');
+      if (S.vue === 'appels') setTimeout(() => rendreVue(), 400);
+    } else {
+      DB.update(base, { [`presents/${monPid()}`]: null, [`sig/${monPid()}`]: null, [`mains/${monPid()}`]: null }).catch(() => { });
+      if (msg) toast(msg);
+    }
+    majBandeauAppel();
+  },
+
+  /* ---------- l'appel qui arrive chez l'élève ---------- */
+  signal(s) {
+    if (!s || !estEleve()) return majBandeauAppel();
+    if (s.type === 'lecon') { if (!this._vuLecon || this._vuLecon !== s.id) { this._vuLecon = s.id; if (Date.now() - s.at < 10 * 60000) toast(`🎙️ Nouvelle leçon vocale de ${s.de}.`, 'ok'); } return; }
+    if (s.type !== 'appel') return;
+    majBandeauAppel();
+    if (this.actif() || s.repondu || s.refuse || s.manque || Date.now() - s.at > 50000 || (this._sonne && this._sonne.id === s.id && this._sonne.at === s.at)) return;
+    this.sonner(s);
+  },
+  sonner(s) {
+    this._sonne = s; this.arreterSonnerie();
+    let z = $('#appel-sonne'); if (!z) { z = document.createElement('div'); z.id = 'appel-sonne'; document.body.appendChild(z); }
+    z.innerHTML = `<div class="as-boite"><div class="as-onde">📞</div><div class="as-titre">${esc(s.de)}</div><div class="as-sous">${s.media === 'video' ? '🎥 Appel vidéo' : '🎧 Appel audio'} · ${esc(s.titre || '')}</div>
+      <div class="as-btns"><button class="as-rond rouge" data-as="refuser">✕<small>Refuser</small></button>${s.media === 'video' ? '<button class="as-rond vert" data-as="video">🎥<small>Vidéo</small></button>' : ''}<button class="as-rond vert" data-as="audio">📞<small>Répondre</small></button></div></div>`;
+    z.onclick = ev => { const b = ev.target.closest('[data-as]'); if (!b) return; const a = b.dataset.as; this.arreterSonnerie(); if (a === 'refuser') { this.marquerSignal({ refuse: true }); DB.set(`${cheminDirect(s.id)}/refus/${monPid()}`, new Date().toISOString()).catch(() => { }); } else this.rejoindre(s.id, a === 'video'); };
+    try { if (navigator.vibrate) navigator.vibrate([700, 400, 700, 400, 700, 400, 700]); } catch (e) { }
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)(); ctx.resume && ctx.resume();
+      const bip = () => { const t = ctx.currentTime; for (const [d, f] of [[0, 880], [0.25, 660], [0.5, 880]]) { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.25, t + d + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.22); o.connect(g); g.connect(ctx.destination); o.start(t + d); o.stop(t + d + 0.24); } };
+      bip(); this.sonnerie = { ctx, min: setInterval(bip, 2200) };
+    } catch (e) { }
+    this._finSonne = setTimeout(() => { if ($('#appel-sonne')) { this.arreterSonnerie(); this.marquerSignal({ manque: true }); toast(`Appel manqué de ${s.de}.`, 'err'); majBandeauAppel(); } }, 45000);
+  },
+  arreterSonnerie() {
+    clearTimeout(this._finSonne); const z = $('#appel-sonne'); if (z) z.remove();
+    if (this.sonnerie) { clearInterval(this.sonnerie.min); try { this.sonnerie.ctx.close(); } catch (e) { } this.sonnerie = null; }
+    try { navigator.vibrate && navigator.vibrate(0); } catch (e) { }
+  }
+};
+const _appelsVerifies = {};
+/* bandeau « appel en cours » : l'élève peut rejoindre un appel commencé (ou manqué) tant qu'il dure */
+async function majBandeauAppel() {
+  const z = $('#bandeau-appel'); if (!z) return;
+  const s = estEleve() && S.c && (S.c.signaux || {})[S.u.refId];
+  if (!s || s.type !== 'appel' || s.refuse || s.fini || Appel.actif() || Date.now() - s.at > 4 * 3600e3) { z.classList.add('hidden'); return; }
+  if (!_appelsVerifies[s.id]) {   // un appel resté affiché alors qu'il est fini (téléphone du maître éteint)
+    _appelsVerifies[s.id] = 1;
+    DB.get(chemin(`appels/${s.id}/etat`), 10000).then(et => { if (et !== 'actif') DB.update(chemin(`signaux/${S.u.refId}`), { fini: true }).catch(() => { }); }).catch(() => { });
+  }
+  z.classList.remove('hidden');
+  z.innerHTML = `📞 <b>${esc(s.de)}</b> : ${s.media === 'video' ? 'appel vidéo' : 'appel'} en cours <button class="btn petit" id="ba-ok">Rejoindre</button>`;
+  $('#ba-ok', z).onclick = () => Appel.rejoindre(s.id, s.media === 'video');
+}
+
+/* ---------- module « Appels et leçons vocales » (fondateur, enseignants) ---------- */
+VUES.appels = z => {
+  const l = elevesVisibles().filter(e => (e.statut || 'actif') === 'actif'), choisis = S._apChoix = S._apChoix || new Set();
+  const hist = Object.entries((S.c && S.c.appels) || {}).map(([id, a]) => Object.assign({ id }, a)).filter(a => estFondateur() || a.hoteLogin === S.u.login).sort((a, b) => String(b.cree).localeCompare(String(a.cree))).slice(0, 25);
+  const envoyees = Object.entries((S.c && S.c.leconsVoix) || {}).flatMap(([eid, o]) => Object.entries(o || {}).map(([id, v]) => Object.assign({ id, eid }, v))).filter(v => estFondateur() || v.par === S.u.login).sort((a, b) => String(b.creeLe).localeCompare(String(a.creeLe))).slice(0, 20);
+  z.innerHTML = `<div class="titre-vue"><h2>Appels et leçons vocales</h2><button class="btn blanc petit" data-video="appels">🎬 Comment faire</button></div>
+    ${Appel.actif() ? `<div class="alerte info">📞 Appel en cours : <button class="btn petit" onclick="Appel.agrandir()">Revenir à l'appel</button></div>` : ''}
+    <div class="carte"><h3>📞 Appeler des élèves</h3><p class="aide">Seul à seul ou en groupe : le téléphone de chaque élève sonne (même IQRA fermée, s'il a activé les rappels). Pendant l'appel : couper un micro, mettre un élève en avant, enregistrer sa récitation pour la corriger, discussion écrite.</p>
+      <div class="champ"><label>Titre (facultatif)</label><input id="ap-titre-n" placeholder="ex. Classe de restitution du jeudi"></div>
+      <input class="recherche" id="ap-q" placeholder="Rechercher un élève…">
+      <div class="liste ap-choix" id="ap-eleves">${l.map(e => `<label class="item" style="cursor:pointer"><input type="checkbox" value="${e.id}" ${choisis.has(e.id) ? 'checked' : ''}> ${avatar(e.photo, e.nom, e.prenom)}<div class="corps"><div class="nom">${esc(nomEleve(e))}</div><div class="sous">${esc(e.matricule || '')}${(S.c.signaux || {})[e.id] && (S.c.signaux || {})[e.id].type === 'appel' && Date.now() - S.c.signaux[e.id].at < 60000 ? ' · 📞 sonne' : ''}</div></div></label>`).join('') || '<div class="vide">Aucun élève.</div>'}</div>
+      <div class="flex mt" style="gap:6px;flex-wrap:wrap"><button class="lien" id="ap-tous">Tout cocher</button><button class="lien" id="ap-aucun">Tout décocher</button><span class="aide" id="ap-nb">${choisis.size} élève(s) choisi(s)</span></div>
+      <div class="flex mt" style="gap:8px;flex-wrap:wrap"><button class="btn plein" id="ap-audio">📞 Appel audio</button><button class="btn plein sec" id="ap-video">🎥 Appel vidéo</button></div>
+      <p class="aide mt">Conseil : en groupe sur réseau mobile, préférez l'appel audio (plus léger). En vidéo, au-delà de 6 élèves, l'image se règle plus légère automatiquement.</p></div>
+    <div class="carte"><h3>🎙️ Leçon vocale</h3><p class="aide">Enregistrez votre voix (récitation ou explication) : l'élève la reçoit avec sa prochaine leçon du Coran, ou comme leçon libre.</p><button class="btn" id="ap-voix">🎙️ Donner une leçon vocale${choisis.size ? ` (${choisis.size} élève(s))` : ''}</button></div>
+    ${hist.length ? `<div class="carte"><h3>Historique des appels</h3><div class="liste">${hist.map(a => `<div class="item"><div class="corps"><div class="nom">${a.type === 'video' ? '🎥' : '📞'} ${esc(a.titre || 'Appel')}</div><div class="sous">${dateHeure(a.cree)} · ${esc(a.hoteNom || '')}${a.duree ? ' · ' + fmtDuree(a.duree) : ''}${a.etat === 'actif' ? ' · <span class="badge or">en cours</span>' : ''}<br>${Object.keys(a.invites || {}).length} invité(s)${a.presents ? ' · présents : ' + esc(Object.values(a.presents).join(', ')) : ''}</div></div>
+      ${a.etat === 'actif' && !Appel.actif() && a.hoteLogin === S.u.login ? `<div class="actions"><button class="btn petit blanc" data-clore="${a.id}">Clore</button></div>` : ''}</div>`).join('')}</div></div>` : ''}
+    ${envoyees.length ? `<div class="carte"><h3>Leçons vocales envoyées</h3><div class="liste">${envoyees.map(v => `<div class="item"><div class="corps"><div class="nom">🎙️ ${esc(v.titre || '')}</div><div class="sous">${esc(nomEleve(eleve(v.eid)))} · ${dateHeure(v.creeLe)} · ${v.lu ? 'écoutée ✓' : 'pas encore écoutée'}</div></div></div>`).join('')}</div></div>` : ''}`;
+  const majNb = () => { $('#ap-nb', z).textContent = `${choisis.size} élève(s) choisi(s)`; };
+  $$('#ap-eleves input', z).forEach(c => c.onchange = () => { if (c.checked) choisis.add(c.value); else choisis.delete(c.value); majNb(); });
+  $('#ap-q', z).oninput = ev => { const q = ev.target.value.toLowerCase(); $$('#ap-eleves .item', z).forEach(it => { it.hidden = q && !it.textContent.toLowerCase().includes(q); }); };
+  $('#ap-tous', z).onclick = () => { $$('#ap-eleves .item', z).filter(it => !it.hidden).forEach(it => { const c = $('input', it); c.checked = true; choisis.add(c.value); }); majNb(); };
+  $('#ap-aucun', z).onclick = () => { $$('#ap-eleves input', z).forEach(c => c.checked = false); choisis.clear(); majNb(); };
+  $('#ap-audio', z).onclick = () => Appel.lancer([...choisis], 'audio', $('#ap-titre-n', z).value.trim());
+  $('#ap-video', z).onclick = () => Appel.lancer([...choisis], 'video', $('#ap-titre-n', z).value.trim());
+  $('#ap-voix', z).onclick = () => donnerLeconVocale(choisis.size ? [...choisis] : null);
+  $$('[data-video]', z).forEach(b => b.onclick = () => voirVideoAide(b.dataset.video));
+  $$('[data-clore]', z).forEach(b => b.onclick = async () => { await DB.update(chemin(''), { [`appels/${b.dataset.clore}/etat`]: 'fini' }); DB.remove(cheminDirect(b.dataset.clore)).catch(() => { }); rendreVue(); });
+};
+/* depuis la liste des élèves ou la fiche d'un élève */
+function appelerEleve(eid, type) { Appel.lancer([eid], type || 'audio'); }
+
+/* ============================ ATELIER DE POÉSIE (منهج ديوان) ============================
+   Le système de poésie de DIWÂN – ديوان, repris dans IQRA : son moteur métrique à règles explicites
+   (تقطيع، تحديد البحر، الزحافات والعلل، موضع الخلل), ses fiches des 16 بحور, ses cours d'arûd et de qâfiya,
+   sa bibliothèque de vers attribués et ses exercices. Rien n'est inventé : chaque verdict vient du moteur.
+   Le moteur et les contenus sont dans poesie.js (chargé à l'ouverture de l'atelier).
+   Données IQRA : iqra_centres/<centre>/poesie/<élève>/<id> (vers envoyés à l'enseignant et sa réponse).
+   ========================================================================================= */
+let _poesie = null;
+function chargerPoesie() {
+  if (window.Aroud && window.DiwanLibrary && window.DiwanContent) return Promise.resolve();
+  if (_poesie) return _poesie;
+  _poesie = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'poesie.js'; s.onload = () => window.Aroud ? res() : rej(new Error('poesie')); s.onerror = () => { _poesie = null; rej(new Error('poesie')); }; document.head.appendChild(s); });
+  return _poesie;
+}
+const poesieProposee = () => formationsActives() && reglagesFormation().programmes.shir !== false;
+const versDe = eid => Object.entries(((S.c && S.c.poesie) || {})[eid] || {}).map(([id, v]) => Object.assign({ id, eid }, v)).sort((a, b) => String(b.envoyeLe).localeCompare(String(a.envoyeLe)));
+const versAttente = () => peutAppeler() && S.c ? Object.keys(S.c.poesie || {}).flatMap(versDe).filter(v => v.statut === 'envoye' && (estFondateur() || (eleve(v.eid) || {}).enseignantId === S.u.refId)).length : 0;
+const reponsesNonLues = () => estEleve() && S.c ? versDe(S.u.refId).filter(v => v.statut === 'corrige' && !v.lu).length : 0;
+
+/* ---------- rendu du تقطيع (repris de DIWÂN) ---------- */
+const PO_MARK = { a: '\u064E', i: '\u0650', u: '\u064F', '0': '\u0652' };
+function poCar(u) {
+  let ch = u.ch;
+  if (ch === 'ة') ch = u.t === '0' ? 'ه' : 'ت';
+  if (u.k === 'wasl') ch = u.mk === 'a' ? 'أ' : 'إ';
+  return ch + (u.t === '0' ? PO_MARK['0'] : (u.mk && PO_MARK[u.mk] && u.mk !== '0' ? PO_MARK[u.mk] : ''));
+}
+function poCase(u) {
+  const cls = ['po-c']; if (u._was === '?') cls.push('suppose'); if (u.bad) cls.push('faux'); if (u.k === 'sat' || u.k === 'dag') cls.push('ajout');
+  return `<div class="${cls.join(' ')}" title="${esc([u.note, u._was === '?' ? 'lecture supposée' : ''].filter(Boolean).join(' · '))}"><span class="lt">${esc(poCar(u))}</span><span class="sy">${u.t === '1' ? '/' : u.t === '0' ? '0' : '?'}</span></div>`;
+}
+function poScan(part) {
+  if (!part) return '';
+  if (part.feet && part.feet.length && part.feet[0].units) return `<div class="po-scan">${part.feet.map(f => `<div class="po-pied q-${f.quality}${f.tasri ? ' q-t' : ''}" title="${esc(f.zihaf + ' — ' + f.qualityLabel.fr)}"><div class="po-cases">${f.units.map(poCase).join('')}</div><div class="fn">${esc(f.name)}</div><div class="fz">${esc(f.zihaf)}${f.eq !== f.name ? ' · ' + esc(f.eq) : ''}</div></div>`).join('')}</div>`;
+  return `<div class="po-scan"><div class="po-pied"><div class="po-cases">${(part.units || []).map(poCase).join('')}</div><div class="fz">Scansion actuelle (cases rouges : endroit de l'erreur)</div></div></div>`;
+}
+const poBayt = (sadr, ajuz) => ajuz ? `<div class="po-bayt"><div>${esc(sadr)}</div><div class="sep">✦</div><div>${esc(ajuz)}</div></div>` : `<div class="po-bayt seul"><div>${esc(sadr)}</div></div>`;
+const poSym = p => `<span class="po-sym">${esc(Aroud.symbols(p))}</span>`;
+const poRiche = (s, fr) => { let h = esc(s).replace(/[\/0?]{2,}/g, m => `<span class="po-sym">${m}</span>`); if (fr) h = h.replace(/[\u0600-\u06FF][\u0600-\u06FF\u064B-\u0652\s،]*[\u0600-\u06FF\u064B-\u0652]|[\u0600-\u06FF]/g, m => `<bdi>${m}</bdi>`); return h; };
+const poDiag = d => d ? `<span class="po-diag ${d.code}">${d.code === 'sahih' ? '✓' : d.code === 'tadil' ? '!' : '✗'} ${esc(d.ar)} <small>· ${esc(d.fr)}</small></span>` : '';
+/* explication pédagogique déterministe, à partir du seul verdict du moteur (comme dans DIWÂN) */
+function poExplication(r) {
+  const ar = [], fr = []; if (!r || !r.ok) return { ar: '', fr: '' };
+  if (!r.meter) return { ar: 'لم يتبيّن للمحرك بحرٌ قريب؛ راجع ضبط الحروف.', fr: 'Aucun mètre proche n’a été trouvé : vérifiez la vocalisation.' };
+  const sAr = { sadr: 'الصدر', ajuz: 'العجز', single: 'الشطر' }, sFr = { sadr: 'ṣadr', ajuz: 'ʿajuz', single: 'hémistiche' };
+  if (r.diagnosis.code === 'sahih') {
+    ar.push(`البيت من بحر ${r.meter.ar} (${r.form.kind})، ${r.form.ar}.`); fr.push(`Vers de ${r.meter.fr} (${r.meter.tr}), forme ${r.form.kind} : ${r.form.fr}.`);
+    ['sadr', 'ajuz', 'single'].forEach(s => { const p = r[s]; if (!p || !p.feet) return;
+      ar.push(`تفعيلات ${sAr[s]}: ${p.feet.map(f => f.name).join('، ')}.`); fr.push(`Pieds du ${sFr[s]} : ${p.feet.map(f => f.name).join(', ')}.`);
+      p.feet.forEach((f, i) => { if (f.quality === 's') return; if (f.tasri) { ar.push('جاءت العروض على صورة الضرب (تصريع).'); fr.push('La ʿarūḍ prend la forme du ḍarb (taṣrīʿ).'); return; }
+        ar.push(`دخل التفعيلةَ ${i + 1} من ${sAr[s]} ${f.zihaf} فصارت «${f.name}»${f.eq !== f.name ? ' وتُنقل إلى «' + f.eq + '»' : ''}، وهو ${f.qualityLabel.ar}.`); fr.push(`Pied ${i + 1} du ${sFr[s]} : ${f.zihaf} → « ${f.name} »${f.eq !== f.name ? ' (= ' + f.eq + ')' : ''}, ${f.qualityLabel.fr}.`); }); });
+    const as = ['sadr', 'ajuz', 'single'].flatMap(s => (r[s] && r[s].assumptions) || []);
+    if (as.length) { ar.push(`افترض المحرك قراءة ${as.length} حرفاً غير مضبوط؛ اضبطها لتأكيد الحكم.`); fr.push(`${as.length} lettre(s) non vocalisée(s) ont été lues par hypothèse : vocalisez-les pour confirmer.`); }
+    if (r.ambiguous) { ar.push(`يحتمل البيت أيضاً: ${r.alternatives.map(a => a.meter.ar).join('، ')}.`); fr.push(`Le vers admet aussi : ${r.alternatives.map(a => a.meter.fr).join(', ')} ; les autres vers du poème tranchent.`); }
+  } else {
+    ar.push(`لم يستقم الوزن؛ أقرب الصور إليه بحر ${r.meter.ar}، ${r.form.ar}، والفارق ${r.nearest ? r.nearest.dist : '?'} موضع.`); fr.push(`Le mètre n’est pas respecté ; la forme la plus proche est ${r.meter.fr} (${r.form.fr}), à ${r.nearest ? r.nearest.dist : '?'} position(s) d’écart.`);
+    (r.errorGroups || []).forEach(e => { ar.push(e.ar); fr.push(e.fr); });
+    (r.wordTargets ? Object.values(r.wordTargets).flat().filter(w => !w.ok && w.expected) : []).slice(0, 4).forEach(w => { ar.push(`وزن «${w.word}» الآن ${Aroud.symbols(w.current)}، والمطلوب في موضعها ${Aroud.symbols(w.expected)}.`); fr.push(`« ${w.word} » vaut ${Aroud.symbols(w.current)} ; le mètre attend ${Aroud.symbols(w.expected)} à cet endroit.`); });
+  }
+  if (r.qafiya && r.qafiya.rawi) { ar.push(`القافية ${r.qafiya.type}، ورويّها «${r.qafiya.rawi}»${r.qafiya.wasl ? ' والهاء وصل' : ''}.`); fr.push(`Rime ${r.qafiya.typeFr}, rawī « ${r.qafiya.rawi} ».`); }
+  return { ar: ar.join(' '), fr: fr.join(' ') };
+}
+function poResultat(r) {
+  if (!r.ok) return `<div class="alerte err">${esc(r.error.fr)}<br><span dir="rtl">${esc(r.error.ar)}</span></div>`;
+  const ex = poExplication(r), parts = r.type === 'shatr' ? [['single', 'Hémistiche · الشطر']] : [['sadr', 'Ṣadr · الصدر'], ['ajuz', 'ʿAjuz · العجز']];
+  const pieds = p => r[p] && r[p].feet ? r[p].feet.map(f => `<span class="po-chip ${f.quality === 's' ? '' : 'or'}" title="${esc(f.zihaf)}">${esc(f.name)}${f.quality !== 's' && !f.tasri ? ' · ' + esc(f.zihaf) : ''}${f.tasri ? ' · تصريع' : ''}</span>`).join(' ') : '';
+  const supp = parts.flatMap(([p]) => (r[p] && r[p].assumptions) || []);
+  const autres = (r.alternatives || []).length ? `<div class="alerte info mt"><b>Autres lectures possibles :</b> ${r.alternatives.map(a => `${esc(a.meter.ar)} (${esc(a.meter.fr)})`).join('، ')}.</div>` : '';
+  const err = (r.errorGroups || []).map(e => `<li>${poRiche(e.fr, true)}<br><small class="ar" dir="rtl">${poRiche(e.ar)}</small></li>`).join('');
+  const mots = r.wordTargets ? Object.values(r.wordTargets).flat().filter(w => !w.ok && w.expected).map(w => `<tr><td class="ar">${esc(w.word)}</td><td>${poSym(w.current)}</td><td>${poSym(w.expected)}</td></tr>`).join('') : '';
+  const sugg = (r.suggestions || []).map(s => `<li>${poRiche(s.fr, true)}<br><small class="ar" dir="rtl">${poRiche(s.ar)}</small></li>`).join('');
+  return `<div class="po-etapes">
+    <div class="po-etape"><div class="h">Vers saisi · البيت</div>${r.type === 'shatr' ? poBayt(r.input.single) : poBayt(r.input.sadr, r.input.ajuz)}</div>
+    <div class="po-etape"><div class="h">Mètre · البحر</div>${r.meter ? `<b class="ar">${esc(r.meter.ar)}</b> · ${esc(r.meter.fr)} <small>(${esc(r.meter.tr)})</small> — ${esc(r.form.fr)} <span class="ar" dir="rtl">(${esc(r.form.ar)})</span>` : 'Non déterminé'}${autres}</div>
+    <div class="po-etape"><div class="h">Scansion · التقطيع العروضي</div>${parts.map(([p, lab]) => r[p] ? `<div class="mt"><small class="aide">${lab}</small><div class="po-arudi">${esc(r[p].arudi)}</div>${poScan(r[p])}<div class="aide">${poSym(r[p].pattern)}</div></div>` : '').join('')}
+      ${supp.length ? `<div class="alerte att mt"><b>Lettres lues par hypothèse :</b> ${supp.map(a => `« ${esc(a.word)} » : ${esc(a.ch)} = ${a.t === '1' ? 'mue (متحرك)' : 'quiescente (ساكن)'}`).join('، ')}. Vocalisez-les pour confirmer.</div>` : ''}</div>
+    <div class="po-etape"><div class="h">Pieds · التفاعيل</div>${parts.map(([p, lab]) => r[p] ? `<div class="flex" style="flex-wrap:wrap;gap:4px;align-items:center;margin-bottom:4px"><small class="aide" style="min-width:3.5rem">${lab.split(' ·')[0]}</small>${pieds(p)}</div>` : '').join('')}</div>
+    <div class="po-etape"><div class="h">Verdict · الحكم</div>${poDiag(r.diagnosis)}${(r.warnings || []).map(w => `<div class="alerte att mt">${esc(w.fr)}</div>`).join('')}</div>
+    <div class="po-etape"><div class="h">Erreurs précises · الأخطاء</div>${err ? `<ul>${err}</ul>` : '<span class="aide">Aucune erreur de mètre.</span>'}
+      ${mots ? `<table class="po-table"><thead><tr><th>Mot</th><th>Schéma actuel</th><th>Schéma attendu</th></tr></thead><tbody>${mots}</tbody></table>` : ''}</div>
+    <div class="po-etape"><div class="h">Pour corriger · مقترحات التصحيح</div>${sugg ? `<ul>${sugg}</ul>` : '<span class="aide">Pas de correction nécessaire.</span>'}</div>
+    <div class="po-etape"><div class="h">Explication · الشرح</div><p class="ar" dir="rtl">${poRiche(ex.ar)}</p><p>${poRiche(ex.fr, true)}</p></div></div>`;
+}
+const PO_TOUCHES = ['َ', 'ُ', 'ِ', 'ْ', 'ّ', 'ً', 'ٌ', 'ٍ', 'ٰ', 'ء', 'أ', 'إ', 'آ', 'ؤ', 'ئ', 'ى', 'ة', 'ٱ'];
+const poClavier = () => `<div class="po-clavier">${PO_TOUCHES.map(k => `<button type="button" data-k="${k}">${'ًٌٍَُِّْٰ'.includes(k) ? 'ـ' + k : k}</button>`).join('')}<button type="button" class="large" data-k=" * ">séparateur *</button><button type="button" class="large" data-k="\n">ligne</button></div>`;
+function poBrancherClavier(z, cible) {
+  $$('.po-clavier [data-k]', z).forEach(b => { b.addEventListener('mousedown', e => e.preventDefault()); b.onclick = () => { const t = cible; const s = t.selectionStart, e = t.selectionEnd, k = b.dataset.k; t.value = t.value.slice(0, s) + k + t.value.slice(e); t.selectionStart = t.selectionEnd = s + k.length; t.focus(); t.dispatchEvent(new Event('input')); }; });
+}
+
+/* ---------- la page de l'atelier ---------- */
+VUES.poesie = async z => {
+  z.innerHTML = `<div class="titre-vue"><h2>🖋️ Atelier de poésie <span class="ar" style="font-weight:400">منهج ديوان</span></h2></div><p class="aide">Chargement de l'atelier…</p>`;
+  try { await chargerPoesie(); } catch (e) { z.innerHTML = `<div class="alerte err">L'atelier n'a pas pu être chargé. Vérifiez la connexion (il sera ensuite gardé sur ce téléphone).</div><button class="btn" onclick="rendreVue(true)">Réessayer</button>`; return; }
+  if (S.vue !== 'poesie') return;
+  const ong = S._ongPoesie || 'analyser', nb = estEleve() ? reponsesNonLues() : versAttente();
+  const onglets = [['analyser', '✍️ Analyser un vers'], ['cours', '📘 Cours'], ['buhur', '🎼 Les 16 mètres'], ['exercices', '🎯 Exercices'], ['vers', (estEleve() ? '📝 Mes vers' : '📝 Vers des élèves') + (nb ? ` (${nb})` : '')]];
+  z.innerHTML = `<div class="titre-vue"><h2>🖋️ Atelier de poésie <span class="ar" style="font-weight:400">منهج ديوان</span></h2></div>
+    <div class="onglets po-onglets">${onglets.map(([k, l]) => `<button class="${k === ong ? 'actif' : ''}" data-po="${k}">${l}</button>`).join('')}</div><div id="po-corps"></div>`;
+  $$('[data-po]', z).forEach(b => b.onclick = () => { S._ongPoesie = b.dataset.po; rendreVue(true); });
+  const c = $('#po-corps', z);
+  ({ analyser: poAnalyser, cours: poCours, buhur: poBuhur, exercices: poExercices, vers: poVers })[ong](c);
+};
+function poAnalyser(c) {
+  const A = window.Aroud;
+  c.innerHTML = `<div class="carte"><h3>Analyser et corriger un vers</h3>
+    <p class="aide">Écrivez un vers <b>vocalisé</b> (avec ses voyelles), les deux hémistiches séparés par <b>*</b> ou sur deux lignes. Le moteur fait le تقطيع, trouve le بحر, nomme chaque زحاف ou علة et montre le mot exact où le vers se casse. Une shadda absente ne peut pas être devinée : écrivez-la.</p>
+    <div class="champ"><textarea id="po-vers" class="po-saisie" dir="rtl" rows="3" placeholder="قِفَا نَبْكِ مِنْ ذِكْرَى حَبِيبٍ وَمَنْزِلِ * بِسِقْطِ اللِّوَى بَيْنَ الدَّخُولِ فَحَوْمَلِ">${esc(S._poVers || '')}</textarea></div>
+    ${poClavier()}
+    <div class="champ mt"><label>Mètre visé (facultatif)</label><select id="po-bahr"><option value="">Trouver le mètre automatiquement</option>${A.METERS.map(m => `<option value="${m.id}" ${S._poBahr === m.id ? 'selected' : ''}>${m.ar} — ${m.fr}${m.extra ? ' (complémentaire)' : ''}</option>`).join('')}</select></div>
+    <div class="flex" style="gap:8px;flex-wrap:wrap"><button class="btn plein" id="po-ok">🔍 Analyser le vers</button><button class="btn blanc" id="po-ex">Un vers d'exemple</button></div></div>
+    <div id="po-res"></div>`;
+  const t = $('#po-vers', c), zr = $('#po-res', c);
+  poBrancherClavier(c, t);
+  t.oninput = () => { S._poVers = t.value; };
+  $('#po-bahr', c).onchange = ev => { S._poBahr = ev.target.value; };
+  $('#po-ex', c).onclick = () => { const l = DiwanLibrary.VERSES, v = l[Math.floor(Math.random() * l.length)]; t.value = S._poVers = v.sadr + ' * ' + v.ajuz; $('#po-ok', c).click(); };
+  $('#po-ok', c).onclick = () => {
+    const txt = t.value.trim(); if (!txt) return toast('Écrivez d’abord un vers.', 'err');
+    let r; try { r = A.analyzeVerse(txt, S._poBahr ? { meter: S._poBahr } : {}); } catch (e) { return toast('Le moteur n’a pas pu lire ce vers. Vérifiez l’écriture.', 'err'); }
+    zr.innerHTML = `<div class="carte">${poResultat(r)}${estEleve() && r.ok ? `<div class="flex mt" style="gap:8px;flex-wrap:wrap"><button class="btn sec" id="po-envoi">📤 Envoyer ce vers à mon enseignant</button></div>` : ''}</div>`;
+    zr.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const be = $('#po-envoi', zr); if (be) be.onclick = () => poEnvoyer(txt, r, be);
+  };
+  if (S._poAnalyserAuto) { S._poAnalyserAuto = false; $('#po-ok', c).click(); }
+}
+async function poEnvoyer(txt, r, bt) {
+  if (!exigerEnLigne('Envoyer le vers')) return;
+  const e = moi(); bt.disabled = true;
+  try {
+    await DB.set(chemin(`poesie/${e.id}/${uid('p')}`), nettoyer({ texte: txt, bahr: r.meter ? r.meter.id : null, bahrAr: r.meter ? r.meter.ar : '', diag: r.diagnosis ? r.diagnosis.code : '', envoyeLe: new Date().toISOString(), statut: 'envoye', enseignantId: e.enseignantId || '' }));
+    toast('Vers envoyé à votre enseignant.', 'ok'); bt.textContent = '✓ Envoyé';
+  } catch (er) { bt.disabled = false; toast('Envoi impossible. Vérifiez la connexion.', 'err'); }
+}
+function poAnalyserVers(sadr, ajuz) { S._poVers = ajuz ? sadr + ' * ' + ajuz : sadr; S._poBahr = ''; S._poAnalyserAuto = true; S._ongPoesie = 'analyser'; fermerToutes(); if (S.vue === 'poesie') rendreVue(true); else aller('poesie'); }
+
+function poCours(c) {
+  const L = DiwanContent.LESSONS, faits = poFaits();
+  const groupe = (sub, titre) => `<div class="carte"><h3>${titre}</h3><div class="liste">${L.filter(l => l.subject === sub).map((l, i) => `<button class="item" style="text-align:left;width:100%" data-lecon="${l.id}"><div class="corps"><div class="nom">${i + 1}. ${esc(l.titleFr)} ${faits[l.id] ? '✅' : ''}</div><div class="sous ar" dir="rtl">${esc(l.title)}</div></div></button>`).join('')}</div></div>`;
+  c.innerHTML = groupe('arud', 'La prosodie · علم العروض') + groupe('qafiya', 'La rime · علم القافية');
+  $$('[data-lecon]', c).forEach(b => b.onclick = () => poOuvrirLecon(b.dataset.lecon));
+}
+const poFaits = () => { try { return JSON.parse(localStorage.getItem('iqra_poesie_faits_' + (S.u && S.u.login)) || '{}'); } catch (e) { return {}; } };
+function poOuvrirLecon(id) {
+  const l = DiwanContent.LESSONS.find(x => x.id === id); if (!l) return;
+  const vers = (l.examples || []).map(v => DiwanLibrary.VERSES.find(x => x.id === v)).filter(Boolean);
+  const zz = ouvrirModale(esc(l.titleFr), `<div class="ar po-titre-ar" dir="rtl">${esc(l.title)}</div>
+    <div class="po-cours ar" dir="rtl">${l.body.map(p => `<p>${poRiche(p)}</p>`).join('')}</div>
+    <div class="alerte info">${poRiche(l.fr, true)}</div>
+    ${vers.length ? `<h4>Exemples</h4>${vers.map(v => `<div class="po-exemple">${poBayt(v.sadr, v.ajuz)}<div class="aide">${esc(v.poet)} · ${esc(v.source)}</div><button class="btn petit blanc" data-analyse="${v.id}">🔍 Voir son تقطيع</button></div>`).join('')}` : ''}
+    ${(l.quiz || []).length ? `<h4 class="mt">Vérifiez-vous</h4>${l.quiz.map((q, i) => `<div class="po-q" data-q="${i}"><div><b>${esc(q.qFr)}</b> <span class="ar" dir="rtl">${esc(q.q)}</span></div><div class="flex" style="flex-wrap:wrap;gap:6px;margin-top:6px">${q.options.map((o, k) => `<button class="btn petit blanc ar" data-r="${k}">${esc(o)}</button>`).join('')}</div><div class="po-rep aide"></div></div>`).join('')}` : ''}
+    <button class="btn plein mt" id="po-fini">✅ J'ai étudié cette leçon</button>`, { large: true });
+  $$('[data-analyse]', zz).forEach(b => b.onclick = () => { const v = DiwanLibrary.VERSES.find(x => x.id === b.dataset.analyse); poAnalyserVers(v.sadr, v.ajuz); });
+  $$('.po-q', zz).forEach(d => { const q = l.quiz[+d.dataset.q]; $$('[data-r]', d).forEach(b => b.onclick = () => { const ok = +b.dataset.r === q.answer; $$('[data-r]', d).forEach(x => x.disabled = true); b.classList.add(ok ? 'po-bon' : 'po-faux'); if (!ok) $(`[data-r="${q.answer}"]`, d).classList.add('po-bon'); $('.po-rep', d).innerHTML = (ok ? '✅ Juste. ' : '❌ La bonne réponse est en vert. ') + (q.explain ? `<span class="ar" dir="rtl">${esc(q.explain)}</span>` : ''); }); });
+  $('#po-fini', zz).onclick = () => { const f = poFaits(); f[id] = new Date().toISOString(); try { localStorage.setItem('iqra_poesie_faits_' + S.u.login, JSON.stringify(f)); } catch (e) { } fermerModale(); toast('Leçon notée comme étudiée.', 'ok'); if (S.vue === 'poesie') rendreVue(true); };
+}
+function poBuhur(c) {
+  const A = window.Aroud, P = DiwanContent.PROGRESSION;
+  c.innerHTML = P.map(g => `<div class="carte"><h3>${esc(g.fr)}</h3><div class="aide ar" dir="rtl">${esc(g.ar)}</div><div class="liste mt">${g.ids.map(id => { const m = A.METERS.find(x => x.id === id); return m ? `<button class="item" style="text-align:left;width:100%" data-bahr="${m.id}"><div class="corps"><div class="nom"><span class="ar">${esc(m.ar)}</span> · ${esc(m.fr)} <small>(${esc(m.tr)})</small></div><div class="sous ar" dir="rtl">${esc(m.base.join(' '))}</div></div></button>` : ''; }).join('')}</div></div>`).join('');
+  $$('[data-bahr]', c).forEach(b => b.onclick = () => poFicheBahr(b.dataset.bahr));
+}
+function poFicheBahr(id) {
+  const A = window.Aroud, m = A.METERS.find(x => x.id === id), mc = DiwanContent.METER_CONTENT[id] || {}, formes = A.formsOf(id) || [], ex = DiwanLibrary.VERSES.filter(v => v.meter === id);
+  const zz = ouvrirModale(`${esc(m.fr)} — <span class="ar">${esc(m.ar)}</span>`, `
+    <div class="po-cle">${m.key ? poBayt(m.key[0], m.key[1]) : ''}<div class="aide" style="text-align:center">Clé du mètre (مفتاح البحر) · ${esc(m.circle || '')} · ${esc(m.usage || '')}</div></div>
+    <div class="po-etape"><div class="h">Pieds de base · التفاعيل</div><div class="ar" dir="rtl" style="font-size:20px">${esc(m.base.join('  '))}</div></div>
+    ${mc.def ? `<div class="po-etape"><div class="h">Définition · التعريف</div><p class="ar" dir="rtl">${esc(mc.def)}</p><p>${esc(mc.defFr)}</p></div>` : ''}
+    ${mc.imp ? `<div class="po-etape"><div class="h">Usage · مكانته</div><p class="ar" dir="rtl">${esc(mc.imp)}</p><p>${esc(mc.impFr)}</p></div>` : ''}
+    ${(mc.rules || []).length ? `<div class="po-etape"><div class="h">Règles · أحكامه</div><ul>${mc.rules.map(r => `<li><span class="ar" dir="rtl">${esc(r.ar)}</span><br><small>${esc(r.fr)}</small></li>`).join('')}</ul></div>` : ''}
+    ${formes.length ? `<div class="po-etape"><div class="h">Formes (أعاريض وأضرب) · ${formes.length}</div><ul>${formes.map(f => `<li><b>${esc(f.kind)}</b> — <span class="ar" dir="rtl">${esc(f.ar)}</span><br><small>${esc(f.fr)}</small></li>`).join('')}</ul></div>` : ''}
+    ${ex.length ? `<div class="po-etape"><div class="h">Vers attribués · شواهد</div>${ex.map(v => `<div class="po-exemple">${poBayt(v.sadr, v.ajuz)}<div class="aide">${esc(v.poet)} · ${esc(v.source)}${v.era ? ' · ' + esc(v.era) : ''}</div>${v.fr ? `<p class="aide">${esc(v.fr)}</p>` : ''}<button class="btn petit blanc" data-analyse="${v.id}">🔍 Voir son تقطيع</button></div>`).join('')}</div>` : '<p class="aide">Pas encore de vers attesté pour ce mètre dans la bibliothèque.</p>'}`, { large: true });
+  $$('[data-analyse]', zz).forEach(b => b.onclick = () => { const v = DiwanLibrary.VERSES.find(x => x.id === b.dataset.analyse); poAnalyserVers(v.sadr, v.ajuz); });
+}
+function poExercices(c) {
+  const A = window.Aroud, l = DiwanLibrary.VERSES.filter(v => A.METERS.some(m => m.id === v.meter));
+  const score = S._poScore = S._poScore || { bons: 0, total: 0 };
+  const v = l[Math.floor(Math.random() * l.length)];
+  const autres = A.METERS.filter(m => m.id !== v.meter).sort(() => Math.random() - .5).slice(0, 3), choix = autres.concat([A.METERS.find(m => m.id === v.meter)]).sort(() => Math.random() - .5);
+  c.innerHTML = `<div class="carte"><div class="flex" style="justify-content:space-between"><h3>Quel est le mètre de ce vers ?</h3><span class="badge">${score.bons} / ${score.total}</span></div>
+    ${poBayt(v.sadr, v.ajuz)}<div class="aide" style="text-align:center">${esc(v.poet)}</div>
+    <p class="aide">Récitez le vers lentement, scandez-le, puis choisissez son بحر.</p>
+    <div class="liste">${choix.map(m => `<button class="item" style="text-align:left;width:100%" data-choix="${m.id}"><div class="corps"><div class="nom"><span class="ar">${esc(m.ar)}</span> · ${esc(m.fr)}</div><div class="sous ar" dir="rtl">${esc(m.base.join(' '))}</div></div></button>`).join('')}</div>
+    <div id="po-ex-rep"></div></div>`;
+  $$('[data-choix]', c).forEach(b => b.onclick = () => {
+    const ok = b.dataset.choix === v.meter; score.total++; if (ok) score.bons++;
+    $$('[data-choix]', c).forEach(x => { x.disabled = true; if (x.dataset.choix === v.meter) x.classList.add('po-bon'); }); if (!ok) b.classList.add('po-faux');
+    let r = null; try { r = A.analyzeVerse(v.sadr + ' * ' + v.ajuz); } catch (e) { }
+    $('#po-ex-rep', c).innerHTML = `<div class="alerte ${ok ? 'ok' : 'err'} mt">${ok ? '✅ Juste !' : '❌ Ce n’est pas ce mètre.'} Ce vers est sur le mètre <b>${esc(A.METERS.find(m => m.id === v.meter).fr)}</b> (<span class="ar">${esc(A.METERS.find(m => m.id === v.meter).ar)}</span>).</div>${r && r.ok ? `<div class="mt">${poScan(r.sadr)}${poScan(r.ajuz)}</div>` : ''}<button class="btn plein mt" id="po-suiv">Vers suivant ➜</button>`;
+    $('#po-suiv', c).onclick = () => poExercices(c);
+  });
+}
+function poVers(c) {
+  if (estEleve()) {
+    const l = versDe(S.u.refId);
+    c.innerHTML = `<div class="carte"><h3>Mes vers envoyés</h3>${l.length ? `<div class="liste">${l.map(v => `<div class="item" style="display:block">${poBayt(...String(v.texte).split(/\s*\*\s*|\n/))}<div class="sous">${dateHeure(v.envoyeLe)} · ${esc(v.bahrAr || '')} · ${v.statut === 'corrige' ? '✅ réponse de ' + esc(v.parNom || 'l’enseignant') : 'en attente de réponse'}</div>${v.reponse ? `<div class="alerte ${v.valide ? 'ok' : 'att'} mt">${esc(v.reponse)}</div>` : ''}</div>`).join('')}</div>` : '<p class="aide">Vous n’avez pas encore envoyé de vers. Analysez un vers puis touchez « Envoyer ce vers à mon enseignant ».</p>'}</div>`;
+    const nl = l.filter(v => v.statut === 'corrige' && !v.lu); if (nl.length && enLigne()) { const maj = {}; nl.forEach(v => maj[`poesie/${S.u.refId}/${v.id}/lu`] = true); DB.update(chemin(''), maj).catch(() => { }); }
+    return;
+  }
+  const tous = Object.keys((S.c && S.c.poesie) || {}).flatMap(versDe).filter(v => estFondateur() || (eleve(v.eid) || {}).enseignantId === S.u.refId);
+  c.innerHTML = `<div class="carte"><h3>Vers envoyés par les élèves</h3>${tous.length ? `<div class="liste">${tous.map(v => `<div class="item" style="display:block"><div class="nom">${esc(nomEleve(eleve(v.eid)))} ${v.statut === 'envoye' ? '<span class="badge or">à voir</span>' : '<span class="badge">répondu</span>'}</div>${poBayt(...String(v.texte).split(/\s*\*\s*|\n/))}
+      <div class="sous">${dateHeure(v.envoyeLe)} · moteur : ${esc(v.bahrAr || '—')} ${v.diag === 'sahih' ? '✓ vers juste' : v.diag ? '✗ à corriger' : ''}</div>${v.reponse ? `<div class="alerte info mt">${esc(v.reponse)}</div>` : ''}
+      <div class="flex mt" style="gap:6px;flex-wrap:wrap"><button class="btn petit blanc" data-voir="${v.eid}|${v.id}">🔍 Analyser</button><button class="btn petit" data-rep="${v.eid}|${v.id}">✍️ Répondre</button></div></div>`).join('')}</div>` : '<p class="aide">Aucun vers reçu pour le moment.</p>'}</div>`;
+  $$('[data-voir]', c).forEach(b => b.onclick = () => { const [e, id] = b.dataset.voir.split('|'), v = versDe(e).find(x => x.id === id); poAnalyserVers(v.texte); });
+  $$('[data-rep]', c).forEach(b => b.onclick = () => {
+    const [e, id] = b.dataset.rep.split('|'), v = versDe(e).find(x => x.id === id);
+    const zz = ouvrirModale('Répondre à l’élève', `${poBayt(...String(v.texte).split(/\s*\*\s*|\n/))}<div class="champ"><label>Votre réponse</label><textarea id="pr-t" rows="4">${esc(v.reponse || '')}</textarea></div><label class="flex"><input type="checkbox" id="pr-v" ${v.valide ? 'checked' : ''}> Vers validé (juste et bien construit)</label><button class="btn plein mt" id="pr-ok">Envoyer la réponse</button>`);
+    $('#pr-ok', zz).onclick = async () => { if (!exigerEnLigne()) return; await DB.update(chemin(''), { [`poesie/${e}/${id}/reponse`]: $('#pr-t', zz).value.trim(), [`poesie/${e}/${id}/valide`]: $('#pr-v', zz).checked, [`poesie/${e}/${id}/statut`]: 'corrige', [`poesie/${e}/${id}/parNom`]: S.u.nom, [`poesie/${e}/${id}/repondu`]: new Date().toISOString(), [`poesie/${e}/${id}/lu`]: null }); fermerModale(); toast('Réponse envoyée.', 'ok'); rendreVue(true); };
+  });
 }
 
 /* ============================ MENSUALITÉS ============================ */
@@ -5250,24 +6182,48 @@ VUES.parametres = z => {
 };
 
 /* ============================ INSTALLATION (PWA) ============================ */
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S._invite = e; majBoutonInstaller(); setTimeout(proposerInstallation, 900); });
-/* À l'ouverture du lien : IQRA propose tout de suite son installation (un toucher suffit ; le navigateur exige ce toucher) */
-function proposerInstallation() {
-  if (matchMedia('(display-mode: standalone)').matches || navigator.standalone || S.concepteur) return;
-  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !/crios|fxios/i.test(navigator.userAgent);
-  if (!S._invite && !ios) return;
-  try { if (sessionStorage.getItem('iqra_invite')) return; sessionStorage.setItem('iqra_invite', '1'); } catch (e) { }
-  const z = ouvrirModale('📲 Installer IQRA', `<div style="text-align:center"><img src="${LOGO_IQRA}" alt="IQRA" style="width:84px;height:84px;object-fit:contain"><p>Installez IQRA sur cet appareil : elle s'ouvre comme une application, en plein écran, avec ses rappels et la révision sans Internet.</p></div>
-    ${ios ? `<ol class="aide"><li>Touchez le bouton <b>Partager</b> (carré avec une flèche) en bas de Safari.</li><li>Choisissez <b>« Sur l'écran d'accueil »</b>, puis <b>Ajouter</b>.</li><li>Ouvrez ensuite IQRA depuis sa nouvelle icône.</li></ol><button class="btn plein" onclick="fermerModale()">Compris</button>`
-      : `<button class="btn plein" id="inv-ok">⬇︎ Installer maintenant</button><div style="text-align:center;margin-top:8px"><button class="lien" onclick="fermerModale()">Plus tard</button></div>`}`);
-  const b = $('#inv-ok', z);
-  if (b) b.onclick = async () => { fermerModale(); if (!S._invite) return; S._invite.prompt(); try { await S._invite.userChoice; } catch (e) { } S._invite = null; majBoutonInstaller(); };
+/* L'invitation du navigateur est retenue dès l'ouverture du lien (script en tête de page). IQRA propose
+   l'installation tout de suite ; si le navigateur n'a pas encore préparé son invitation, IQRA l'attend
+   quelques secondes après le toucher, puis montre la marche à suivre dans le menu du navigateur. */
+const estInstallee = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const NAVIGATEUR = (() => { const u = navigator.userAgent; return /iphone|ipad|ipod/i.test(u) ? (/crios|fxios|edgios/i.test(u) ? 'ios-autre' : 'ios') : /samsungbrowser/i.test(u) ? 'samsung' : /android/i.test(u) ? 'android' : 'ordinateur'; })();
+const _attentesInvite = [];
+S._invite = window.__invite || null;
+window.__surInvite = e => { S._invite = e; majBoutonInstaller(); _attentesInvite.splice(0).forEach(f => f(e)); const b = $('#inv-ok'); if (b) b.textContent = '⬇︎ Installer maintenant'; };
+async function installerMaintenant() {
+  if (estInstallee()) return toast('IQRA est déjà installée sur cet appareil.', 'ok');
+  let inv = S._invite || window.__invite;
+  if (!inv && !/^ios/.test(NAVIGATEUR)) {
+    toast('Préparation de l’installation…');
+    inv = await new Promise(r => { _attentesInvite.push(r); setTimeout(() => r(null), 3500); });
+  }
+  if (inv) {
+    try { await inv.prompt(); const c = await inv.userChoice; if (c && c.outcome === 'dismissed') toast('Installation annulée. Vous pourrez installer IQRA plus tard avec le bouton ⬇︎ en haut.'); }
+    catch (e) { return consignesInstallation(); }
+    S._invite = window.__invite = null; majBoutonInstaller(); return;
+  }
+  consignesInstallation();
 }
-window.addEventListener('appinstalled', () => { S._invite = null; majBoutonInstaller(); toast('IQRA est installée sur cet appareil.', 'ok'); });
+function consignesInstallation() {
+  const etapes = {
+    ios: ['Touchez le bouton <b>Partager</b> (carré avec une flèche) en bas de Safari.', 'Choisissez <b>« Sur l’écran d’accueil »</b>, puis <b>Ajouter</b>.', 'Ouvrez ensuite IQRA depuis sa nouvelle icône.'],
+    'ios-autre': ['Sur iPhone, l’installation se fait depuis <b>Safari</b> : ouvrez ce lien dans Safari.', 'Touchez <b>Partager</b>, puis <b>« Sur l’écran d’accueil »</b>.'],
+    samsung: ['Touchez le menu <b>☰</b> en bas de Samsung Internet.', 'Choisissez <b>« Ajouter la page à »</b> puis <b>« Écran d’accueil »</b>.'],
+    android: ['Touchez le menu <b>⋮</b> en haut à droite de Chrome.', 'Choisissez <b>« Installer l’application »</b> (ou <b>« Ajouter à l’écran d’accueil »</b>).', 'Confirmez <b>Installer</b> : l’icône IQRA apparaît sur votre téléphone.'],
+    ordinateur: ['Dans la barre d’adresse de Chrome ou Edge, touchez l’icône <b>⊕ Installer</b>.', 'Ou ouvrez le menu <b>⋮</b> puis <b>« Installer IQRA »</b>.']
+  }[NAVIGATEUR];
+  ouvrirModale('📲 Installer IQRA', `<ol class="etapes-install">${etapes.map(x => `<li>${x}</li>`).join('')}</ol><button class="btn plein" onclick="fermerModale()">Compris</button>`);
+}
+function proposerInstallation() {
+  if (estInstallee() || S.concepteur) return;
+  try { if (sessionStorage.getItem('iqra_invite')) return; sessionStorage.setItem('iqra_invite', '1'); } catch (e) { }
+  const z = ouvrirModale('📲 Installer IQRA', `<div style="text-align:center"><img src="${LOGO_IQRA}" alt="IQRA" style="width:84px;height:84px;object-fit:contain"><p>Installez IQRA sur cet appareil : elle s'ouvre comme une application, en plein écran, avec ses rappels, ses appels et la révision sans Internet.</p></div>
+    <button class="btn plein" id="inv-ok">⬇︎ Installer maintenant</button><div style="text-align:center;margin-top:8px"><button class="lien" onclick="fermerModale()">Plus tard</button></div>`);
+  $('#inv-ok', z).onclick = () => { fermerModale(); installerMaintenant(); };
+}
+window.addEventListener('appinstalled', () => { S._invite = window.__invite = null; majBoutonInstaller(); toast('IQRA est installée sur cet appareil.', 'ok'); });
 function majBoutonInstaller() {
-  const b = $('#btn-installer'); if (!b) return;
-  b.classList.toggle('hidden', !S._invite);
-  b.onclick = async () => { if (!S._invite) return; S._invite.prompt(); try { await S._invite.userChoice; } catch (e) { } S._invite = null; majBoutonInstaller(); };
+  for (const b of [$('#btn-installer'), $('#btn-installer-accueil')]) { if (!b) continue; b.classList.toggle('hidden', estInstallee()); b.onclick = installerMaintenant; }
 }
 
 /* ============================ DÉMARRAGE ============================ */
@@ -5300,14 +6256,12 @@ async function demarrer() {
     }
   }
   ecranAccueil();
-  setTimeout(proposerInstallation, 1500);   // iPhone : instructions d'installation
-}
-if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { }));
+  setTimeout(proposerInstallation, 200);   // dès l'ouverture du lien : proposer l'installation
 }
 navigator.serviceWorker && navigator.serviceWorker.addEventListener && navigator.serviceWorker.addEventListener('message', ev => {
   if (!ev.data || !S.u) return;
   if (ev.data.rappel) return RappelsWeb.ouvrirRappel(ev.data.rappel);   // notification de rappel touchée
+  if (ev.data.appel) return Appel.rejoindre(ev.data.appel, false);      // notification d'appel touchée
   if (ev.data.vue) aller(ev.data.vue);
 });
 window.addEventListener('unhandledrejection', e => { console.error(e.reason); });
