@@ -1,4 +1,4 @@
-IQRA — Apprendre le Coran en Ligne (version 2026.12.19-3)
+IQRA — Apprendre le Coran en Ligne (version 2026.12.19-4)
 ==========================================================
 
 Base de données : Firebase Realtime Database, projet « iqra-f7c12 »
@@ -342,4 +342,62 @@ Nouveaux nœuds dans iqra_centres/<centre> : regles (blocage, exemptions), pause
      code QR. Scanné avec un téléphone, le code ouvre IQRA sur une page de vérification :
      « ✅ Badge valide », ou l'élève en pause, sorti, suspendu, le membre parti.
 8. À déposer sur GitHub : index.html et sw.js (les autres fichiers ne changent pas).
+
+
+NOUVEAUTÉS DE LA VERSION 2026.12.19-4
+-------------------------------------
+Aucun changement des règles de la base. Les données déjà enregistrées ne sont pas modifiées.
+Nouveaux nœuds dans iqra_centres/<centre> : poesieRegles (accès, thèmes, objectifs), diwan (poèmes),
+textes (textes des élèves), attestations, formations/ecritures (lettres du Koré Sébèli).
+
+1. Atelier de poésie réservé
+   Seuls le fondateur et les personnes qu'il coche le voient (élèves ET personnel) :
+   Atelier de poésie → « 👥 Accès et thèmes ». Chaque case est enregistrée aussitôt.
+2. Lecture à voix haute
+   - Chaque vers (exemples, cours, 16 mètres, exercices, poèmes) a un bouton 🔊 ; le vers lu est surligné.
+   - IQRA choisit la voix arabe la plus naturelle du téléphone (Google, « améliorée », « Natural »…) ;
+     « 🔊 Voix de lecture » permet de la choisir et de régler la vitesse (très lente pour mémoriser).
+3. Invocations du matin et du soir lues
+   - Chaque invocation a « 🔊 Écouter » : la voix enregistrée de l'invocation (Hisn al-Muslim,
+     hisnmuslim.com), gardée sur le téléphone quand c'est possible ; sans Internet, la voix arabe du téléphone.
+   - « 🔁 Mémoriser » : phrase après phrase, lentement, chaque phrase 3 fois, surlignée.
+   - « ▶ Tout écouter » lit toutes les invocations à la suite (versets par le récitateur).
+   - La lecture automatique à l'heure du rappel utilise aussi les voix enregistrées.
+4. Mon dîwân (atelier de poésie, personnes autorisées)
+   - Objectif (un poème par jour, 5, 3 ou 1 par semaine ; nombre de vers minimum) et thème de la
+     semaine : donnés par le fondateur, ou choisis par la personne (si le fondateur le permet), sinon
+     proposés par IQRA.
+   - « ✍️ Écrire mon poème du jour » : un vers par ligne, hémistiches séparés par * ; clavier arabe
+     complet avec voyelles. « 🔍 Vérifier et corriger » : le moteur de DIWÂN trouve le mètre, vérifie
+     chaque vers et la rime, montre le mot fautif et propose la correction ; « 🔊 Écouter ».
+   - Compteurs : cette semaine (objectif), jours de suite, poèmes du mois, de l'année ; calendrier du mois.
+   - « 🖨 Imprimer le dîwân (PDF) » : nom, prénom, rôle, centre, période, dates d'écriture, chaque vers
+     ✓ ou ✗ avec la correction proposée, remarques de l'enseignant.
+   - « 📚 Dîwâns des élèves » (fondateur, enseignants) : lire, voir les corrections, envoyer une remarque.
+5. Écritures africaines (nouveaux programmes de formation)
+   - « Écriture Adlam (poular) » (10 leçons), « Écriture N'Ko (malinké) » (8 leçons),
+     « Écriture Koré Sébèli (soussou) » (6 leçons) : tableau des lettres, quiz « quel son ? »,
+     exercices d'écriture vérifiés, convertisseur lettres latines → écriture.
+   - Adlam et N'Ko : polices Noto Sans Adlam et Noto Sans NKo intégrées (licence SIL OFL 1.1).
+   - Koré Sébèli : il n'est pas encore dans les polices d'ordinateur (proposition Unicode L2/20-180).
+     Formations → Réglages → « Tableau des lettres du Koré Sébèli » : déposez une fois l'image de
+     chaque lettre (5 voyelles, 22 consonnes, 2 médianes) et son son ; leçons, clavier et convertisseur
+     se construisent avec ce tableau.
+6. Claviers à l'écran : arabe complet (lettres et voyelles), Adlam (majuscules, signes, chiffres),
+   N'Ko (tons, chiffres), Koré Sébèli, poular et malinké/soussou latins (ɓ ɗ ƴ ŋ ñ ɛ ɔ…). Ils
+   apparaissent sous les champs d'écriture (« ⌨️ Clavier : … ») ; le clavier du téléphone ne s'ouvre
+   pas par-dessus. Présents dans les leçons, les notes de cours, les textes, l'atelier de poésie.
+7. Textes des élèves : dans « Mes formations », chaque programme a « ✍️ Écrire un texte » (dans
+   l'écriture du programme, en arabe, en français…). Menu « Textes des élèves » (enseignants,
+   fondateur) : lire, corriger, appréciation ; l'élève voit la correction.
+8. Plusieurs programmes par élève : Formations → Élèves → Gérer : cochez autant de programmes que
+   vous voulez, puis « Commencer les programmes cochés ». La limite des élèves va de 1 à 5 programmes
+   à la fois, ou « Sans limite ».
+9. Attestations et satisfecits (menu « Attestations et satisfecits », fondateur et directeur)
+   - Élèves ayant terminé au moins un programme (« Toutes validées » : plus aucun en cours).
+   - Attestation de formation ou satisfecit : formations cochées, mention, appréciation, lieu, date,
+     signataire ; numéro (ATT-…, SAT-…), registre, impression A4 paysage (PDF) avec photo de l'élève
+     et code QR de vérification (« ✅ Document authentique »).
+   - L'élève les retrouve dans « Mes formations » → « Mes attestations » et peut les imprimer.
+10. À déposer sur GitHub : index.html et sw.js (les autres fichiers ne changent pas).
 
