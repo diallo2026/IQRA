@@ -1,4 +1,4 @@
-IQRA — Apprendre le Coran en Ligne (version 2026.12.20-1)
+IQRA — Apprendre le Coran en Ligne (version 2026.12.20-2)
 ==========================================================
 
 Base de données : Firebase Realtime Database, projet « iqra-f7c12 »
@@ -520,8 +520,6 @@ NOUVEAUTÉS DE LA VERSION 2026.12.20-1
      al-Khâtir), Cheikh Mustafâ al-ʿAdawî (tafsîr de 12 parties et sourates), Cheikh Wahîd ʿAbd as-Salâm
      Bâlî (Bidâyat al-Mutafaqqih, al-Ijmâʿ, cours d'usûl, adab), Cheikh Muhammad Ismâʿîl al-Muqaddim
      (tafsîr, 204 leçons). 11 nouveaux livres ajoutés à la suite des programmes (rien n'est déplacé).
-   - Savants exclus : Abou Ibrahima Souleymane Diallo et tout nom « al-Madkhalî » sont refusés et cachés.
-     Le fondateur complète cette liste : Formations → Réglages → « Savants que le centre ne propose pas ».
    - Dr Abdourahmane Diallo (Danta) et Dr Mamadou Oury Diallo sont dans la liste des savants du centre :
      leurs cours en ligne n'ont pas été trouvés ; le fondateur colle le lien d'une série (Formations →
      Livres → ➕ Ajouter un cours) et elle sera lue dans IQRA.
@@ -536,4 +534,61 @@ SERVICE « RAPPELS IQRA » (Cloudflare) — MISE À JOUR NÉCESSAIRE
    Remplacer le code par le nouveau iqra-rappels.js puis « Déployer » : nouvelles routes /livre (trouver le
    PDF d'un livre) et /composer (aide à l'écriture, avec la liaison Workers AI « AI »), signal d'appel
    regroupé (Topic) pour les appareils hors ligne.
+
+NOUVEAUTÉS DE LA VERSION 2026.12.20-2 — L'APPEL SONNE MÊME QUAND IQRA EST FERMÉE
+-------------------------------------------------------------------------------
+Ce qui empêchait la sonnerie IQRA fermée, et ce qui a changé :
+1. L'appel voyage DANS la notification. Le service « Rappels IQRA » chiffre l'appel (qui appelle, audio ou
+   vidéo) dans la notification envoyée au téléphone : le téléphone sonne aussitôt, sans avoir besoin de
+   relire la base (avant, un téléphone qui venait de se réveiller ratait souvent cette lecture et ne sonnait pas).
+   Chiffrement standard des notifications web (RFC 8291), vérifié avec une bibliothèque indépendante.
+2. Réinscription automatique de l'appareil à CHAQUE ouverture d'IQRA (et au retour au premier plan) :
+   - si le service a été réinstallé (nouvelle clé), l'ancien abonnement, devenu inutile, est refait ;
+   - si Google/Apple change l'abonnement du téléphone, le téléphone se réabonne tout seul ;
+   - les adresses mortes (téléphone désinstallé, clé périmée) sont effacées par le service.
+3. Désactiver ses rappels dans « Mon compagnon » ne coupe plus les appels (avant, cela désinscrivait l'appareil).
+   Se déconnecter ne retire que ce compte : un téléphone partagé reste joignable pour les autres comptes.
+4. Un même téléphone peut être joignable pour plusieurs comptes (par exemple deux élèves d'une même famille).
+5. L'appelant est prévenu tout de suite : « Hawa : son téléphone ne sonnera que si IQRA est ouverte (appels pas
+   encore activés sur son appareil) ».
+6. Essai complet : Appels → « 🧪 Faire sonner cet appareil (essai) » : fermez IQRA (ou éteignez l'écran),
+   le téléphone sonne 8 secondes plus tard s'il est bien joignable ; sinon IQRA dit pourquoi.
+7. Le fondateur est averti dans « Appels » si le service n'est pas à jour.
+
+CONDITIONS POUR QUE LE TÉLÉPHONE SONNE IQRA FERMÉE (limites des téléphones, valables aussi pour WhatsApp web) :
+   - Internet sur le téléphone appelé ;
+   - les notifications d'IQRA autorisées (une fois) ; Android : ne pas avoir mis Chrome/IQRA en « restreint »
+     dans l'économiseur de batterie ;
+   - iPhone : IQRA ajoutée à l'écran d'accueil (iOS 16.4 ou plus récent), puis ouverte depuis l'icône une fois ;
+   - IQRA ouverte au moins une fois après cette mise à jour (pour se réinscrire).
+   Le son est celui des notifications du téléphone ; la notification resonne toutes les 6 s pendant 45 s.
+
+À DÉPOSER : index.html et sw.js sur GitHub ; iqra-rappels.js sur Cloudflare (OBLIGATOIRE : coller le nouveau
+code puis « Déployer » — version de service 2026.12.20-2). La base D1 crée seule sa nouvelle table « joignables ».
+
+NOUVEAUTÉS DE LA VERSION 2026.12.20-2
+-------------------------------------
+1. L'appel sonne même quand IQRA est fermée (si et seulement si l'appareil a Internet)
+   - Le service « Rappels IQRA » envoie maintenant l'appel DANS la notification (message chiffré) : le
+     téléphone sonne aussitôt, avec « 📞 Répondre » / « ✕ Refuser », sans avoir à lire la base d'abord.
+     Il sonne de nouveau toutes les 6 s pendant 45 s ; si l'appelant raccroche : « Appel manqué ».
+   - Causes corrigées : la déconnexion d'un compte coupait les notifications de tout l'appareil ;
+     désactiver les rappels rendait aussi l'appareil injoignable ; après une réinstallation du service,
+     les anciens abonnements ne recevaient plus rien (l'appareil se réabonne maintenant tout seul, à
+     chaque ouverture d'IQRA et quand le navigateur change son abonnement) ; plusieurs comptes peuvent
+     être joignables sur le même appareil ; deux téléphones dont l'heure diffère ne ratent plus l'appel.
+   - L'appelant est prévenu quand la personne appelée n'a pas encore activé les appels sur son appareil.
+   - Appels → « 🧪 Faire sonner cet appareil (essai) » : fermez IQRA, le téléphone sonne 8 s plus tard.
+     S'il ne sonne pas : le guide « L'essai ne sonne pas quand IQRA est fermée ? » (réglages de batterie
+     des téléphones Tecno, Infinix, Itel, Xiaomi, Samsung…).
+   - Le fondateur est averti (Appels) si le service « Rappels IQRA » n'est pas à jour.
+2. Formations : la liste des savants non retenus n'apparaît plus nulle part dans la plateforme (ni dans les
+   réglages, ni dans les messages, ni en clair dans le code). Le filtrage continue de s'appliquer.
+
+À DÉPOSER SUR GITHUB : index.html et sw.js.
+
+SERVICE « RAPPELS IQRA » (Cloudflare) — MISE À JOUR OBLIGATOIRE
+   Sans elle, les appels ne sonnent pas IQRA fermée : Workers → iqra-rappels → « Modifier le code » → tout
+   remplacer par le nouveau iqra-rappels.js → « Déployer ». La nouvelle table se crée seule.
+   Contrôle : ouvrir l'adresse du service dans le navigateur : il doit afficher "version":"2026.12.20-2".
 

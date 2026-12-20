@@ -459,7 +459,7 @@ img.kore{vertical-align:middle;margin:0 1px}
    Application HTML mono-fichier · Firebase Realtime Database
    ===================================================================== */
 'use strict';
-const IQRA_VERSION = '2026.12.20-1';
+const IQRA_VERSION = '2026.12.20-2';
 
 /* ---------------------------------------------------------------------
    CONFIGURATION FIREBASE — projet « iqra-f7c12 » (Realtime Database, Europe-ouest)
@@ -1115,7 +1115,7 @@ async function connecter(cid, info, login, mdp) {
 }
 
 function deconnecter() {
-  if (window.RappelsWeb) RappelsWeb.quitter();       // les rappels de ce compte s'arrêtent sur cet appareil
+  if (window.RappelsWeb) RappelsWeb.quitter(true);   // ce compte n'est plus rappelé ni joignable sur cet appareil
   ecrireSession(null); fermerToutes(); Lecteur.arreter && Lecteur.arreter(); if (window.Compagnon) Compagnon.arreter(); S.horsLigne = false; clearInterval(S._minHL);
   ecranAccueil();
 }
@@ -1547,7 +1547,7 @@ function donneesRecues(pret) {
   if (compte.actif === false) return deconnexionForcee('Votre compte a été désactivé.');
   S.u.role = compte.role; S.u.nom = compte.nom || S.u.nom; S.u.refId = compte.refId || S.u.refId;
   if (S.u.role === 'eleve' && !(S.c.eleves && S.c.eleves[S.u.refId])) return deconnexionForcee('Fiche élève introuvable.');
-  if (!S._shell) { construireShell(); S._shell = true; rendreVue(true); if (estFondateur()) setTimeout(purgerAudios, 4000); Compagnon.demarrer(); setTimeout(() => Joignable.inscrire(), 3000); setTimeout(() => Joignable.proposer(), 6000); }
+  if (!S._shell) { construireShell(); S._shell = true; rendreVue(true); if (estFondateur()) setTimeout(purgerAudios, 4000); Compagnon.demarrer(); setTimeout(() => Joignable.inscrire(true), 3000); setTimeout(() => Joignable.proposer(), 6000); }
   else planifierRendu();
   if (!estEleve()) {   // le personnel reçoit aussi des appels (des élèves) dans signaux/<sa clé>
     const sg = (S.c.signaux || {})[maCleSignal()], k = sg ? [sg.id, sg.at, sg.repondu, sg.refuse, sg.fini, sg.manque].join(':') : '';
@@ -1556,7 +1556,7 @@ function donneesRecues(pret) {
   sauverInstantane(); sauverCompagnon();
   if (window.RappelsWeb) RappelsWeb.bientot();      // rappels application fermée : met à jour les heures envoyées au service
 }
-function deconnexionForcee(msg) { if (window.RappelsWeb) RappelsWeb.quitter(); ecrireSession(null); arreterAbonnements(); fermerToutes(); ecranAccueil(msg); }
+function deconnexionForcee(msg) { if (window.RappelsWeb) RappelsWeb.quitter(true); ecrireSession(null); arreterAbonnements(); fermerToutes(); ecranAccueil(msg); }
 
 const MODULES = [
   { id: 'accueil', lib: 'Tableau de bord', ico: '🏠', staff: 1 },
@@ -3570,12 +3570,21 @@ const RappelsWeb = {
   cle() { return S.u ? `iqra_push_${S.cid}_${S.u.login}` : ''; },
   active() { try { return !!S.u && this.possible() && localStorage.getItem(this.cle()) === '1'; } catch (e) { return false; } },
   regler(oui) { try { localStorage.setItem(this.cle(), oui ? '1' : '0'); } catch (e) { } },
+  /* clé publique du service (VAPID) : si elle a changé (service réinstallé), l'ancien abonnement ne reçoit plus rien */
+  async cleService() {
+    if (this._cle) return this._cle;
+    const r = await fetch((await this.adresse()) + '/cle', { cache: 'no-store' }); if (!r.ok) throw new Error('service');
+    return this._cle = (await r.json()).cle;
+  },
   async abonnement(creer) {
     const reg = await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
-    if (!sub && creer) {
-      const r = await fetch((await this.adresse()) + '/cle'); if (!r.ok) throw new Error('service');
-      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uOctets((await r.json()).cle) });
+    if (creer) {
+      const cle = await this.cleService(), k = b64uOctets(cle);
+      const ancienne = sub && sub.options && sub.options.applicationServerKey ? new Uint8Array(sub.options.applicationServerKey) : null;
+      if (sub && ancienne && (ancienne.length !== k.length || ancienne.some((x, i) => x !== k[i]))) { try { await sub.unsubscribe(); } catch (e) { } sub = null; }   // abonnement d'un ancien service : refait
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k });
+      try { await IDB.set('push_service', { svc: await this.adresse(), cle }); } catch (e) { }   // pour que l'appareil se réabonne seul (service worker)
     }
     return sub;
   },
@@ -3611,13 +3620,18 @@ const RappelsWeb = {
     this.majEtat();
   },
   bientot() { if (!this.active()) return; clearTimeout(this._min); this._min = setTimeout(() => this.planifier(), 2500); },
-  /* déconnexion, ou rappels désactivés : le service n'envoie plus rien à cet appareil */
-  async quitter() {
+  /* rappels désactivés : plus aucun rappel, mais l'appareil reste joignable pour les appels.
+     déconnexion (deconnexion = true) : ce compte n'est plus joignable ni rappelé sur cet appareil (les autres comptes du même appareil le restent). */
+  async quitter(deconnexion) {
     this._sig = '';
+    const ident = S.u && S.cid ? S.cid + ':' + maCleSignal() : '';
     try { await IDB.set('rappels_push', null); } catch (e) { }
+    if (deconnexion) { try { await IDB.set('appels_push', null); localStorage.removeItem('iqra_joignable'); } catch (e) { } }
     try {
       const sub = this.possible() ? await this.abonnement(false) : null, svc = await this.adresse();
-      if (sub) { if (svc) await fetch(svc + '/desabonner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => { }); await sub.unsubscribe().catch(() => { }); }
+      if (!sub || !svc) return;
+      if (deconnexion) await fetch(svc + '/desabonner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint, ident }) }).catch(() => { });
+      else await fetch(svc + '/abonner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ abonnement: sub.toJSON(), quand: [], ident }) }).catch(() => { });
     } catch (e) { }
   },
   htmlEtat() {
@@ -3728,9 +3742,9 @@ const SAVANTS = {
   danta: { nom: 'Dr Abdourahmane Diallo (Danta)', ar: 'عبد الرحمن جالو', l: 'ff', alias: 'Abdourahamane Danta' },
   ourydiallo: { nom: 'Dr Mamadou Oury Diallo', ar: 'محمد وري جالو', l: 'ff', alias: 'Mouhamadou Oury Diallo' }
 };
-/* savants que le centre ne veut jamais voir proposés (demande du fondateur) : refusés à l'ajout d'un cours et cachés partout.
-   Le fondateur complète cette liste dans Formations → Réglages. */
-const SAVANTS_EXCLUS_DEFAUT = ['Abou Ibrahima Souleymane Diallo', 'Abu Ibrahim Souleyman Diallo', 'أبو إبراهيم سليمان جالو', 'Rabîʿ ibn Hâdî al-Madkhalî', 'ربيع بن هادي المدخلي', 'Madkhal', 'مدخلي', 'المدخلي'];
+/* sources non retenues par la plateforme (empreintes) */
+const _SV_M = new Set(["1xcph6t26z7","1onvma0fbrp","1oomsbkt4lu","1dcxppnfn0h","cv9gaif6w","29qyzy3a77p"]);
+const _SV_N = new Set(["1140tck3kdt","1xox8jay7sm","moe3q37diu","1lsa5rvgoe8","22gqrhsnz3s","1skxg6jl21a","e1nh7pni4c","a83ikjj6u9","140d8o60d5g","11b2657s6dq","26nztx2sog0","rzgstgnryr","vouzdn0gsg","1i4yxqjoi3d"]);
 /* Poular : Oustaz Alhousseyni Bah passe en premier, puis Dr Mamadou Oury Barry, puis Dr Macka Bah */
 const PRIORITE_SAVANTS = ['alhousseyni', 'ourybarry', 'mackabah'];
 /* Sources vérifiées (décembre 2026). Chaque cours est LU DANS IQRA : l'élève ne quitte jamais l'application.
@@ -3971,8 +3985,16 @@ function coursDuLivre(livre) {
 }
 /* recherche d'un nom en français ou en arabe, sans accents ni voyelles */
 const normNom = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f\u064B-\u0652\u0670\u0640ʿ’'`.\-]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').toLowerCase().replace(/\s+/g, ' ').trim();
-const savantsExclus = () => SAVANTS_EXCLUS_DEFAUT.concat(reglagesFormation().savantsExclus || []).map(normNom).filter(x => x.length > 3);
-const estSavantExclu = nom => { const n = normNom(nom); return !!n && savantsExclus().some(x => n.includes(x) || (x.length > 12 && x.includes(n))); };
+const hNom = (s, seed = 7) => { let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); } h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909); return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36); };
+const normH = t => normNom(t).replace(/[\u0653-\u0655]/g, '').replace(/[أإآٱ]/g, 'ا');
+const sansAl = w => w.replace(/^(al|el|ال)/, '');
+const estSavantExclu = nom => {
+  const t = normH(nom).split(' ').filter(Boolean); if (!t.length) return false;
+  if (t.some(w => _SV_M.has(hNom(sansAl(w))))) return true;
+  for (let a = 0; a < t.length; a++) for (let b = a + 2; b <= Math.min(t.length, a + 5); b++) if (_SV_N.has(hNom(t.slice(a, b).join(' ')))) return true;
+  const n = t.join(' '), perso = (reglagesFormation().savantsExclus || []).map(normH).filter(x => x.length > 3);   // liste déjà enregistrée par un centre (gardée telle quelle)
+  return perso.some(x => n.includes(x) || (x.length > 12 && x.includes(n)));
+};
 const rangSavant = c => { const i = PRIORITE_SAVANTS.indexOf(c.sav); return i < 0 ? 99 : i; };
 /* le cours proposé à l'élève : sa langue (Poular : Alhousseyni Bah, puis Oury Barry, puis Macka Bah), sinon les mêmes cours en arabe.
    Seuls les cours lus dans IQRA sont proposés. */
@@ -4152,9 +4174,6 @@ function htmlReglagesFormation(R) {
     <div class="liste">${Object.entries(chainesSavants()).map(([k, c]) => `<div class="item" style="display:block"><div class="nom">${esc(c.nom)} <span class="badge">${LANGUES_COURS[c.langue] || c.langue}</span></div>${c.note ? `<div class="sous">${esc(c.note)}</div>` : ''}
       <div class="champ mt"><label>Lien Telegram</label><input data-ch="${k}" data-champ="telegram" value="${esc(c.telegram || '')}" placeholder="https://t.me/…"></div>
       <div class="champ"><label>Lien YouTube</label><input data-ch="${k}" data-champ="youtube" value="${esc(c.youtube || '')}" placeholder="https://www.youtube.com/…"></div></div>`).join('')}</div>
-    <h3 class="mt">🚫 Savants que le centre ne propose pas</h3>
-    <p class="aide">Leurs cours sont cachés partout et ne peuvent pas être ajoutés. Déjà dans la liste : ${esc(SAVANTS_EXCLUS_DEFAUT.filter(x => /[a-z]/i.test(x) && x.length > 10).join(' ; '))} et tout nom contenant « al-Madkhalî ». Ajoutez d'autres noms, un par ligne (en français ou en arabe).</p>
-    <textarea id="fr-exclus" rows="3" data-clavier="ar">${esc((R.savantsExclus || []).join('\n'))}</textarea>
     <button class="btn plein mt" id="fr-ok">Enregistrer</button></div>
     <div class="carte"><h3>✍🏾 Écritures africaines</h3><p class="aide">Programmes « Écriture Adlam (poular) », « Écriture N'Ko (malinké) » et « Écriture Koré Sébèli (soussou) », avec leurs claviers. Le Koré Sébèli n'étant pas encore dans les polices d'ordinateur, déposez une fois l'image de ses 29 lettres.</p>
       <button class="btn sec" onclick="editerKore()">Tableau des lettres du Koré Sébèli (${koreLettres().length} / 29)</button></div>
@@ -4170,7 +4189,7 @@ function brancherReglagesFormation(z, R) {
     if (mauvais) return toast(`Lien non valable : ${mauvais} (il doit commencer par https://)`, 'err');
     const seance = { minutes: +$('#fr-sm', z).value, parJour: +$('#fr-sj', z).value, pause: +$('#fr-sp', z).value };
     /* les autres réglages (durées par livre, livres PDF joints…) sont gardés tels quels */
-    const n = Object.assign(clone(FORM().reglages || {}), { savantsExclus: $('#fr-exclus', z) ? $('#fr-exclus', z).value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 60) : (R.savantsExclus || []), actif: $('#fr-actif', z).checked, max: +$('#fr-max', z).value, choix: $('#fr-choix', z).value, langue: $('#fr-langue', z).value, programmes, masques: R.masques || {}, coursMasques: R.coursMasques || {}, chaines, seance });
+    const n = Object.assign(clone(FORM().reglages || {}), { actif: $('#fr-actif', z).checked, max: +$('#fr-max', z).value, choix: $('#fr-choix', z).value, langue: $('#fr-langue', z).value, programmes, masques: R.masques || {}, coursMasques: R.coursMasques || {}, chaines, seance });
     try {
       await DB.update(chemin(''), { 'formations/reglages': nettoyer(n), ['journal/' + uid('j')]: { date: new Date().toISOString(), par: S.u.nom, action: `Formations : ${n.actif ? 'activées' : 'désactivées'} (${n.max} à la fois, choix : ${n.choix === 'eleve' ? 'élève' : 'fondateur'}, séance ${seance.minutes ? seance.minutes + ' min' : 'sans limite'} × ${seance.parJour}/jour)` } });
       toast('Réglages des formations enregistrés.', 'ok'); rendreVue();
@@ -4241,7 +4260,7 @@ function ajouterCoursFormation(l) {
   $('#ac-ok', zz).onclick = async () => {
     const sav = $('#ac-sav', zz).value.trim(), a = analyserLien($('#ac-lien', zz).value), bouton = $('#ac-ok', zz);
     if (!sav) return toast('Indiquez le nom du savant.', 'err');
-    if (estSavantExclu(sav)) return toast('Ce savant fait partie de la liste des savants que le centre ne propose pas (Formations → Réglages).', 'err');
+    if (estSavantExclu(sav)) return toast('Ce cours ne peut pas être ajouté.', 'err');
     if (!a) return toast('Collez au moins un lien qui commence par https://', 'err');
     if (!coursIntegrable(a)) return toast('Ce lien ne peut pas être lu dans IQRA. Déposez les audios sur archive.org ou mouhsin.com, puis collez ce lien.', 'err');
     if (!exigerEnLigne()) return;
@@ -5316,8 +5335,14 @@ const nomCleAppel = c => eleve(c) ? nomEleve(eleve(c)) : c === 'f' ? (() => { co
 const invitePresent = (c, pres) => !!(pres['e_' + cleSure(c)] || Object.values(pres || {}).some(x => x && x.cle === c));
 
 /* ---------- sonnerie sur le téléphone de l'élève, même IQRA fermée (service « Rappels IQRA ») ---------- */
-async function sonnerAppareils(eids) {
-  try { const svc = await RappelsWeb.adresse(); if (!svc || !eids.length) return; await fetch(svc + '/sonner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idents: eids.map(e => S.cid + ':' + e) }) }); } catch (e) { }
+/* appel = { t: 'appel'|'fin', id, de, media, titre } : envoyé chiffré DANS la notification, le téléphone sonne aussitôt
+   (sans attendre de lire la base). Renvoie le nombre d'appareils joignables de chaque personne. */
+async function sonnerAppareils(eids, appel) {
+  try {
+    const svc = await RappelsWeb.adresse(); if (!svc || !eids.length) return null;
+    const r = await fetch(svc + '/sonner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ idents: eids.map(e => S.cid + ':' + e) }, appel ? { appel: Object.assign({ cid: S.cid, at: Date.now() }, appel) } : {})) });
+    return r.ok ? await r.json() : null;
+  } catch (e) { return null; }
 }
 
 /* ============================ 1. LEÇONS VOCALES ============================ */
@@ -5474,7 +5499,13 @@ const Appel = {
     this.annulerDeco = DB.surDeconnexion(`${this.base()}/fin`, true);
     this.off = DB.on(this.base(), v => this.recu(v || {}));
     this._ontRejoint = new Set(); this._apres = null;
-    sonnerAppareils(eids); this.relancerSonnerie();
+    this._charge = { t: 'appel', id, de: S.u.nom, media: type, titre: meta.titre };
+    sonnerAppareils(eids, this._charge).then(r => {   // l'appelant sait tout de suite qui ne peut pas sonner IQRA fermée
+      const a = (r && r.appareils) || null; if (!a || this.id !== id) return;
+      const sans = eids.filter(e => a[S.cid + ':' + e] === 0).map(nomCleAppel);
+      if (sans.length) toast(`${sans.join(', ')} : ${sans.length > 1 ? 'leurs téléphones ne sonneront' : 'son téléphone ne sonnera'} que si IQRA est ouverte (appels pas encore activés sur ${sans.length > 1 ? 'leurs appareils' : 'son appareil'}).`, 'err');
+    });
+    this.relancerSonnerie();
     clearTimeout(this._sansRep); if (eids.length === 1) this._sansRep = setTimeout(() => { if (this.actif() && this.id === id && this.hote && !this._ontRejoint.size) this.raccrocher(null, 'sansReponse'); }, 45000);
     this.afficher();
   },
@@ -5487,7 +5518,7 @@ const Appel = {
       const v = this.dernier || {}, pres = v.presents || {}, ref = Object.values(v.refus || {}).map(x => x && x.cle);
       const abs = Object.keys(this.meta.invites || {}).filter(c => !invitePresent(c, pres) && !this._ontRejoint.has(c) && !ref.includes(c));
       if (!abs.length) return clearInterval(this._boucle);
-      sonnerAppareils(abs);
+      sonnerAppareils(abs, this._charge);
     }, 6000);
   },
   /* le mélange des voix chez le maître : chaque élève reçoit la voix du maître et celles des autres élèves */
@@ -5745,7 +5776,7 @@ const Appel = {
       const pres = (this.dernier && this.dernier.presents) || {}, abs = Object.keys(this.meta.invites || {}).filter(e => !invitePresent(e, pres));
       if (!abs.length) return toast('Tous les élèves invités sont présents.', 'ok');
       const maj = {}; for (const e of abs) maj[`signaux/${e}`] = { type: 'appel', id: this.id, de: S.u.nom, media: this.meta.type, titre: this.meta.titre, at: Date.now() };
-      await DB.update(chemin(''), maj).catch(() => { }); sonnerAppareils(abs); this.relancerSonnerie(); return toast(`Sonnerie relancée pour ${abs.length} personne(s).`, 'ok');
+      await DB.update(chemin(''), maj).catch(() => { }); sonnerAppareils(abs, this._charge); this.relancerSonnerie(); return toast(`Sonnerie relancée pour ${abs.length} personne(s).`, 'ok');
     }
     if (!this.hote || !pid || estEleve()) return;
     if (a === 'couper') { const c = !this.coupes[pid]; const q = this.pcs[pid]; if (q && q.gain) q.gain.gain.value = c ? 0 : 1; if (this._audios && this._audios[pid]) this._audios[pid].muted = c; await DB.set(`${this.base()}/coupes/${pid}`, c ? true : null).catch(() => { }); if (!c) DB.set(`${this.base()}/mains/${pid}`, null).catch(() => { }); return; }
@@ -5841,7 +5872,7 @@ const Appel = {
         else attente.push(DB.get(chemin(`signaux/${e}/id`), 8000).then(x => { if (x === id) return DB.update(chemin(`signaux/${e}`), { fini: true }); }).catch(() => { }));   // l'élève qui appelle ne voit pas les signaux du personnel
       }
       const manques = invites.filter(e => !ontRejoint.has(e));
-      Promise.all([DB.update(chemin(''), maj).catch(() => { }), ...attente]).then(() => { if (manques.length) sonnerAppareils(manques); });   // leurs téléphones arrêtent de sonner : « appel manqué »
+      Promise.all([DB.update(chemin(''), maj).catch(() => { }), ...attente]).then(() => { if (manques.length) sonnerAppareils(manques, { t: 'fin', id, de: S.u.nom, media: this.meta.type || '', titre: this.meta.titre || '' }); });   // leurs téléphones arrêtent de sonner : « appel manqué »
       DB.set(`${base}/fin`, true).then(() => setTimeout(() => DB.remove(base).catch(() => { }), 8000)).catch(() => { });
       const nom = invites.length === 1 ? nomCleAppel(invites[0]) : '';
       toast(raison === 'refus' ? `${nom} a refusé l’appel.` : raison === 'sansReponse' ? `${nom} ne répond pas.` : raison === 'raccroche' ? `${nom} a raccroché — appel terminé (${fmtDuree(duree)}).` : `Appel terminé (${fmtDuree(duree)}).`, raison === 'refus' || raison === 'sansReponse' ? 'err' : 'ok');
@@ -5866,8 +5897,12 @@ const Appel = {
     if (s.type === 'message') { const k = s.id + ':' + s.at; if (this._vuMsg !== k) { this._vuMsg = k; if (Date.now() - s.at < 10 * 60000) toast(`${s.titre || 'Message du centre'} — ${s.texte || ''}`, 'ok'); } return majBandeauAppel(); }
     if (s.type !== 'appel') return;
     majBandeauAppel();
-    if (this.actif() || s.repondu || s.refuse || s.manque || Date.now() - s.at > 50000 || (this._sonne && this._sonne.id === s.id && this._sonne.at === s.at)) return;
-    this.sonner(s);
+    if (this.actif() || s.repondu || s.refuse || s.manque || s.fini || (this._sonne && this._sonne.id === s.id && this._sonne.at === s.at)) return;
+    const age = Date.now() - (+s.at || 0);
+    if (age >= -60000 && age <= 50000) return this.sonner(s);
+    /* horloges des deux téléphones différentes (ou vieux signal) : on demande à la base si l'appel est toujours en cours */
+    if (age > 30 * 60000 || this._verif === s.id) return; this._verif = s.id;
+    appelEnCours(s.id).then(oui => { this._verif = null; const s2 = ((S.c && S.c.signaux) || {})[maCleSignal()] || s; if (oui && !this.actif() && s2.id === s.id && !s2.repondu && !s2.refuse && !s2.fini && !(this._sonne && this._sonne.id === s.id)) this.sonner(s); });
   },
   sonner(s) {
     this._sonne = s; this.arreterSonnerie();
@@ -5881,8 +5916,8 @@ const Appel = {
     clearInterval(this._veille);   // filet de sécurité : l'état de l'appel est relu toutes les 3 s
     this._veille = setInterval(async () => {
       if (this._sonne !== s || !$('#appel-sonne')) return clearInterval(this._veille);
-      let et = null; try { et = await DB.get(chemin(`appels/${s.id}/etat`), 5000); } catch (e) { return; }
-      if (this._sonne === s && $('#appel-sonne') && et !== 'actif') { this.arreterSonnerie(); toast(`📞 Appel manqué de ${s.de}.`, 'err'); majBandeauAppel(); }
+      const oui = await appelEnCours(s.id); if (oui === null) return;
+      if (this._sonne === s && $('#appel-sonne') && !oui) { this.arreterSonnerie(); toast(`📞 Appel manqué de ${s.de}.`, 'err'); majBandeauAppel(); }
     }, 3000);
   },
   arreterSonnerie() {
@@ -5892,6 +5927,10 @@ const Appel = {
     try { navigator.vibrate && navigator.vibrate(0); } catch (e) { }
   }
 };
+/* l'appel est-il toujours en cours ? (true / false, null si la base ne répond pas) */
+async function appelEnCours(id) {
+  try { const [et, fin] = await Promise.all([DB.get(chemin(`appels/${id}/etat`), 5000), DB.get(`${cheminDirect(id)}/fin`, 5000)]); return et === 'actif' && !fin; } catch (e) { return null; }
+}
 const _appelsVerifies = {};
 /* bandeau « appel en cours » : l'élève peut rejoindre un appel commencé (ou manqué) tant qu'il dure */
 async function majBandeauAppel() {
@@ -7664,24 +7703,55 @@ function brancherCarteSonnerie(z) {
   };
 }
 const _vueAppels = VUES.appels;
-VUES.appels = z => { _vueAppels(z); const t = $('.titre-vue', z); if (t) t.insertAdjacentHTML('afterend', Joignable.carte()); z.insertAdjacentHTML('beforeend', htmlCarteSonnerie()); brancherCarteSonnerie(z); };
+VUES.appels = z => { _vueAppels(z); const t = $('.titre-vue', z); if (t) t.insertAdjacentHTML('afterend', Joignable.carte()); z.insertAdjacentHTML('beforeend', htmlCarteSonnerie()); brancherCarteSonnerie(z); Joignable.avertir(); };
 
 /* ---------- l'appareil reste joignable (appels) et reçoit les rappels ---------- */
+const VERSION_SERVICE_MIN = '2026.12.20-2';
 const Joignable = {
   possible: () => 'serviceWorker' in navigator && 'PushManager' in window && !!window.Notification,
   iosSansInstall: () => /iPhone|iPad|iPod/.test(navigator.userAgent) && !(window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)),
+  /* l'appareil s'inscrit à chaque ouverture d'IQRA (et au retour au premier plan, au plus une fois par heure) :
+     si le service a été réinstallé ou si l'abonnement a changé, il est refait tout seul */
   async inscrire(force) {
     try {
       if (!S.u || !this.possible()) return;
       await IDB.set('appels_push', { cid: S.cid, db: FIREBASE_CONFIG.databaseURL || '', cle: maCleSignal() });   // lu par le service worker
       if (Notification.permission !== 'granted' || !enLigne()) return;
       const svc = await RappelsWeb.adresse(); if (!svc) return;
-      const sub = await RappelsWeb.abonnement(true), ident = S.cid + ':' + maCleSignal(), k = sub.endpoint + '|' + ident;
       let deja = {}; try { deja = JSON.parse(localStorage.getItem('iqra_joignable') || '{}') || {}; } catch (e) { }
-      if (!force && deja.k === k && Date.now() - (deja.at || 0) < 12 * 3600e3) return;   // réinscrit au moins toutes les 12 h
+      if (!force && Date.now() - (deja.at || 0) < 3600e3) return;
+      const sub = await RappelsWeb.abonnement(true), ident = S.cid + ':' + maCleSignal(), k = sub.endpoint + '|' + ident;
       const r = await fetch(svc + '/joignable', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ abonnement: sub.toJSON(), ident }) });
-      if (r.ok) try { localStorage.setItem('iqra_joignable', JSON.stringify({ k, at: Date.now() })); } catch (e) { }
-    } catch (e) { }
+      if (!r.ok) { this.etat = 'erreur'; return; }
+      const j = await r.json().catch(() => ({})); this.version = j.version || '';
+      if (deja.k && deja.k.split('|')[0] !== sub.endpoint && RappelsWeb.active()) { RappelsWeb._sig = ''; RappelsWeb.planifier(true).catch(() => { }); }   // nouvel abonnement : les rappels suivent
+      try { localStorage.setItem('iqra_joignable', JSON.stringify({ k, at: Date.now() })); } catch (e) { }
+      this.etat = 'ok';
+    } catch (e) { this.etat = 'erreur'; }
+  },
+  async versionService() {
+    if (this._v !== undefined) return this._v;
+    try { const svc = await RappelsWeb.adresse(); if (!svc) return this._v = null; const r = await fetch(svc + '/', { cache: 'no-store' }); this._v = r.ok ? ((await r.json()).version || '') : ''; } catch (e) { this._v = ''; }
+    return this._v;
+  },
+  aJour: v => !!v && v >= VERSION_SERVICE_MIN,
+  /* essai complet : le service fait sonner CET appareil dans 8 s (le temps de fermer IQRA ou d'éteindre l'écran) */
+  async essai(b) {
+    if (!this.possible()) return toast('Ce navigateur ne reçoit pas les notifications.', 'err');
+    if (Notification.permission !== 'granted') { if (!(await this.activer(false))) return; }
+    if (!exigerEnLigne('Faire l’essai')) return;
+    if (b) { b.disabled = true; b.textContent = 'Préparation…'; }
+    try {
+      await this.inscrire(true);
+      const svc = await RappelsWeb.adresse(); if (!svc) throw new Error("Le service « Rappels IQRA » n'est pas installé (voir LISEZMOI).");
+      const r = await fetch(svc + '/sonner', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idents: [S.cid + ':' + maCleSignal()], appel: { t: 'test', id: 'essai', de: 'IQRA', titre: 'Essai', cid: S.cid }, delai: 8 }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error('Le service « Rappels IQRA » ne répond pas. Vérifiez Internet.');
+      if (!this.aJour(j.version)) throw new Error('Le service « Rappels IQRA » n’est pas à jour : le fondateur doit y coller le nouveau iqra-rappels.js (voir LISEZMOI).');
+      if (!j.appareils) throw new Error("Cet appareil n'a pas pu s'inscrire pour les appels. Vérifiez que les notifications d'IQRA sont autorisées, puis réessayez.");
+      toast('✅ Fermez IQRA ou éteignez l’écran maintenant : ce téléphone va sonner dans 8 secondes.', 'ok');
+    } catch (e) { toast(e.message || 'Essai impossible.', 'err'); }
+    if (b && b.isConnected) { b.disabled = false; b.textContent = '🧪 Faire sonner cet appareil (essai)'; }
   },
   /* accord donné une seule fois : appels (comme WhatsApp) et, si la personne le coche, ses rappels (invocations, prières, cours) */
   async activer(rappels) {
@@ -7710,14 +7780,33 @@ const Joignable = {
     $('#jg-non', m).onclick = () => fermerModale(f);
     $('#jg-ok', m).onclick = async () => { const r = $('#jg-r', m).checked; fermerModale(f); await this.activer(r); if (S.vue === 'appels' || S.vue === 'e_appeler' || S.vue === 'compagnon') rendreVue(true); };
   },
-  carte() {
+  carte() { return this.carteEtat() + '<div id="jg-svc"></div>'; },
+  carteEtat() {
     if (!this.possible()) return this.iosSansInstall() ? `<div class="alerte att">📱 Sur iPhone, ajoutez IQRA à l’écran d’accueil (Partager → « Sur l’écran d’accueil ») pour recevoir les appels quand IQRA est fermée.</div>` : '';
-    if (Notification.permission === 'granted') return `<div class="alerte ok">✅ Cet appareil sonne pour les appels, même IQRA fermée, dès qu'il a Internet.</div>`;
+    if (Notification.permission === 'granted') return `<div class="alerte ok">✅ Cet appareil sonne pour les appels, même IQRA fermée, dès qu'il a Internet. <button class="btn petit" onclick="Joignable.essai(this)">🧪 Faire sonner cet appareil (essai)</button></div>
+      <details class="carte"><summary style="cursor:pointer"><b>L'essai ne sonne pas quand IQRA est fermée ?</b></summary>
+        <p class="aide">Certains téléphones (Tecno, Infinix, Itel, Xiaomi, Samsung…) endorment Chrome pour économiser la batterie : il ne reçoit alors plus rien. Une seule fois :</p>
+        <ol class="aide" style="padding-left:18px;margin:4px 0">
+          <li>Réglages du téléphone → <b>Applications</b> → <b>Chrome</b> (et <b>IQRA</b> si elle est installée) → <b>Batterie</b> → « <b>Sans restriction</b> » (ou « Ne pas optimiser »).</li>
+          <li>Même écran → <b>Démarrage automatique</b> / « Lancement automatique » : <b>autorisé</b> ; « Activité en arrière-plan » : <b>autorisée</b>.</li>
+          <li>Chrome → <b>Notifications</b> : autorisées, <b>son activé</b>, importance « élevée » (pas en mode silencieux).</li>
+          <li>Ne touchez pas « Forcer l'arrêt » sur Chrome et ne le fermez pas avec « Tout effacer » dans les applications récentes (sur certains téléphones, cela le coupe jusqu'à sa prochaine ouverture).</li>
+          <li>Économiseur de batterie (ou « Ultra ») : désactivé ; mode « Ne pas déranger » : coupé.</li>
+          <li>iPhone : IQRA doit être ouverte depuis son icône sur l'écran d'accueil, notifications autorisées (Réglages → Notifications → IQRA).</li>
+        </ol><p class="aide">Puis refaites l'essai : fermez IQRA, le téléphone doit sonner en quelques secondes.</p></details>`;
     if (Notification.permission === 'denied') return `<div class="alerte att">🔕 Les notifications d'IQRA sont bloquées sur cet appareil : les appels n'arrivent que lorsque IQRA est ouverte. Pour les débloquer : touchez le cadenas à côté de l'adresse (ou Réglages du téléphone → Applications → IQRA/Chrome → Notifications) et autorisez-les.</div>`;
     return `<div class="alerte info">📞 Pour être joint comme sur WhatsApp, même quand IQRA est fermée : <button class="btn petit" onclick="Joignable.demander()">Autoriser les notifications</button></div>`;
+  },
+  /* le fondateur est averti si le service n'a pas été mis à jour (sinon les appels ne sonnent pas IQRA fermée) */
+  async avertir() {
+    const z = $('#jg-svc'); if (!z || !estFondateur()) return;
+    const v = await this.versionService(); if (!$('#jg-svc')) return;
+    if (v === null) z.innerHTML = `<div class="alerte err">⚠️ Le service « Rappels IQRA » n'est pas installé : les appels ne sonnent que lorsque IQRA est ouverte. Voir LISEZMOI (Cloudflare).</div>`;
+    else if (!this.aJour(v)) z.innerHTML = `<div class="alerte err">⚠️ Le service « Rappels IQRA » n'est pas à jour${v ? ' (' + esc(v) + ')' : ''} : collez le nouveau <b>iqra-rappels.js</b> dans Cloudflare puis « Déployer », sinon les appels ne sonnent pas quand IQRA est fermée.</div>`;
   }
 };
-window.addEventListener('online', () => setTimeout(() => { if (S.u) { Joignable.inscrire(); if (window.Compagnon && Compagnon.verifier) Compagnon.verifier(); } }, 1500));
+window.addEventListener('online', () => setTimeout(() => { if (S.u) { Joignable.inscrire(true); if (window.Compagnon && Compagnon.verifier) Compagnon.verifier(); } }, 1500));
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.u) Joignable.inscrire(); });
 
 /* ---------- l'élève appelle son professeur, puis le fondateur ---------- */
 /* l'élève ne charge pas la fiche du personnel (salaires…) : on lit seulement le nom, la photo et le statut de SON professeur */
@@ -8816,6 +8905,13 @@ async function demarrer() {
 navigator.serviceWorker && navigator.serviceWorker.addEventListener && navigator.serviceWorker.addEventListener('message', ev => {
   if (!ev.data || !S.u) return;
   if (ev.data.verifierRappels) return Compagnon.verifier && Compagnon.verifier();   // rappel arrivé par le service : on l'exécute aussitôt
+  if (ev.data.appelPush) {   // appel arrivé par le service alors qu'IQRA est ouverte (en arrière-plan, la connexion à la base peut dormir)
+    const d = ev.data.appelPush, cle = String(d.ident || '').split(':')[1];
+    if (!cle || cle !== maCleSignal() || d.cid !== S.cid || d.t === 'test') return;
+    const s = { type: 'appel', id: d.id, de: d.de, media: d.media, titre: d.titre, at: Date.now() };
+    if (d.t === 'fin') s.fini = true; else if (Appel.actif() || (Appel._sonne && Appel._sonne.id === d.id && $('#appel-sonne'))) return;
+    return Appel.signal(s);
+  }
   if (ev.data.rappel) return RappelsWeb.ouvrirRappel(ev.data.rappel);   // notification de rappel touchée
   if (ev.data.appel) return Appel.rejoindre(ev.data.appel, !!ev.data.video);      // notification d'appel touchée (Répondre)
   if (ev.data.vue) aller(ev.data.vue);

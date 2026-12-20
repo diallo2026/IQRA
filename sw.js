@@ -1,5 +1,5 @@
 /* IQRA — service worker. Incrémenter CACHE_VERSION à chaque livraison. */
-const CACHE_VERSION = 'iqra-v21-20261220';
+const CACHE_VERSION = 'iqra-v22-20261220';
 const CACHE_EXT = 'iqra-ext-v1';                         // bibliothèques Firebase et polices : gardées hors connexion
 const COQUILLE = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon-maskable-192.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'favicon.png'];
 // Messages vocaux des rappels (voix off naturelle) : disponibles même sans Internet
@@ -67,14 +67,19 @@ async function rappelsDus() {
 async function signalRecu() {
   let p = await kv('rappels_push'); if (!p || !p.db || !p.cid || !p.eid) { const a = await kv('appels_push'); p = a && a.db && a.cid && a.cle ? { db: a.db, cid: a.cid, eid: a.cle } : null; }
   if (!p) return false;
-  let s = null; try { const r = await fetch(`${p.db}/iqra_centres/${encodeURIComponent(p.cid)}/signaux/${encodeURIComponent(p.eid)}.json`, { cache: 'no-store' }); if (r.ok) s = await r.json(); } catch (e) { return false; }
+  let s = null;
+  for (let i = 0; i < 3 && !s; i++) {   // le réseau d'un téléphone qui se réveille met parfois une seconde à revenir
+    try { const r = await fetch(`${p.db}/iqra_centres/${encodeURIComponent(p.cid)}/signaux/${encodeURIComponent(p.eid)}.json`, { cache: 'no-store' }); if (r.ok) { s = await r.json(); break; } } catch (e) { }
+    await new Promise(r => setTimeout(r, 1200));
+  }
+  if (s === null) return false;
   if (!s || !s.type) return false;
   const ouverts = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   if (ouverts.some(c => c.visibilityState === 'visible')) return true;     // IQRA est à l'écran : elle sonne elle-même
   if (s.type === 'appel') {
     const tag = 'iqra-appel-' + s.id, ouvertes = await self.registration.getNotifications({ tag });
     if (s.repondu || s.refuse) { ouvertes.forEach(n => n.close()); return true; }          // réponse (ou refus) sur un appareil
-    if (s.fini || s.manque || Date.now() - s.at > 60000) {                                 // l'appelant a raccroché : l'appareil arrête de sonner
+    if (s.fini || s.manque || Date.now() - s.at > 5 * 60000) {                             // l'appelant a raccroché : l'appareil arrête de sonner (horloges tolérées)
       if (Date.now() - s.at > 6 * 3600e3) { ouvertes.forEach(n => n.close()); return true; }
       await self.registration.showNotification(`📞 Appel manqué de ${s.de}`, { body: (s.media === 'video' ? 'Appel vidéo' : 'Appel audio') + (s.titre ? ' · ' + s.titre : ''), icon: 'icon-192.png', badge: 'icon-192.png', tag, renotify: false, silent: true, requireInteraction: false, data: { vue: p.eid === 'f' || String(p.eid).startsWith('p_') ? 'appels' : 'e_appeler' } });
       return true;
@@ -107,7 +112,45 @@ async function refuserDepuisNotification(d) {
     await fetch(`${base}/iqra_audio/${encodeURIComponent(d.cid)}/_appels/${encodeURIComponent(d.appel)}/refus/sw_${encodeURIComponent(d.cle)}.json`, { method: 'PUT', body: JSON.stringify({ cle: d.cle, le }) });
   } catch (e) { }
 }
-self.addEventListener('push', e => { e.waitUntil(signalRecu().then(vu => vu ? null : rappelsDus()).catch(() => rappelsDus())); });
+/* l'appel arrive DANS la notification (chiffré par le service « Rappels IQRA ») : le téléphone sonne aussitôt, sans lire la base */
+async function sonneriePush(d) {
+  const ouverts = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const c of ouverts) { try { c.postMessage({ appelPush: d }); } catch (e) { } }   // IQRA ouverte en arrière-plan : elle relit l'appel
+  const tag = 'iqra-appel-' + d.id, p = (await kv('appels_push')) || {}, cle = String(d.ident || '').split(':')[1] || p.cle || '';
+  if (d.t === 'test') return self.registration.showNotification('📞 Essai IQRA réussi', { body: 'Cet appareil sonnera pour les appels, même quand IQRA est fermée.', icon: 'icon-192.png', badge: 'icon-192.png', tag: 'iqra-essai', renotify: true, requireInteraction: true, silent: false, vibrate: [1000, 500, 1000, 500, 1000], data: { vue: 'appels' } });
+  if (d.t === 'fin') {
+    const l = await self.registration.getNotifications({ tag });
+    if (!l.length && ouverts.some(c => c.visibilityState === 'visible')) return;
+    return self.registration.showNotification(`📞 Appel manqué de ${d.de || 'IQRA'}`, { body: (d.media === 'video' ? 'Appel vidéo' : 'Appel audio') + (d.titre ? ' · ' + d.titre : ''), icon: 'icon-192.png', badge: 'icon-192.png', tag, renotify: false, silent: true, data: { vue: cle === 'f' || cle.startsWith('p_') ? 'appels' : 'e_appeler' } });
+  }
+  if (ouverts.some(c => c.visibilityState === 'visible')) return;   // IQRA est à l'écran : elle sonne elle-même
+  /* déjà décroché, refusé ou terminé ? (lecture rapide de la base, sans bloquer la sonnerie si le réseau tarde) */
+  if (p.db && d.cid && cle) {
+    try {
+      const ac = new AbortController(), t = setTimeout(() => ac.abort(), 2500);
+      const r = await fetch(`${p.db}/iqra_centres/${encodeURIComponent(d.cid)}/signaux/${encodeURIComponent(cle)}.json`, { cache: 'no-store', signal: ac.signal }); clearTimeout(t);
+      const s = r.ok ? await r.json() : null;
+      if (s && s.id === d.id && (s.repondu || s.refuse)) { (await self.registration.getNotifications({ tag })).forEach(n => n.close()); return self.registration.showNotification('IQRA', { body: 'Appel pris sur un autre appareil.', tag, silent: true, icon: 'icon-192.png' }); }
+      if (s && s.id === d.id && (s.fini || s.manque)) return self.registration.showNotification(`📞 Appel manqué de ${d.de || 'IQRA'}`, { body: d.titre || '', icon: 'icon-192.png', badge: 'icon-192.png', tag, silent: true, data: { vue: 'e_appeler' } });
+    } catch (e) { }
+  }
+  return self.registration.showNotification(`📞 ${d.de || 'IQRA'} vous appelle`, { body: (d.media === 'video' ? '🎥 Appel vidéo' : '🎧 Appel audio') + (d.titre ? ' · ' + d.titre : ''), icon: 'icon-192.png', badge: 'icon-192.png', tag, renotify: true, requireInteraction: true, silent: false,
+    vibrate: [1000, 500, 1000, 500, 1000, 500, 1000], actions: [{ action: 'repondre', title: '📞 Répondre' }, { action: 'refuser', title: '✕ Refuser' }], data: { appel: d.id, video: d.media === 'video', cid: d.cid, db: p.db, cle } });
+}
+self.addEventListener('push', e => {
+  let d = null; try { d = e.data ? e.data.json() : null; } catch (er) { d = null; }
+  if (d && d.t && d.id) { e.waitUntil(sonneriePush(d).catch(() => self.registration.showNotification('📞 Appel IQRA', { body: 'Touchez pour ouvrir IQRA.', icon: 'icon-192.png', tag: 'iqra-appel', requireInteraction: true }))); return; }
+  e.waitUntil(signalRecu().then(vu => vu ? null : rappelsDus()).catch(() => rappelsDus()));
+});
+/* le serveur de notifications a changé l'abonnement : l'appareil se réabonne seul et reste joignable */
+self.addEventListener('pushsubscriptionchange', e => {
+  e.waitUntil((async () => {
+    const ps = await kv('push_service'), ap = await kv('appels_push'); if (!ps || !ps.svc || !ps.cle) return;
+    const k = Uint8Array.from(atob(ps.cle.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - ps.cle.length % 4) % 4)), c => c.charCodeAt(0));
+    const sub = e.newSubscription || await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k });
+    if (ap && ap.cid && ap.cle) await fetch(ps.svc + '/joignable', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ abonnement: sub.toJSON(), ident: ap.cid + ':' + ap.cle }) });
+  })().catch(() => { }));
+});
 
 self.addEventListener('notificationclick', e => {
   e.notification.close(); const d = e.notification.data || {}, vue = d.vue, rappel = d.rappel, appel = d.appel;

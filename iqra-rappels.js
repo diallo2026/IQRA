@@ -25,7 +25,11 @@ async function preparer(env) {
     env.DB.prepare('CREATE INDEX IF NOT EXISTS abonnes_prochain ON abonnes(prochain)'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT)'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS appelables (endpoint TEXT PRIMARY KEY, ident TEXT NOT NULL, maj INTEGER)'),
-    env.DB.prepare('CREATE INDEX IF NOT EXISTS appelables_ident ON appelables(ident)')
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS appelables_ident ON appelables(ident)'),
+    /* nouvelle table (2026.12.20) : un appareil peut être joignable pour plusieurs comptes, avec les clés de chiffrement
+       de son abonnement, pour envoyer l'appel DANS la notification (le téléphone sonne sans rien télécharger d'abord) */
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS joignables (endpoint TEXT NOT NULL, ident TEXT NOT NULL, p256dh TEXT, auth TEXT, maj INTEGER, PRIMARY KEY (endpoint, ident))'),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS joignables_ident ON joignables(ident)')
   ]);
   basePrete = true;
 }
@@ -192,21 +196,56 @@ async function relaisFichier(req, url, cors) {
    /turn   : relais d'appels (TURN) de Cloudflare, pour les réseaux mobiles qui bloquent les appels directs.
              À activer une fois : Cloudflare → Realtime → TURN Server → Create, puis dans ce Worker :
              Settings → Variables and Secrets : TURN_KEY_ID et TURN_KEY_API_TOKEN (Secret). */
-async function sonner(env, idents) {
+const VERSION_SERVICE = '2026.12.20-2';
+const deB64u = t => Uint8Array.from(atob(String(t).replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - String(t).length % 4) % 4)), c => c.charCodeAt(0));
+const joindre = (...l) => { const n = l.reduce((a, x) => a + x.length, 0), o = new Uint8Array(n); let k = 0; for (const x of l) { o.set(x, k); k += x.length; } return o; };
+async function hkdf(sel, ikm, info, n) {
+  const k = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: sel, info }, k, n * 8));
+}
+/* chiffre le contenu d'une notification pour l'abonnement (p256dh, auth) de l'appareil — RFC 8291 / RFC 8188 */
+async function chiffrerPush(texte, p256dh, auth) {
+  const ua = deB64u(p256dh), secret = deB64u(auth), sel = crypto.getRandomValues(new Uint8Array(16));
+  const eph = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const asPub = new Uint8Array(await crypto.subtle.exportKey('raw', eph.publicKey));
+  const uaCle = await crypto.subtle.importKey('raw', ua, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const partage = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: uaCle }, eph.privateKey, 256));
+  const ikm = await hkdf(secret, partage, joindre(octets('WebPush: info\0'), ua, asPub), 32);
+  const cek = await hkdf(sel, ikm, octets('Content-Encoding: aes128gcm\0'), 16), nonce = await hkdf(sel, ikm, octets('Content-Encoding: nonce\0'), 12);
+  const cle = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt']);
+  const chiffre = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, cle, joindre(octets(texte), new Uint8Array([2]))));
+  const entete = new Uint8Array(21); entete.set(sel, 0); new DataView(entete.buffer).setUint32(16, 4096); entete[20] = 65;
+  return joindre(entete, asPub, chiffre);
+}
+/* fait sonner les appareils des personnes appelées. appel = { t: 'appel'|'fin'|'test', id, de, media, titre } : envoyé chiffré
+   dans la notification quand l'appareil a donné ses clés ; sinon signal vide (le téléphone lit l'appel dans la base). */
+async function sonner(env, idents, appel) {
   const l = Array.from(new Set((idents || []).map(String).filter(x => /^[\w-]{1,80}:[\w-]{1,80}$/.test(x)))).slice(0, 60);
-  if (!l.length) return 0;
-  const { results } = await env.DB.prepare(`SELECT endpoint FROM appelables WHERE ident IN (${l.map(() => '?').join(',')}) LIMIT 200`).bind(...l).all();
-  if (!results || !results.length) return 0;
+  const appareils = Object.fromEntries(l.map(x => [x, 0])), statuts = [];
+  if (!l.length) return { envoyes: 0, appareils, statuts };
+  const q = l.map(() => '?').join(',');
+  const a = (await env.DB.prepare(`SELECT endpoint, ident, p256dh, auth FROM joignables WHERE ident IN (${q}) LIMIT 200`).bind(...l).all()).results || [];
+  const b = (await env.DB.prepare(`SELECT endpoint, ident FROM appelables WHERE ident IN (${q}) LIMIT 200`).bind(...l).all()).results || [];
+  const vus = new Set(a.map(x => x.endpoint + '|' + x.ident)), cibles = a.concat(b.filter(x => !vus.has(x.endpoint + '|' + x.ident)));
+  const parAppareil = new Map(); for (const c of cibles) if (!parAppareil.has(c.endpoint + '|' + c.ident)) parAppareil.set(c.endpoint + '|' + c.ident, c);
   const cles = await clesVapid(env), cache = {}, sup = []; let n = 0;
-  for (const r of results) {
+  for (const c of parAppareil.values()) {
+    appareils[c.ident] = (appareils[c.ident] || 0) + 1;
     try {
-      const t = await jeton(env, cles, new URL(r.endpoint).origin, cache);
-      const rep = await fetch(r.endpoint, { method: 'POST', headers: { TTL: '60', Urgency: 'high', Topic: 'iqraappel', Authorization: `vapid t=${t}, k=${cles.pub}` }, body: '' });   // Topic : un appareil hors ligne ne reçoit que le dernier signal
-      if (rep.status === 404 || rep.status === 410) sup.push(env.DB.prepare('DELETE FROM appelables WHERE endpoint = ?').bind(r.endpoint)); else if (rep.ok) n++;
-    } catch (e) { }
+      const t = await jeton(env, cles, new URL(c.endpoint).origin, cache);
+      const h = { TTL: appel && appel.t === 'fin' ? '600' : '60', Urgency: 'high', Topic: 'iqraappel', Authorization: `vapid t=${t}, k=${cles.pub}` };
+      let corps = '';
+      if (appel && c.p256dh && c.auth) { corps = await chiffrerPush(JSON.stringify(Object.assign({}, appel, { ident: c.ident })), c.p256dh, c.auth); h['Content-Encoding'] = 'aes128gcm'; h['Content-Type'] = 'application/octet-stream'; }
+      const rep = await fetch(c.endpoint, { method: 'POST', headers: h, body: corps });
+      statuts.push(rep.status);
+      if (rep.status === 404 || rep.status === 410 || rep.status === 403) {   // abonnement expiré, ou créé avec d'anciennes clés : l'appareil se réinscrit à sa prochaine ouverture
+        sup.push(env.DB.prepare('DELETE FROM appelables WHERE endpoint = ?').bind(c.endpoint), env.DB.prepare('DELETE FROM joignables WHERE endpoint = ?').bind(c.endpoint));
+        appareils[c.ident]--;
+      } else if (rep.ok) n++;
+    } catch (e) { statuts.push(0); }
   }
   if (sup.length) await env.DB.batch(sup);
-  return n;
+  return { envoyes: n, appareils, statuts };
 }
 async function relaisAppels(env) {
   if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return { iceServers: [] };
@@ -387,7 +426,7 @@ export default {
     if (req.method === 'POST' && url.pathname === '/turn') { try { return json(await relaisAppels(env)); } catch (e) { return json({ iceServers: [] }); } }
     try {
       await preparer(env);
-      if (url.pathname === '/' || url.pathname === '') return json({ service: 'Rappels IQRA', ok: true, abonnes: (await env.DB.prepare('SELECT COUNT(*) AS n FROM abonnes').first()).n });
+      if (url.pathname === '/' || url.pathname === '') return json({ service: 'Rappels IQRA', version: VERSION_SERVICE, ok: true, abonnes: (await env.DB.prepare('SELECT COUNT(*) AS n FROM abonnes').first()).n });
       if (url.pathname === '/cle') return json({ cle: (await clesVapid(env)).pub });
       if (req.method === 'POST' && url.pathname === '/composer') { const r = await composer(req, env); return json(r, r.erreur ? 502 : 200); }
       if (req.method === 'POST' && url.pathname === '/traduire') { const r = await traduire(req, env); return json(r, r.erreur ? 502 : 200); }
@@ -397,23 +436,37 @@ export default {
         const quand = Array.from(new Set((Array.isArray(d.quand) ? d.quand : []).map(Number).filter(t => Number.isFinite(t) && t > now - 60000 && t < now + 16 * 864e5))).sort((a, b) => a - b).slice(0, 300);
         await env.DB.prepare('INSERT INTO abonnes (endpoint, quand, prochain, maj) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(endpoint) DO UPDATE SET quand = ?2, prochain = ?3, maj = ?4')
           .bind(ab.endpoint, JSON.stringify(quand), quand.length ? quand[0] : null, now).run();
-        const ident = String(d.ident || '');   // élève joignable pour les appels : « centre:élève »
-        if (/^[\w-]{1,80}:[\w-]{1,80}$/.test(ident)) await env.DB.prepare('INSERT OR REPLACE INTO appelables (endpoint, ident, maj) VALUES (?, ?, ?)').bind(ab.endpoint, ident, now).run();
-        else await env.DB.prepare('DELETE FROM appelables WHERE endpoint = ?').bind(ab.endpoint).run();
+        const ident = String(d.ident || '');   // personne joignable pour les appels : « centre:clé »
+        if (/^[\w-]{1,80}:[\w-]{1,80}$/.test(ident)) await env.DB.batch([env.DB.prepare('INSERT OR REPLACE INTO appelables (endpoint, ident, maj) VALUES (?, ?, ?)').bind(ab.endpoint, ident, now),
+          env.DB.prepare('INSERT OR REPLACE INTO joignables (endpoint, ident, p256dh, auth, maj) VALUES (?, ?, ?, ?, ?)').bind(ab.endpoint, ident, (ab.keys || {}).p256dh || null, (ab.keys || {}).auth || null, now)]);
         return json({ ok: true, rappels: quand.length });
       }
       if (req.method === 'POST' && url.pathname === '/joignable') {   // appareil joignable pour les appels (élève ou personnel), sans toucher aux rappels
         const d = await req.json(), ab = d.abonnement || {}, ident = String(d.ident || '');
         if (!adresseValide(ab.endpoint) || !/^[\w-]{1,80}:[\w-]{1,80}$/.test(ident)) return json({ erreur: 'abonnement invalide' }, 400);
-        await env.DB.prepare('INSERT OR REPLACE INTO appelables (endpoint, ident, maj) VALUES (?, ?, ?)').bind(ab.endpoint, ident, Date.now()).run();
-        return json({ ok: true });
+        await env.DB.batch([env.DB.prepare('INSERT OR REPLACE INTO appelables (endpoint, ident, maj) VALUES (?, ?, ?)').bind(ab.endpoint, ident, Date.now()),
+          env.DB.prepare('INSERT OR REPLACE INTO joignables (endpoint, ident, p256dh, auth, maj) VALUES (?, ?, ?, ?, ?)').bind(ab.endpoint, ident, (ab.keys || {}).p256dh || null, (ab.keys || {}).auth || null, Date.now())]);
+        return json({ ok: true, version: VERSION_SERVICE });
       }
       if (req.method === 'POST' && url.pathname === '/desabonner') {
         const d = await req.json();
-        if (adresseValide(d.endpoint)) await env.DB.batch([env.DB.prepare('DELETE FROM abonnes WHERE endpoint = ?').bind(d.endpoint), env.DB.prepare('DELETE FROM appelables WHERE endpoint = ?').bind(d.endpoint)]);
+        const id2 = String(d.ident || '');   // déconnexion d'un compte : seul ce compte n'est plus joignable sur cet appareil
+        if (adresseValide(d.endpoint)) await env.DB.batch(/^[\w-]{1,80}:[\w-]{1,80}$/.test(id2)
+          ? [env.DB.prepare('DELETE FROM abonnes WHERE endpoint = ?').bind(d.endpoint), env.DB.prepare('DELETE FROM appelables WHERE endpoint = ? AND ident = ?').bind(d.endpoint, id2), env.DB.prepare('DELETE FROM joignables WHERE endpoint = ? AND ident = ?').bind(d.endpoint, id2)]
+          : [env.DB.prepare('DELETE FROM abonnes WHERE endpoint = ?').bind(d.endpoint), env.DB.prepare('DELETE FROM appelables WHERE endpoint = ?').bind(d.endpoint), env.DB.prepare('DELETE FROM joignables WHERE endpoint = ?').bind(d.endpoint)]);
         return json({ ok: true });
       }
-      if (req.method === 'POST' && url.pathname === '/sonner') { const d = await req.json(); return json({ ok: true, envoyes: await sonner(env, d.idents) }); }
+      if (req.method === 'POST' && url.pathname === '/sonner') {
+        const d = await req.json(), appel = d.appel && typeof d.appel === 'object' ? Object.fromEntries(Object.entries(d.appel).filter(([k]) => /^(t|id|de|media|titre|cid|at)$/.test(k)).map(([k, v]) => [k, String(v).slice(0, 120)])) : null;
+        const delai = Math.max(0, Math.min(20, +d.delai || 0));
+        if (delai) {   // essai : l'appareil sonne dans quelques secondes (le temps de fermer IQRA)
+          const ids = Array.from(new Set((d.idents || []).map(String))).filter(x => /^[\w-]{1,80}:[\w-]{1,80}$/.test(x)).slice(0, 5);
+          const n = ids.length ? ((await env.DB.prepare(`SELECT COUNT(*) AS n FROM (SELECT endpoint FROM joignables WHERE ident IN (${ids.map(() => '?').join(',')}) UNION SELECT endpoint FROM appelables WHERE ident IN (${ids.map(() => '?').join(',')}))`).bind(...ids, ...ids).first()) || {}).n || 0 : 0;
+          ctx.waitUntil(new Promise(r => setTimeout(r, delai * 1000)).then(() => sonner(env, ids, appel)).catch(() => { }));
+          return json({ ok: true, version: VERSION_SERVICE, appareils: n, differe: delai });
+        }
+        return json(Object.assign({ ok: true, version: VERSION_SERVICE }, await sonner(env, d.idents, appel)));
+      }
       return json({ erreur: 'introuvable' }, 404);
     } catch (e) {
       return json({ erreur: e.message === 'BASE' ? 'Base D1 non reliée : ajoutez la liaison « DB » dans les réglages du Worker.' : 'Service momentanément indisponible.' }, 500);
