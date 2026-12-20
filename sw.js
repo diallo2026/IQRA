@@ -1,5 +1,5 @@
 /* IQRA — service worker. Incrémenter CACHE_VERSION à chaque livraison. */
-const CACHE_VERSION = 'iqra-v19-20261219';
+const CACHE_VERSION = 'iqra-v20-20261220';
 const CACHE_EXT = 'iqra-ext-v1';                         // bibliothèques Firebase et polices : gardées hors connexion
 const COQUILLE = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon-maskable-192.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'favicon.png'];
 // Messages vocaux des rappels (voix off naturelle) : disponibles même sans Internet
@@ -47,6 +47,7 @@ async function rappelsDus() {
   const now = Date.now(), plan = await kv('rappels_push'), vus = (await kv('rappels_vus')) || [];
   const dus = ((plan && plan.evts) || []).filter(x => x.at <= now + 35000 && x.at >= now - 20 * 60000 && !vus.includes(x.id + '@' + x.at));
   const ouverts = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const c of ouverts) { try { c.postMessage({ verifierRappels: true }); } catch (e) { } }   // IQRA ouverte (même en arrière-plan) exécute aussitôt ses rappels
   const visible = ouverts.some(c => c.visibilityState === 'visible');
   if (visible && dus.length) {               // IQRA est à l'écran : elle affiche et dit elle-même le rappel
     await kv('rappels_vus', vus.concat(dus.map(x => x.id + '@' + x.at)).slice(-300)); return;
@@ -63,7 +64,8 @@ async function rappelsDus() {
 /* Appel ou leçon vocale qui arrive : le service envoie un signal vide ; on lit ici le signal de l'élève
    dans la base (iqra_centres/<centre>/signaux/<élève>), puis on montre la sonnerie ou la nouvelle leçon. */
 async function signalRecu() {
-  const p = await kv('rappels_push'); if (!p || !p.db || !p.cid || !p.eid) return false;
+  let p = await kv('rappels_push'); if (!p || !p.db || !p.cid || !p.eid) { const a = await kv('appels_push'); p = a && a.db && a.cid && a.cle ? { db: a.db, cid: a.cid, eid: a.cle } : null; }
+  if (!p) return false;
   let s = null; try { const r = await fetch(`${p.db}/iqra_centres/${encodeURIComponent(p.cid)}/signaux/${encodeURIComponent(p.eid)}.json`, { cache: 'no-store' }); if (r.ok) s = await r.json(); } catch (e) { return false; }
   if (!s || !s.type) return false;
   const ouverts = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

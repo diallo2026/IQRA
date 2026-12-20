@@ -1,4 +1,4 @@
-IQRA — Apprendre le Coran en Ligne (version 2026.12.19-4)
+IQRA — Apprendre le Coran en Ligne (version 2026.12.19-5)
 ==========================================================
 
 Base de données : Firebase Realtime Database, projet « iqra-f7c12 »
@@ -400,4 +400,76 @@ textes (textes des élèves), attestations, formations/ecritures (lettres du Kor
      et code QR de vérification (« ✅ Document authentique »).
    - L'élève les retrouve dans « Mes formations » → « Mes attestations » et peut les imprimer.
 10. À déposer sur GitHub : index.html et sw.js (les autres fichiers ne changent pas).
+
+NOUVEAUTÉS DE LA VERSION 2026.12.19-5
+-------------------------------------
+1. Poésie — objectif en vers, jour par jour
+   - Pour chaque jour de la semaine (lundi… dimanche), on choisit combien de vers écrire, ou « repos ».
+   - Le fondateur fixe l'objectif par défaut (onglet Accès) et, s'il le veut, celui de chaque personne
+     (bouton 🎯 dans la liste des personnes autorisées). S'il ne l'impose pas, la personne choisit
+     elle-même ses jours dans « Mon dîwân » → « Mon objectif ».
+   - Le dîwân affiche « Vers aujourd'hui x / n » et « Vers cette semaine ».
+   - Les anciens objectifs (vers par semaine) sont convertis à l'affichage, rien n'est effacé.
+2. Élèves gracié(e)s (gratuits)
+   - Fondateur : Paiements → Dettes, ou fiche de paiement de l'élève → « 🎁 Gracier » : à partir de
+     ce mois, du mois prochain, ou depuis l'inscription (la dette est alors effacée), avec un motif.
+   - Un élève gracié n'est ni facturé ni bloqué ; ses formations sont libres. Badge « 🎁 Gracié »,
+     filtre « Graciés (gratuits) » dans la liste des élèves.
+   - « 💳 Remettre payant » : la période de grâce reste gratuite, la facturation reprend ensuite.
+   - Enregistré dans regles/gracies et regles/pausesGrace (nouveaux nœuds, rien d'existant modifié).
+3. Appels et rappels quand l'appareil est en ligne
+   - Chaque appareil (élève, professeur, fondateur) s'inscrit comme « joignable » : l'appel sonne
+     dès qu'il est en ligne, même si IQRA est en arrière-plan (notification), à condition d'avoir
+     autorisé les notifications (bouton « 🔔 Autoriser » proposé dans « Appeler » et « Appels »).
+   - Au retour de la connexion, les rappels du « Compagnon » en attente sont exécutés.
+4. Caméra avant / arrière : le bouton 🔄 de l'appel ouvre vraiment l'autre caméra (la caméra d'avant
+   est coupée d'abord, ce que la plupart des téléphones exigent) ; l'image de la caméra arrière n'est
+   plus inversée. Sur un appareil à une seule caméra, un message le dit.
+5. Sonnerie : un nachid arabe à voix seule, sans instrument ni percussion (16 s, en boucle).
+   Le fondateur peut la remplacer par son propre enregistrement (Appels → « Sonnerie des appels »,
+   fichier audio de 1 Mo au plus) et l'écouter avant.
+6. Les élèves appellent le personnel : menu « 📞 Appeler mon professeur » : d'abord le professeur
+   auquel l'élève est attribué ; s'il refuse ou ne répond pas en 40 s, IQRA propose le fondateur.
+   Appel audio ou vidéo. L'élève ne charge que le nom et la photo de son professeur.
+7. Écoute des cours des formations plus fluide
+   - La leçon démarre en lecture continue ; elle est gardée sur le téléphone pendant l'écoute
+     (les 8 dernières leçons) : la reprise et la réécoute se font sans réseau.
+   - Si le réseau coupe, IQRA bascule tout seul sur la copie locale ou le relais du service.
+   - La leçon suivante est préparée en avance (à 60 % de l'écoute), sauf en mode « économie de données ».
+8. Lecture des vers sans la voix du téléphone : « 🔊 Lire » utilise d'abord la voix arabe du service
+   IQRA (fichier audio), puis, s'il n'est pas joignable, la voix du téléphone. Choix dans les réglages
+   de la voix (« Voix du service IQRA » ou « Voix du téléphone »). Les lectures sont gardées sur
+   l'appareil.
+9. Traduction des vers (bouton 🔤 à côté de 🔊)
+   - Mot à mot en français, traduction du vers, sens du vers (français et arabe), mots difficiles.
+   - Les 33 vers de la bibliothèque sont traduits dans IQRA ; les autres vers (ceux des élèves,
+     les clés des mètres) sont traduits par le service IQRA et gardés.
+10. Dictée d'un vers : « 🎤 Dicter un vers » dans l'atelier : l'élève récite, le vers s'écrit tout seul.
+    Avec la reconnaissance vocale du téléphone si elle existe, sinon par le service IQRA.
+11. Atelier de poésie : le personnel ne le voit pas, sauf autorisation du fondateur (comme les élèves).
+12. Formations — choix du savant
+    - Fondateur : Formations → Livres → ⭐ : le savant proposé par défaut pour ce livre et cette langue.
+    - Élève : dans la leçon, « 🎙️ Le savant qui m'explique ce livre » (tous les savants qui ont
+      expliqué ce livre, par langue) ; et « Entendre aussi cette leçon expliquée par… » pour écouter
+      la même leçon par un autre savant, sans changer son choix.
+13. Leçon suivante dès la validation : quand le professeur valide une restitution, la leçon suivante
+    est créée tout de suite (sans attendre le lendemain), l'élève est prévenu et peut la réciter le
+    jour même, même hors des jours de restitution. Réglage : Paramètres → « Donner la leçon suivante
+    dès qu'une restitution est validée » (coché par défaut).
+14. Clavier des langues partout : en touchant n'importe quel champ de texte de l'application, la
+    pastille ⌨️ apparaît en bas à droite : arabe, Adlam, N'Ko, Koré Sébèli, poular, malinké/soussou.
+    Le clavier s'ouvre en bas de l'écran ; ✕ pour le fermer.
+15. À déposer sur GitHub : index.html et sw.js (les autres fichiers ne changent pas).
+
+SERVICE « RAPPELS IQRA » (Cloudflare) — MISE À JOUR NÉCESSAIRE
+   1. Cloudflare → Workers → iqra-rappels → « Modifier le code » : remplacez tout par le nouveau
+      fichier iqra-rappels.js, puis « Déployer ». La base D1 (DB) et le déclencheur restent les mêmes ;
+      les nouvelles tables (appelables, traductions) se créent seules.
+   2. Pour la traduction mot à mot des vers des élèves et la dictée (recommandé, gratuit dans la
+      limite quotidienne de Cloudflare) : Paramètres du Worker → Liaisons → « Ajouter » →
+      « Workers AI », nom de la variable : AI. Sans cette liaison, la traduction passe par Google
+      Traduction (moins précise) et la dictée ne marche qu'avec la reconnaissance vocale du téléphone.
+   3. Voix naturelle (facultatif) : variable secrète TTS_GOOGLE_KEY = clé Google Cloud Text-to-Speech
+      (et TTS_VOIX, par défaut ar-XA-Wavenet-B). Sans clé, la voix de Google Traduction est utilisée.
+   Rien n'est à déposer sur GitHub pour le service.
 

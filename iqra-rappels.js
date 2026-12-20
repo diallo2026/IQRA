@@ -218,6 +218,89 @@ async function relaisAppels(env) {
   return { iceServers: [] };
 }
 
+/* ---------- voix arabe, traduction des vers, dictée (atelier de poésie, invocations) ----------
+   /voix?t=…&l=ar   : lit un texte (mp3). Google Cloud Text-to-Speech si la clé TTS_GOOGLE_KEY est fournie
+                      (voix TTS_VOIX, par défaut ar-XA-Wavenet-B), sinon la voix de Google Traduction.
+                      Chaque texte lu est gardé 30 jours dans le cache de Cloudflare.
+   /traduire        : traduction mot à mot + traduction + sens d'un vers (Workers AI, liaison « AI »),
+                      sinon Google Traduction ; gardée dans la base (table traductions).
+   /dictee          : écrit le vers récité (Workers AI : Whisper). */
+function morceauxTexte(t, max = 180) {
+  const mots = t.split(/\s+/).filter(Boolean), l = []; let c = '';
+  for (const m of mots) { if ((c + ' ' + m).trim().length > max) { if (c) l.push(c); c = m; } else c = (c + ' ' + m).trim(); }
+  if (c) l.push(c); return l;
+}
+async function voix(url, env, ctx, cors) {
+  const t = (url.searchParams.get('t') || '').trim().slice(0, 600), l = (url.searchParams.get('l') || 'ar').replace(/[^a-zA-Z-]/g, '').slice(0, 8) || 'ar';
+  if (!t) return new Response('texte vide', { status: 400, headers: cors });
+  const cleCache = new Request('https://voix.iqra.local/' + l + '/' + encodeURIComponent(t) + '/' + (env.TTS_GOOGLE_KEY ? 'g' : 'w'));
+  const cache = caches.default, deja = await cache.match(cleCache);
+  const repondre = r => new Response(r.body, { headers: { ...cors, 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=2592000' } });
+  if (deja) return repondre(deja);
+  let mp3 = null;
+  if (env.TTS_GOOGLE_KEY) {
+    try {
+      const g = await fetch('https://texttospeech.googleapis.com/v1/text:synthesize?key=' + env.TTS_GOOGLE_KEY, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input: { text: t }, voice: { languageCode: l === 'ar' ? 'ar-XA' : l, name: l === 'ar' ? (env.TTS_VOIX || 'ar-XA-Wavenet-B') : undefined }, audioConfig: { audioEncoding: 'MP3', speakingRate: 0.9 } }) });
+      if (g.ok) { const j = await g.json(); mp3 = Uint8Array.from(atob(j.audioContent), c => c.charCodeAt(0)); }
+    } catch (e) { }
+  }
+  if (!mp3) {
+    const parts = [];
+    for (const m of morceauxTexte(t)) {
+      const r = await fetch(`https://translate.google.com/translate_tts?ie=UTF-8&tl=${l}&client=tw-ob&q=${encodeURIComponent(m)}`, { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36', Referer: 'https://translate.google.com/' } });
+      if (!r.ok) return new Response('voix indisponible', { status: 502, headers: cors });
+      parts.push(new Uint8Array(await r.arrayBuffer()));
+    }
+    const n = parts.reduce((x, p) => x + p.length, 0); mp3 = new Uint8Array(n); let o = 0; for (const p of parts) { mp3.set(p, o); o += p.length; }
+  }
+  const rep = new Response(mp3, { headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=2592000' } });
+  ctx.waitUntil(cache.put(cleCache, rep.clone()));
+  return repondre(rep);
+}
+async function gtx(q, de, vers) {
+  const r = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${de}&tl=${vers}&dt=t&q=${encodeURIComponent(q)}`);
+  if (!r.ok) return ''; const j = await r.json(); return (j[0] || []).map(x => x[0]).join('');
+}
+async function traduire(req, env) {
+  const d = await req.json(), t = String(d.t || '').trim().slice(0, 400), de = 'ar', vers = /^(fr|en)$/.test(d.vers) ? d.vers : 'fr';
+  if (!t) return { erreur: 'texte vide' };
+  const cle = vers + ':' + t.replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/\s+/g, ' ');
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS traductions (cle TEXT PRIMARY KEY, json TEXT NOT NULL, maj INTEGER)').run();
+  const deja = await env.DB.prepare('SELECT json FROM traductions WHERE cle = ?').bind(cle).first();
+  if (deja) return JSON.parse(deja.json);
+  const mots = t.replace(/\*/g, ' ').split(/\s+/).filter(Boolean);
+  let res = null;
+  if (env.AI) {
+    try {
+      const q = `Vers de poésie arabe classique : « ${t} » (les deux hémistiches sont séparés par *).
+Réponds UNIQUEMENT avec un objet JSON, sans texte autour : {"mots":[["mot arabe","traduction française du mot dans ce vers"]], "traduction":"traduction française fidèle du vers", "sens":"explication simple du sens du vers en français, 2 phrases au plus"}.
+Mets dans "mots" chacun de ces ${mots.length} mots, dans cet ordre exact, sans en ajouter ni en retirer : ${mots.join(' | ')}`;
+      const r = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { messages: [{ role: 'system', content: 'Tu es un professeur de langue et de poésie arabes qui enseigne en français à des élèves africains. Tu réponds en JSON valide.' }, { role: 'user', content: q }], max_tokens: 1200, temperature: 0.2 });
+      const txt = String((r && (r.response || r.result || '')) || ''), a = txt.indexOf('{'), b = txt.lastIndexOf('}');
+      const o = JSON.parse(txt.slice(a, b + 1));
+      if (o && Array.isArray(o.mots) && o.mots.length) res = { mots: o.mots.slice(0, 40).map(x => [String(x[0] || ''), String(x[1] || '')]), traduction: String(o.traduction || ''), sens: String(o.sens || ''), par: 'ia' };
+    } catch (e) { }
+  }
+  if (!res) {
+    try {
+      const [tr, ...ms] = await Promise.all([gtx(t.replace(/\*/g, '،'), de, vers)].concat(mots.map(m => gtx(m, de, vers))));
+      res = { mots: mots.map((m, i) => [m, ms[i] || '']), traduction: tr, sens: '', par: 'google' };
+    } catch (e) { return { erreur: 'traduction indisponible' }; }
+  }
+  await env.DB.prepare('INSERT OR REPLACE INTO traductions (cle, json, maj) VALUES (?, ?, ?)').bind(cle, JSON.stringify(res), Date.now()).run();
+  return res;
+}
+async function dictee(req, env, url) {
+  if (!env.AI) return { erreur: 'Dictée non installée (liaison Workers AI « AI »).' };
+  const buf = await req.arrayBuffer(); if (!buf.byteLength || buf.byteLength > 6 * 1024 * 1024) return { erreur: 'audio invalide' };
+  const langue = (url.searchParams.get('l') || 'ar').slice(0, 5);
+  let s = ''; const o = new Uint8Array(buf); for (let i = 0; i < o.length; i += 0x8000) s += String.fromCharCode.apply(null, o.subarray(i, i + 0x8000));
+  try { const r = await env.AI.run('@cf/openai/whisper-large-v3-turbo', { audio: btoa(s), language: langue }); if (r && r.text) return { texte: String(r.text).trim() }; } catch (e) { }
+  try { const r = await env.AI.run('@cf/openai/whisper', { audio: [...o] }); if (r && r.text) return { texte: String(r.text).trim() }; } catch (e) { }
+  return { erreur: 'dictée impossible' };
+}
+
 function entetes(req) {
   const o = req.headers.get('Origin') || '';
   const ok = ORIGINES.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
@@ -233,11 +316,14 @@ export default {
     /* cours des savants : n'utilisent pas la base des rappels */
     if (req.method === 'GET' && url.pathname === '/source') return reponseSource(req, url, cors, ctx);
     if (req.method === 'GET' && url.pathname === '/fichier') { try { return await relaisFichier(req, url, cors); } catch (e) { return new Response('fichier indisponible', { status: 502, headers: cors }); } }
+    if (req.method === 'GET' && url.pathname === '/voix') { try { return await voix(url, env, ctx, cors); } catch (e) { return new Response('voix indisponible', { status: 502, headers: cors }); } }
+    if (req.method === 'POST' && url.pathname === '/dictee') { try { return json(await dictee(req, env, url)); } catch (e) { return json({ erreur: 'dictée impossible' }, 502); } }
     if (req.method === 'POST' && url.pathname === '/turn') { try { return json(await relaisAppels(env)); } catch (e) { return json({ iceServers: [] }); } }
     try {
       await preparer(env);
       if (url.pathname === '/' || url.pathname === '') return json({ service: 'Rappels IQRA', ok: true, abonnes: (await env.DB.prepare('SELECT COUNT(*) AS n FROM abonnes').first()).n });
       if (url.pathname === '/cle') return json({ cle: (await clesVapid(env)).pub });
+      if (req.method === 'POST' && url.pathname === '/traduire') { const r = await traduire(req, env); return json(r, r.erreur ? 502 : 200); }
       if (req.method === 'POST' && url.pathname === '/abonner') {
         const d = await req.json(), ab = d.abonnement || {}, now = Date.now();
         if (!adresseValide(ab.endpoint)) return json({ erreur: 'abonnement invalide' }, 400);
@@ -248,6 +334,12 @@ export default {
         if (/^[\w-]{1,80}:[\w-]{1,80}$/.test(ident)) await env.DB.prepare('INSERT OR REPLACE INTO appelables (endpoint, ident, maj) VALUES (?, ?, ?)').bind(ab.endpoint, ident, now).run();
         else await env.DB.prepare('DELETE FROM appelables WHERE endpoint = ?').bind(ab.endpoint).run();
         return json({ ok: true, rappels: quand.length });
+      }
+      if (req.method === 'POST' && url.pathname === '/joignable') {   // appareil joignable pour les appels (élève ou personnel), sans toucher aux rappels
+        const d = await req.json(), ab = d.abonnement || {}, ident = String(d.ident || '');
+        if (!adresseValide(ab.endpoint) || !/^[\w-]{1,80}:[\w-]{1,80}$/.test(ident)) return json({ erreur: 'abonnement invalide' }, 400);
+        await env.DB.prepare('INSERT OR REPLACE INTO appelables (endpoint, ident, maj) VALUES (?, ?, ?)').bind(ab.endpoint, ident, Date.now()).run();
+        return json({ ok: true });
       }
       if (req.method === 'POST' && url.pathname === '/desabonner') {
         const d = await req.json();
