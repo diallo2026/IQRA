@@ -1,5 +1,5 @@
 /* IQRA — service worker. Incrémenter CACHE_VERSION à chaque livraison. */
-const CACHE_VERSION = 'iqra-v20-20261220';
+const CACHE_VERSION = 'iqra-v21-20261220';
 const CACHE_EXT = 'iqra-ext-v1';                         // bibliothèques Firebase et polices : gardées hors connexion
 const COQUILLE = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon-maskable-192.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'favicon.png'];
 // Messages vocaux des rappels (voix off naturelle) : disponibles même sans Internet
@@ -57,7 +57,8 @@ async function rappelsDus() {
     return self.registration.showNotification('IQRA', { body: 'Vous avez un rappel : ouvrez IQRA.', icon: 'icon-192.png', tag: 'iqra-rappel', data: {} });
   }
   for (const x of dus.slice(0, 3)) {
-    await self.registration.showNotification(x.titre, { body: x.texte, icon: 'icon-192.png', badge: 'icon-192.png', tag: x.id + '@' + x.at, renotify: true, requireInteraction: true, silent: false, vibrate: [400, 200, 400, 200, 800], data: { vue: x.vue, rappel: x } });
+    const ecoute = x.type === 'adhkar' || x.type === 'revision';   // invocations, leçon : « Écouter » ouvre IQRA et lance la lecture
+    await self.registration.showNotification(x.titre, { body: x.texte, icon: 'icon-192.png', badge: 'icon-192.png', tag: x.id + '@' + x.at, renotify: true, requireInteraction: true, silent: false, vibrate: [600, 300, 600, 300, 600, 300, 1200], actions: ecoute ? [{ action: 'ecouter', title: '▶️ Écouter' }] : [], data: { vue: x.vue, rappel: x } });
   }
   await kv('rappels_vus', vus.concat(dus.map(x => x.id + '@' + x.at)).slice(-300));
 }
@@ -70,8 +71,17 @@ async function signalRecu() {
   if (!s || !s.type) return false;
   const ouverts = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   if (ouverts.some(c => c.visibilityState === 'visible')) return true;     // IQRA est à l'écran : elle sonne elle-même
-  if (s.type === 'appel' && !s.repondu && !s.refuse && !s.fini && Date.now() - s.at < 90000) {
-    await self.registration.showNotification(`📞 ${s.de} vous appelle`, { body: (s.media === 'video' ? 'Appel vidéo' : 'Appel audio') + (s.titre ? ' · ' + s.titre : '') + ' — touchez pour répondre', icon: 'icon-192.png', badge: 'icon-192.png', tag: 'iqra-appel', renotify: true, requireInteraction: true, vibrate: [800, 400, 800, 400, 800, 400, 800, 400, 800], data: { appel: s.id } });
+  if (s.type === 'appel') {
+    const tag = 'iqra-appel-' + s.id, ouvertes = await self.registration.getNotifications({ tag });
+    if (s.repondu || s.refuse) { ouvertes.forEach(n => n.close()); return true; }          // réponse (ou refus) sur un appareil
+    if (s.fini || s.manque || Date.now() - s.at > 60000) {                                 // l'appelant a raccroché : l'appareil arrête de sonner
+      if (Date.now() - s.at > 6 * 3600e3) { ouvertes.forEach(n => n.close()); return true; }
+      await self.registration.showNotification(`📞 Appel manqué de ${s.de}`, { body: (s.media === 'video' ? 'Appel vidéo' : 'Appel audio') + (s.titre ? ' · ' + s.titre : ''), icon: 'icon-192.png', badge: 'icon-192.png', tag, renotify: false, silent: true, requireInteraction: false, data: { vue: p.eid === 'f' || String(p.eid).startsWith('p_') ? 'appels' : 'e_appeler' } });
+      return true;
+    }
+    /* il sonne : chaque nouveau signal du service (toutes les 6 s) refait sonner et vibrer, comme WhatsApp */
+    await self.registration.showNotification(`📞 ${s.de} vous appelle`, { body: (s.media === 'video' ? '🎥 Appel vidéo' : '🎧 Appel audio') + (s.titre ? ' · ' + s.titre : ''), icon: 'icon-192.png', badge: 'icon-192.png', tag, renotify: true, requireInteraction: true, silent: false,
+      vibrate: [1000, 500, 1000, 500, 1000, 500, 1000], actions: [{ action: 'repondre', title: '📞 Répondre' }, { action: 'refuser', title: '✕ Refuser' }], data: { appel: s.id, video: s.media === 'video', cid: p.cid, db: p.db, cle: p.eid } });
     return true;
   }
   if (s.type === 'message' && Date.now() - s.at < 24 * 3600e3) {
@@ -84,13 +94,28 @@ async function signalRecu() {
   }
   return false;
 }
+self.addEventListener('message', e => {
+  const id = e.data && e.data.fermerAppel; if (id === undefined) return;
+  e.waitUntil(self.registration.getNotifications().then(l => l.filter(n => n.tag && n.tag.startsWith('iqra-appel-') && (!id || n.tag === 'iqra-appel-' + id) && n.data && n.data.appel).forEach(n => n.close())));
+});
+/* « Refuser » depuis la notification : écrit le refus dans la base sans ouvrir IQRA */
+async function refuserDepuisNotification(d) {
+  if (!d || !d.db || !d.cid || !d.appel) return;
+  const base = d.db.replace(/\/+$/, ''), le = new Date().toISOString();
+  try {
+    await fetch(`${base}/iqra_centres/${encodeURIComponent(d.cid)}/signaux/${encodeURIComponent(d.cle)}.json`, { method: 'PATCH', body: JSON.stringify({ refuse: true }) });
+    await fetch(`${base}/iqra_audio/${encodeURIComponent(d.cid)}/_appels/${encodeURIComponent(d.appel)}/refus/sw_${encodeURIComponent(d.cle)}.json`, { method: 'PUT', body: JSON.stringify({ cle: d.cle, le }) });
+  } catch (e) { }
+}
 self.addEventListener('push', e => { e.waitUntil(signalRecu().then(vu => vu ? null : rappelsDus()).catch(() => rappelsDus())); });
 
 self.addEventListener('notificationclick', e => {
   e.notification.close(); const d = e.notification.data || {}, vue = d.vue, rappel = d.rappel, appel = d.appel;
+  if (e.action === 'refuser' && appel) { e.waitUntil(refuserDepuisNotification(d)); return; }
+  const video = !!(appel && d.video && e.action !== 'audio');
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => {
     const c = l.find(x => 'focus' in x);
-    if (c) { c.focus(); c.postMessage(appel ? { appel } : rappel ? { rappel } : { vue }); return; }
-    return self.clients.openWindow('./index.html' + (appel ? '#appel=' + encodeURIComponent(appel) : rappel ? '#rappel=' + encodeURIComponent(JSON.stringify({ id: rappel.id, at: rappel.at, type: rappel.type, moment: rappel.moment, vue: rappel.vue })) : ''));
+    if (c) { c.focus(); c.postMessage(appel ? { appel, video } : rappel ? { rappel, lire: e.action === 'ecouter' } : { vue }); return; }
+    return self.clients.openWindow('./index.html' + (appel ? '#appel=' + encodeURIComponent(appel) + (video ? ':v' : '') : rappel ? '#rappel=' + encodeURIComponent(JSON.stringify({ id: rappel.id, at: rappel.at, type: rappel.type, moment: rappel.moment, vue: rappel.vue })) : ''));
   }));
 });

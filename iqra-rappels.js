@@ -201,7 +201,7 @@ async function sonner(env, idents) {
   for (const r of results) {
     try {
       const t = await jeton(env, cles, new URL(r.endpoint).origin, cache);
-      const rep = await fetch(r.endpoint, { method: 'POST', headers: { TTL: '60', Urgency: 'high', Authorization: `vapid t=${t}, k=${cles.pub}` }, body: '' });
+      const rep = await fetch(r.endpoint, { method: 'POST', headers: { TTL: '60', Urgency: 'high', Topic: 'iqraappel', Authorization: `vapid t=${t}, k=${cles.pub}` }, body: '' });   // Topic : un appareil hors ligne ne reçoit que le dernier signal
       if (rep.status === 404 || rep.status === 410) sup.push(env.DB.prepare('DELETE FROM appelables WHERE endpoint = ?').bind(r.endpoint)); else if (rep.ok) n++;
     } catch (e) { }
   }
@@ -301,6 +301,71 @@ async function dictee(req, env, url) {
   return { erreur: 'dictée impossible' };
 }
 
+/* ---------- Le livre de chaque programme : IQRA trouve un PDF sur archive.org ----------
+   /livre?q=<titre arabe>&a=<auteur> (ou &id=<élément archive.org>) → { url, titre, id, fichier, taille }
+   Le PDF est ensuite lu et téléchargé DANS IQRA par /fichier (l'élève ne quitte pas l'application). */
+const normAr = t => String(t || '').replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[^\u0621-\u064Aa-z0-9\s]/gi, ' ').toLowerCase().replace(/\s+/g, ' ').trim();
+const VIDES = new Set(['في', 'من', 'على', 'الى', 'الي', 'عن', 'و', 'ال', 'متن', 'كتاب', 'pdf']);
+const motsAr = t => normAr(t).split(' ').map(w => w.replace(/^و(?=ال)/, '')).filter(w => w.length > 1 && !VIDES.has(w));
+function noteTitre(q, titre) {
+  const m = motsAr(q), t = ' ' + normAr(titre) + ' '; if (!m.length) return 0;
+  let ok = 0; for (const w of m) if (t.includes(w) || t.includes(w.replace(/^ال/, ''))) ok++;
+  let n = ok / m.length; if (/شرح|حاشيه|تعليق/.test(t) && !/شرح/.test(normAr(q))) n -= 0.25;
+  return n;
+}
+async function pdfDansElement(id, q) {
+  const m = await lirePage('https://archive.org/metadata/' + encodeURIComponent(id), true);
+  const fs = (m.files || []).filter(f => /\.pdf$/i.test(f.name) && !/_text\.pdf$/i.test(f.name) && +f.size < 80e6);
+  if (!fs.length) return null;
+  fs.sort((x, y) => (noteTitre(q, y.name) - noteTitre(q, x.name)) || ((x.source === 'original' ? 0 : 1) - (y.source === 'original' ? 0 : 1)) || (+x.size - +y.size));
+  const f = fs[0];
+  return { id, fichier: f.name, taille: +f.size || 0, titre: (m.metadata || {}).title || id, url: `https://archive.org/download/${id}/${f.name.split('/').map(encodeURIComponent).join('/')}` };
+}
+async function trouverLivre(url, ctx, cors) {
+  const q = String(url.searchParams.get('q') || '').slice(0, 150), a = String(url.searchParams.get('a') || '').slice(0, 80), id = String(url.searchParams.get('id') || '').replace(/[^\w.\-]/g, '').slice(0, 100);
+  const json = (d, st = 200) => new Response(JSON.stringify(d), { status: st, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': st === 200 ? 'public, max-age=604800' : 'no-store' } });
+  if (!q && !id) return json({ erreur: 'titre manquant' }, 400);
+  const cle = new Request('https://cache.iqra/livre?' + new URLSearchParams({ q, a, id }).toString()), cache = caches.default;
+  const vu = await cache.match(cle); if (vu) { const r = new Response(vu.body, vu); for (const [k, v] of Object.entries(cors)) r.headers.set(k, v); return r; }
+  let res = null;
+  try {
+    if (id) res = await pdfDansElement(id, q);
+    else {
+      const essais = [motsAr(q).join(' '), motsAr(q).slice(0, 3).join(' ')].concat(a ? [motsAr(q).slice(0, 2).concat(motsAr(a).slice(0, 2)).join(' ')] : []);
+      const vus = new Set(), candidats = [];
+      for (const e of essais) {
+        if (!e) continue;
+        const r = await lirePage(`https://archive.org/advancedsearch.php?q=${encodeURIComponent(`title:(${e}) AND mediatype:(texts)`)}&fl[]=identifier&fl[]=title&fl[]=downloads&rows=15&output=json&sort[]=downloads+desc`, true);
+        for (const d of ((r.response || {}).docs || [])) if (!vus.has(d.identifier)) { vus.add(d.identifier); candidats.push(Object.assign({ note: noteTitre(q, [].concat(d.title || '').join(' ')) }, d)); }
+        if (candidats.filter(c => c.note >= 0.75).length >= 3) break;
+      }
+      candidats.sort((x, y) => (y.note - x.note) || ((+y.downloads || 0) - (+x.downloads || 0)));
+      for (const c of candidats.filter(c => c.note >= 0.6).slice(0, 6)) { try { res = await pdfDansElement(c.identifier, q); } catch (e) { } if (res) break; }
+    }
+  } catch (e) { return json({ erreur: 'recherche indisponible' }, 502); }
+  if (!res) return json({ erreur: 'livre introuvable' }, 404);
+  const r = json(res); ctx.waitUntil(cache.put(cle, r.clone())); return r;
+}
+
+/* aide à l'écriture : l'élève demande des vers sur un thème, un mètre et une rime ; IQRA (Workers AI) propose,
+   le moteur métrique de l'application vérifie chaque vers, puis l'élève corrige. */
+async function composer(req, env) {
+  if (!env.AI) return { erreur: 'Aide non installée (liaison Workers AI « AI »).' };
+  const d = await req.json(), n = Math.max(1, Math.min(4, +d.n || 2));
+  const nettoie = (x, m) => String(x || '').replace(/[<>{}]/g, '').slice(0, m);
+  const theme = nettoie(d.theme, 120), bahr = nettoie(d.bahr, 30), pieds = nettoie(d.pieds, 120), rawi = nettoie(d.rawi, 2), idee = nettoie(d.idee, 200), suite = nettoie(d.suite, 400);
+  const q = `اكتب ${n * 2} أبيات من الشعر العربي الفصيح الموزون على بحر ${bahr}${pieds ? ' (تفعيلات الشطر: ' + pieds + ')' : ''}، في موضوع: ${theme || 'الحكمة'}.${rawi ? ` القافية رويّها حرف «${rawi}».` : ''}${idee ? ` الفكرة: ${idee}.` : ''}${suite ? `\nأبيات الطالب السابقة (أكمل على وزنها وقافيتها):\n${suite}` : ''}
+الشروط: شعر يليق بطلاب العلم في مركز لتحفيظ القرآن (حكمة، أخلاق، علم، إيمان، طبيعة)، لا غزل ولا خمر ولا هجاء، ولا توسل بغير الله. اشكل كل الكلمات شكلاً تاماً. اكتب كل بيت في سطر واحد: الشطر الأول * الشطر الثاني. لا تكتب أي شيء غير الأبيات.`;
+  let txt = '';
+  try {
+    const r = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', { messages: [{ role: 'system', content: 'أنت شاعر عربي متمكن من العروض والقوافي، تكتب أبياتاً موزونة مشكولة.' }, { role: 'user', content: q }], max_tokens: 900, temperature: 0.8 });
+    txt = String((r && (r.response || r.result || '')) || '');
+  } catch (e) { return { erreur: 'aide indisponible' }; }
+  const vers = txt.split(/\n+/).map(l => l.replace(/^[\s\d\-–.)•]+/, '').trim()).filter(l => /[\u0600-\u06FF]/.test(l))
+    .map(l => l.includes('*') ? l : l.replace(/\s{2,}|\s[…\.]{2,}\s|\s[-–]\s/, ' * ')).filter(l => l.includes('*')).slice(0, n * 2 + 2);
+  return { vers };
+}
+
 function entetes(req) {
   const o = req.headers.get('Origin') || '';
   const ok = ORIGINES.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
@@ -316,6 +381,7 @@ export default {
     /* cours des savants : n'utilisent pas la base des rappels */
     if (req.method === 'GET' && url.pathname === '/source') return reponseSource(req, url, cors, ctx);
     if (req.method === 'GET' && url.pathname === '/fichier') { try { return await relaisFichier(req, url, cors); } catch (e) { return new Response('fichier indisponible', { status: 502, headers: cors }); } }
+    if (req.method === 'GET' && url.pathname === '/livre') { try { return await trouverLivre(url, ctx, cors); } catch (e) { return new Response(JSON.stringify({ erreur: 'livre indisponible' }), { status: 502, headers: { ...cors, 'Content-Type': 'application/json' } }); } }
     if (req.method === 'GET' && url.pathname === '/voix') { try { return await voix(url, env, ctx, cors); } catch (e) { return new Response('voix indisponible', { status: 502, headers: cors }); } }
     if (req.method === 'POST' && url.pathname === '/dictee') { try { return json(await dictee(req, env, url)); } catch (e) { return json({ erreur: 'dictée impossible' }, 502); } }
     if (req.method === 'POST' && url.pathname === '/turn') { try { return json(await relaisAppels(env)); } catch (e) { return json({ iceServers: [] }); } }
@@ -323,6 +389,7 @@ export default {
       await preparer(env);
       if (url.pathname === '/' || url.pathname === '') return json({ service: 'Rappels IQRA', ok: true, abonnes: (await env.DB.prepare('SELECT COUNT(*) AS n FROM abonnes').first()).n });
       if (url.pathname === '/cle') return json({ cle: (await clesVapid(env)).pub });
+      if (req.method === 'POST' && url.pathname === '/composer') { const r = await composer(req, env); return json(r, r.erreur ? 502 : 200); }
       if (req.method === 'POST' && url.pathname === '/traduire') { const r = await traduire(req, env); return json(r, r.erreur ? 502 : 200); }
       if (req.method === 'POST' && url.pathname === '/abonner') {
         const d = await req.json(), ab = d.abonnement || {}, now = Date.now();

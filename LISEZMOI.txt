@@ -1,4 +1,4 @@
-IQRA — Apprendre le Coran en Ligne (version 2026.12.19-5)
+IQRA — Apprendre le Coran en Ligne (version 2026.12.20-1)
 ==========================================================
 
 Base de données : Firebase Realtime Database, projet « iqra-f7c12 »
@@ -472,4 +472,68 @@ SERVICE « RAPPELS IQRA » (Cloudflare) — MISE À JOUR NÉCESSAIRE
    3. Voix naturelle (facultatif) : variable secrète TTS_GOOGLE_KEY = clé Google Cloud Text-to-Speech
       (et TTS_VOIX, par défaut ar-XA-Wavenet-B). Sans clé, la voix de Google Traduction est utilisée.
    Rien n'est à déposer sur GitHub pour le service.
+
+NOUVEAUTÉS DE LA VERSION 2026.12.20-1
+-------------------------------------
+1. Sonnerie des appels
+   - Trois sonneries fabriquées dans IQRA (rien à télécharger) : « 🔔 Cloche qui appelle » (par défaut),
+     « ☎️ Téléphone classique » et « 🎵 Marimba (style smartphone) ». Le nachid est retiré.
+   - Chacun choisit SA sonnerie sur son appareil (Appels → « Ma sonnerie ») ; le fondateur choisit celle
+     du centre, ou dépose un fichier audio.
+   - IQRA fermée ou en arrière-plan : le téléphone sonne avec le son de ses notifications.
+2. Quand l'appelant raccroche, tout s'arrête : la sonnerie s'arrête chez la personne appelée (et
+   « 📞 Appel manqué de … » s'affiche), même si IQRA est en arrière-plan (la notification devient
+   « Appel manqué »). Appel à deux : si l'un raccroche, l'appel se termine aussi chez l'autre ; un refus
+   ou 45 s sans réponse termine l'appel chez l'appelant.
+3. Appels comme WhatsApp, même IQRA fermée (si l'appareil a Internet)
+   - Pendant qu'il sonne, le téléphone appelé reçoit un nouveau signal toutes les 6 s pendant 45 s :
+     il sonne et vibre de nouveau, avec les boutons « 📞 Répondre » et « ✕ Refuser » dans la notification.
+   - Après la connexion, IQRA propose une fois : « Être joint comme sur WhatsApp » (appels + mes rappels).
+     Il faut accepter les notifications. Sur iPhone : ajouter d'abord IQRA à l'écran d'accueil.
+   - Invocations du matin et du soir : même système (la notification sonne et garde le bouton
+     « ▶️ Écouter » qui ouvre IQRA et lance la lecture).
+4. Connexion par empreinte digitale (élèves) : Mon profil → « 👆 Relier mon empreinte » (mot de passe une
+   dernière fois). Ensuite, sur l'écran d'accueil : « 👆 Se connecter avec mon empreinte ». L'empreinte reste
+   dans le téléphone ; rien n'est ajouté à la base du centre. Mot de passe changé : relier de nouveau.
+5. Emploi du temps des formations, pour chaque élève
+   - Fondateur : Formations → Suivi des élèves → 🗓️ (ou « Gérer » → « Emploi du temps ») : programme,
+     jours, heures, note (salle, professeur) ; « Copier vers d'autres élèves » ; impression.
+   - Élève : menu « 🗓️ Mon emploi du temps » (imprimable) ; son compagnon lui rappelle ses cours
+     (réglage « Me rappeler mes cours », 10 min avant par défaut).
+   - Données : formations/emplois/<élève> (nouveau nœud).
+6. Poésie — bibliothèque de 1 399 vers (439 extraits de 42 poètes classiques, 15 mètres)
+   - Source : al-Dîwân (corpus APCD). Chaque vers est vérifié par le moteur métrique de DIWÂN (mètre juste).
+     Choix adapté à un centre coranique : sagesse, ascèse, éloge du Prophète ﷺ, élégie, chevalerie.
+   - Atelier → « 📚 Bibliothèque » : recherche par mètre, poète, époque ou mot ; 📋 copier un vers ou un
+     passage ; 🔍 analyser ; 🎯 s'exercer sur un mètre. Les exercices tirent maintenant parmi 1 432 vers.
+   - Fichier à déposer sur GitHub : vers-iqra.js (à côté de index.html).
+7. Aide à l'écriture : Mon dîwân → « 💡 Aide : proposer des vers » : mètre, rime, thème, idée. IQRA
+   propose des vers (vérifiés par le moteur : ✓ juste / ✗ à corriger) et des vers modèles de poètes sur le
+   même mètre ; l'élève en prend un et le corrige. Le poème est marqué « avec aide d'IQRA ».
+8. Savants des formations
+   - Bouton « 🔎 Filtrer les savants » (dans chaque leçon) et « 🔎 Les savants » (Mes formations) :
+     recherche par nom en français ou en arabe, par langue ; pour chaque livre : dans quelles langues il
+     est expliqué ; « ▶ Suivre ce livre avec lui » ou « 🎧 Écouter » une leçon d'un autre savant.
+   - Nouveaux cours (islamweb, lus dans IQRA) : Cheikh Dr Muhammad Hassân (Trois fondements, ad-Durûs
+     al-Muhimma, Usûl as-Sunna, Sîra, sourate Maryam), Cheikh Abû Ishâq al-Huwaynî (Sîra, Arbaʿîn,
+     al-Bâʿith al-Hathîth, al-Mûqiza, Alfiyya d'as-Suyûtî, Kitâb al-ʿIlm et ar-Riqâq d'al-Bukhârî, Sayd
+     al-Khâtir), Cheikh Mustafâ al-ʿAdawî (tafsîr de 12 parties et sourates), Cheikh Wahîd ʿAbd as-Salâm
+     Bâlî (Bidâyat al-Mutafaqqih, al-Ijmâʿ, cours d'usûl, adab), Cheikh Muhammad Ismâʿîl al-Muqaddim
+     (tafsîr, 204 leçons). 11 nouveaux livres ajoutés à la suite des programmes (rien n'est déplacé).
+   - Savants exclus : Abou Ibrahima Souleymane Diallo et tout nom « al-Madkhalî » sont refusés et cachés.
+     Le fondateur complète cette liste : Formations → Réglages → « Savants que le centre ne propose pas ».
+   - Dr Abdourahmane Diallo (Danta) et Dr Mamadou Oury Diallo sont dans la liste des savants du centre :
+     leurs cours en ligne n'ont pas été trouvés ; le fondateur colle le lien d'une série (Formations →
+     Livres → ➕ Ajouter un cours) et elle sera lue dans IQRA.
+9. Le livre de chaque programme : « ⬇ Télécharger le livre (PDF) » dans chaque leçon, dans le livre et dans
+   la liste des livres du programme. Livre joint par le centre, sinon PDF d'IQRA, sinon IQRA le cherche
+   sur archive.org (service) et le garde en mémoire. 71 livres sur 75 sont couverts ; pour le Tafsîr, la
+   Sîra, al-Imlâ’ et Shuʿab al-Îmân (titres trop généraux), le centre joint le PDF (📎).
+
+À DÉPOSER SUR GITHUB : index.html, sw.js et vers-iqra.js (nouveau).
+
+SERVICE « RAPPELS IQRA » (Cloudflare) — MISE À JOUR NÉCESSAIRE
+   Remplacer le code par le nouveau iqra-rappels.js puis « Déployer » : nouvelles routes /livre (trouver le
+   PDF d'un livre) et /composer (aide à l'écriture, avec la liaison Workers AI « AI »), signal d'appel
+   regroupé (Topic) pour les appareils hors ligne.
 
