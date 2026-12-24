@@ -1,5 +1,5 @@
 /* IQRA — service worker. Incrémenter CACHE_VERSION à chaque livraison. */
-const CACHE_VERSION = 'iqra-v22-20261220';
+const CACHE_VERSION = 'iqra-v23-20261224';
 const CACHE_EXT = 'iqra-ext-v1';                         // bibliothèques Firebase et polices : gardées hors connexion
 const COQUILLE = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon-maskable-192.png', 'icon-maskable-512.png', 'apple-touch-icon.png', 'favicon.png'];
 // Messages vocaux des rappels (voix off naturelle) : disponibles même sans Internet

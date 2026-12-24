@@ -1,4 +1,4 @@
-IQRA — Apprendre le Coran en Ligne (version 2026.12.20-2)
+IQRA — Apprendre le Coran en Ligne (version 2026.12.24-1)
 ==========================================================
 
 Base de données : Firebase Realtime Database, projet « iqra-f7c12 »
@@ -16,6 +16,8 @@ Fichiers à déployer ensemble (Firebase Hosting ou tout hébergement HTTPS) :
             à déposer à côté de index.html
   poesie.js : l'atelier de poésie (moteur métrique, cours et vers de DIWÂN – ديوان),
             à déposer à côté de index.html
+  vers-iqra.js et diwan-arab-1.js … diwan-arab-7.js : la bibliothèque de vers et le
+            Dîwân al-ʿArab (les dîwâns des poètes), à déposer à côté de index.html
   (le lecteur de livres PDF, PDF.js — licence Apache 2.0 — est chargé depuis cdnjs ;
    il peut aussi être déposé dans un dossier lib/ : pdf.min.js et pdf.worker.min.js)
   (les icônes portent le logo IQRA : c'est l'icône de l'application installée)
@@ -52,11 +54,12 @@ Installation (une seule fois) :
  4. Dans le Worker iqra-rappels : Bindings > Add binding > D1 database
     Variable name : DB   Base : iqra_rappels   > Add binding
  5. Dans le Worker : Settings > Triggers > Cron Triggers > Add : * * * * *  (chaque minute)
- 6. Copiez l'adresse du Worker (https://iqra-rappels.….workers.dev), puis sur GitHub
-    ouvrez rappels.json, touchez le crayon et collez l'adresse entre les guillemets :
-      { "service": "https://iqra-rappels.….workers.dev" }
+ 6. Copiez l'adresse du Worker (https://iqra-rappels.….workers.dev), puis dans IQRA :
+    Paramètres → « 🔔 Rappels et appels, même IQRA fermée » → collez l'adresse →
+    « 🧪 Tester » → « Enregistrer l'adresse ». C'est tout : tous les appareils du centre
+    la reçoivent (plus besoin de modifier rappels.json).
  7. Vérification : ouvrez l'adresse du Worker, la page affiche  "service":"Rappels IQRA","ok":true
-Ensuite, chaque personne active « Rappels même application fermée » dans Mon compagnon.
+Ensuite, chaque personne n'a qu'à toucher « Autoriser » : rappels et appels s'installent seuls.
 Offre gratuite : jusqu'à 40 notifications par minute ; au-delà, les suivantes partent la minute d'après.
 
 
@@ -591,4 +594,96 @@ SERVICE « RAPPELS IQRA » (Cloudflare) — MISE À JOUR OBLIGATOIRE
    Sans elle, les appels ne sonnent pas IQRA fermée : Workers → iqra-rappels → « Modifier le code » → tout
    remplacer par le nouveau iqra-rappels.js → « Déployer ». La nouvelle table se crée seule.
    Contrôle : ouvrir l'adresse du service dans le navigateur : il doit afficher "version":"2026.12.20-2".
+
+
+NOUVEAUTÉS DE LA VERSION 2026.12.24-1
+=====================================
+Fichiers à déposer sur GitHub (à côté de index.html) : index.html, sw.js, LISEZMOI.txt
+et les 7 nouveaux fichiers diwan-arab-1.js … diwan-arab-7.js. Le service Cloudflare
+(iqra-rappels.js) ne change pas. Aucune donnée existante n'est modifiée : les nouveautés
+utilisent de nouveaux emplacements (groupesCours, programmeRestitution,
+restitutionsProgrammees, avertissements, bilans, inscriptionEnLigne, audiosLecons).
+
+1. RAPPELS ET APPELS : UNE SEULE CHOSE À FAIRE, AUTORISER
+   - Le fichier rappels.json de votre site est vide : c'est pourquoi les rappels
+     demandaient toujours un « service » et les téléphones ne sonnaient pas IQRA fermée.
+   - Désormais, le fondateur colle UNE FOIS l'adresse du service dans Paramètres →
+     « 🔔 Rappels et appels » (bouton 🧪 Tester). Tous les appareils la reçoivent.
+   - Chaque personne touche seulement « Autoriser » : tous les rappels (prières,
+     invocations, leçon, cours) et les appels s'installent tout seuls. Un appareil qui
+     a déjà autorisé les notifications active ses rappels sans rien demander.
+
+2. ATELIER DE POÉSIE
+   - Nouvel onglet « 📜 Dîwân al-ʿArab » : 38 poètes (des Muʿallaqât aux savants),
+     5 192 poèmes, 35 028 vers choisis pour un centre coranique ; poète → poème → vers ;
+     chaque vers s'écoute 🔊, se traduit 🔤, se copie 📋, s'analyse 🔍 ; un poème entier
+     s'écoute 1 ou 3 fois (mémorisation) ; recherche d'un mot dans tous les dîwâns.
+   - La voix sur tous les appareils (iPhone, Android, ordinateur) : « 🔊 Autoriser la
+     voix » une seule fois ; ensuite tout se lit automatiquement.
+   - « 📘 Cours » : chaque leçon écrite s'écoute (🔊), se télécharge en audio et en PDF ;
+     le cours audio complet d'ʿarûd (Dr Muhammad Hasan ʿUthmân, 26 leçons) se suit leçon
+     par leçon (✅) ; les grands poèmes (Lâmiyya d'Ibn al-Wardî, Lâmiyyat al-ʿArab,
+     Lâmiyyat al-ʿAjam, Tâ'iyya d'al-Ilbîrî) : texte vers par vers, voix, mètre, PDF, et
+     l'explication des savants.
+
+3. FORMATIONS
+   - Pour chaque programme, une liste déroulante des savants qui ont expliqué le livre :
+     l'élève choisit celui qu'il préfère.
+   - Langue arabe : Lâmiyya d'Ibn al-Wardî (Sâlim al-Qahtânî, Dr Mustafâ Makhdûm,
+     ʿAbd al-ʿAzîz at-Turayfî), Lâmiyyat al-ʿArab d'ash-Shanfarâ (ʿAbd ar-Rahmân Kûnî,
+     Dr Saʿîd al-Kamalî), Lâmiyyat al-ʿAjam (texte) ; chaque leçon a le texte du poème.
+   - Poésie arabe : le cours audio complet d'al-ʿArûd wa al-Qawâfî (26 leçons).
+   - En poular : aucune explication publique de ces Lâmiyya par Oustaz Alhousseyni Bah
+     ou Dr Macka Bah n'a été trouvée en ligne. Dès qu'un album existe (mouhsin.com,
+     archive.org…), ajoutez-le avec « ➕ Ajouter un livre traduit ».
+   - Écritures Adlam, N'Ko, Koré Sébèli : chaque leçon a sa version audio (la leçon lue,
+     le son de chaque lettre en touchant le tableau, et la voix du professeur, enregistrée
+     une fois pour tous les élèves) ; l'élève télécharge la leçon (PDF) et son audio.
+
+4. EMPLOI DU TEMPS ET GROUPES DE COURS
+   - « Mon emploi du temps » est toujours dans le menu de l'élève (même sans formations) :
+     jours du Coran, cours programmés, cours de ses groupes.
+   - Nouveau module « 📅 Emplois du temps et groupes » (fondateur et professeurs) :
+     par élève (Coran : nouvelle leçon, restitution, révision ; formations ; autre cours)
+     et groupes de cours (nom, professeur, élèves, heures). Chaque élève voit son groupe
+     et AVEC QUI il le suit ; le compagnon rappelle chaque cours.
+
+5. DEUX PROGRAMMES : NOUVELLE LEÇON ET ANCIENNE LEÇON
+   - Onglet Restitution de l'élève : « 📋 Mon programme de restitution » : ① la nouvelle
+     leçon, ② l'ancienne leçon (les leçons validées reviennent à tour de rôle), les
+     restitutions programmées, sa semaine, ses révisions passées. L'élève restitue les deux.
+   - Programmation → « 📋 Restitution » (par élève) ou « 📋 Programme de restitution »
+     (tout le centre) : taille de l'ancienne leçon, ses jours, enregistrement ou au centre.
+   - Le fondateur et le professeur voient, pour chaque élève, sa nouvelle leçon (page,
+     lignes, état) et son ancienne leçon ; « 📖 Donner la nouvelle leçon » si besoin.
+   - Révision des 2 semaines : IQRA affiche « ⏰ 2 semaines de cours atteintes » ; un
+     toucher programme la révision (appel vidéo ou audio, seul ou en groupe), qui part
+     aussitôt chez les élèves (notification) ; « 📞 Appeler maintenant » et « ✅ Noter ».
+   - « 📚 Restitution globale » : tout ce qui est appris, ou des pages, seul ou en groupe,
+     par enregistrement, appel ou au centre (Corrections → « 🗓️ Restitutions programmées »).
+   - Une révision corrigée garde sa note sans changer les leçons de l'élève.
+
+6. CARTONS JAUNE ET ROUGE (automatiques)
+   - Jour de restitution passé sans restitution : 🟨 carton jaune (notification).
+   - Une semaine sans restitution : 🟥 carton rouge, les nouvelles leçons s'arrêtent.
+   - Dès que l'élève restitue, les cartons sont levés et la nouvelle leçon revient.
+
+7. BILAN DU MOIS (automatique)
+   - Au début de chaque mois, IQRA prépare le bilan du mois passé de chaque élève :
+     leçons, lignes et pages mémorisées, sourates, notes, révisions, cartons, formations.
+   - L'élève le reçoit (« 📊 Mes bilans du mois ») ; le fondateur le voit (« 📊 Bilans du
+     mois »), l'imprime et l'envoie au tuteur : un toucher par tuteur sur WhatsApp, avec le
+     lien du bilan en ligne (le tuteur l'ouvre sans compte). WhatsApp ne permet pas
+     d'envoyer sans ce toucher.
+
+8. INSCRIPTION EN LIGNE
+   - « 🌐 Inscriptions en ligne » → « Lien et réglages » : ouvrez les inscriptions,
+     indiquez les numéros de dépôt (Orange Money, MTN…), le téléphone à appeler, les
+     frais ; envoyez le lien (WhatsApp ou code QR).
+   - L'élève remplit sa fiche, choisit son identifiant et son mot de passe, confirme ;
+     IQRA lui dit combien déposer, sur quels numéros, et d'appeler le centre avant de se
+     connecter ; il touche « J'ai payé » : vous êtes prévenu.
+   - Vous approuvez en enregistrant le paiement (inscription ou mensualité) : il devient
+     élève du centre (reçu automatique). Avant l'approbation, la connexion lui dit
+     d'attendre ; si vous refusez, la raison s'affiche quand il se connecte.
 
