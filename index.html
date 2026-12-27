@@ -459,7 +459,7 @@ img.kore{vertical-align:middle;margin:0 1px}
    Application HTML mono-fichier · Firebase Realtime Database
    ===================================================================== */
 'use strict';
-const IQRA_VERSION = '2026.12.24-1';
+const IQRA_VERSION = '2026.12.27-1';
 
 /* ---------------------------------------------------------------------
    CONFIGURATION FIREBASE — projet « iqra-f7c12 » (Realtime Database, Europe-ouest)
@@ -671,6 +671,13 @@ const DB = (() => {
       await Promise.race([pr, sleep(3000)]); return true;
     },
     async remove(p) { return this.set(p, null); },
+    /* écriture de plusieurs chemins dont on attend la confirmation réelle du serveur (inscription en ligne) */
+    async updateConfirme(p, obj, ms = 20000) {
+      if (MODE_LOCAL) return this.update(p, obj);
+      if (!fdb) throw new Error('Pas de connexion à la base.');
+      await delai(fdb.ref(p || '/').update(nettoyer(obj)), ms, 'Le serveur ne répond pas. Vérifiez votre connexion Internet.');
+      return true;
+    },
     /* Écriture dont on attend la confirmation réelle du serveur (envoi d'un enregistrement vocal) */
     async setConfirme(p, v, ms = 90000) {
       if (MODE_LOCAL) return this.set(p, v);
@@ -7172,8 +7179,8 @@ const ClavierPartout = {
      (nom, prénom, centre, dates d'écriture, corrections) ; lecture à voix haute ; remarques de l'enseignant.
    Données : poesieRegles = { acces: {<clé>: {par, le}}, themes: {<lundi>: {ar, fr}}, objectifDefaut: {jours: {1…7: vers par jour}},
              choixLibre, objectifs: {<clé>: {…}}, persos: {<clé>: {objectif, themes}} } ;
-             diwan/<clé>/<id> = { titre, theme, semaine, bahr, texte, ecritLe, creeLe, modifieLe, bilan, remarques }
-             (clé : e_<élève>, p_<membre>, f pour le fondateur)
+             diwan/<clé>/<id> = { titre, theme, semaine, bahr, texte, ecritLe, creeLe, modifieLe, bilan, remarques, modele }
+             (thèmes de chaque jour et écriture sur un modèle : voir 07z5_composition.js) (clé : e_<élève>, p_<membre>, f pour le fondateur)
    ================================================================================================= */
 const VoixArabe = {
   _v: null,
@@ -7343,7 +7350,12 @@ function htmlCorrections(lignes, an, details) {
 /* ---------- l'onglet « Mon dîwân » ---------- */
 function poDiwan(c, cleVue) {
   const cle = cleVue || maCleDiwan(), moi_ = cle === maCleDiwan(), st = statsDiwan(cle), ob = objectifDe(cle), th = themeSemaine(cle), R = PREG();
-  if (S._dwEdit && moi_) return poEditeur(c, S._dwEdit === 'nouveau' ? null : S._dwEdit);
+  if (S._dwEdit && moi_) {   // écrire / modifier : sur un modèle (📜) ou librement
+    const pe = S._dwEdit !== 'nouveau' && S._dwEdit !== 'compo' ? poemesDe(cle).find(x => x.id === S._dwEdit) : null;
+    if (S._dwEdit === 'compo' || (pe && pe.modele)) return poComposer(c, pe ? pe.id : null);
+    return poEditeur(c, S._dwEdit === 'nouveau' ? null : S._dwEdit);
+  }
+  const tjr = themesDuJour(cle), jourNom = (JOURS_SEM.find(x => x[0] === jourSem()) || [0, ''])[1];
   const l = poemesDe(cle), filtre = S._dwFiltre || 'mois', j = auj();
   const vis = l.filter(p => filtre === 'tout' ? true : filtre === 'annee' ? String(p.ecritLe).startsWith(j.slice(0, 4)) : String(p.ecritLe).startsWith(j.slice(0, 7)));
   const an = new Date(), nbJ = new Date(an.getFullYear(), an.getMonth() + 1, 0).getDate(), dec = (new Date(an.getFullYear(), an.getMonth(), 1).getDay() + 6) % 7;
@@ -7351,25 +7363,30 @@ function poDiwan(c, cleVue) {
   const pct = Math.min(100, Math.round(100 * st.versSemaine / Math.max(1, ob.semaine)));
   c.innerHTML = `${moi_ ? '' : `<div class="carte"><button class="btn petit blanc" id="dw-ret">← Tous les dîwâns</button><h3 class="mt">Dîwân de ${esc(nomCle(cle))}</h3></div>`}
     <div class="stats"><div class="stat or"><div class="v">${st.versJour} / ${ob.aujourdhui || '—'}</div><div class="l">Vers aujourd'hui</div></div><div class="stat"><div class="v">${st.versSemaine} / ${ob.semaine}</div><div class="l">Vers cette semaine</div></div><div class="stat"><div class="v">${st.serie} j</div><div class="l">Jours de suite</div></div><div class="stat"><div class="v">${st.mois}</div><div class="l">Poèmes ce mois</div></div><div class="stat"><div class="v">${st.annee}</div><div class="l">Cette année</div></div></div>
-    <div class="carte"><div class="entre"><h3 class="mb0">Thème de la semaine</h3><span class="badge ${th.par === 'fondateur' ? 'or' : ''}">${th.par === 'fondateur' ? 'donné par le fondateur' : th.par === 'soi' ? 'mon choix' : 'proposé par IQRA'}</span></div>
-      <div class="ar" dir="rtl" style="font-size:26px;margin-top:6px">${esc(th.ar || '')}</div><div class="aide">${esc(th.fr || '')}</div>
+    <div class="carte">${tjr.pour !== 'semaine' ? `<div class="entre"><h3 class="mb0">Thèmes d'aujourd'hui (${esc(jourNom.toLowerCase())})</h3><span class="badge or">donnés par le fondateur</span></div>
+      <div class="cm-themes mt">${tjr.liste.map((t, i) => `<button type="button" class="cm-th" data-dw-th="${i}"><span class="ar">${esc(t.ar || t.fr)}</span><small>${esc(t.ar ? t.fr : '')}</small></button>`).join('')}</div>
+      <p class="aide">${moi_ ? 'Touchez un thème : IQRA vous propose des poèmes modèles pour écrire vos vers.' : ''}</p>` : `<div class="entre"><h3 class="mb0">Thème de la semaine</h3><span class="badge ${th.par === 'fondateur' ? 'or' : ''}">${th.par === 'fondateur' ? 'donné par le fondateur' : th.par === 'soi' ? 'mon choix' : 'proposé par IQRA'}</span></div>
+      <div class="ar" dir="rtl" style="font-size:26px;margin-top:6px">${esc(th.ar || '')}</div><div class="aide">${esc(th.fr || '')}</div>`}
       <div class="dw-barre mt"><div style="width:${pct}%"></div></div><p class="aide">Objectif${ob.par === 'fondateur' ? ' (fixé par le fondateur)' : ob.par === 'soi' ? ' (mon choix)' : ''} : <b>${ob.aujourdhui ? ob.aujourdhui + ' vers aujourd’hui' : 'aujourd’hui : repos'}</b> — ${esc(libObjectif(ob))}</p>
-      ${moi_ ? `<div class="flex" style="flex-wrap:wrap;gap:6px"><button class="btn or" id="dw-nouv">✍️ ${st.aujourdhui ? 'Écrire un autre poème' : 'Écrire mon poème du jour'}</button>${R.choixLibre !== false ? `<button class="btn blanc" id="dw-obj">🎯 Mon objectif et mon thème</button>` : ''}</div>` : ''}</div>
+      ${moi_ ? `<div class="flex" style="flex-wrap:wrap;gap:6px"><button class="btn or" id="dw-compo">📜 Écrire sur un modèle</button><button class="btn" id="dw-nouv">✍️ ${st.aujourdhui ? 'Écrire un autre poème' : 'Écrire mon poème du jour'} (librement)</button>${R.choixLibre !== false ? `<button class="btn blanc" id="dw-obj">🎯 Mon objectif et mon thème</button>` : ''}</div>` : ''}</div>
     <div class="carte"><h3>${MOIS[an.getMonth()]} ${an.getFullYear()}</h3>${cal}<p class="aide">Vert : jour où un poème a été écrit.</p></div>
     <div class="carte"><div class="entre"><h3 class="mb0">Poèmes (${vis.length})</h3><select id="dw-f" class="recherche" style="max-width:170px">${[['mois', 'Ce mois'], ['annee', 'Cette année'], ['tout', 'Tous']].map(([k, t]) => `<option value="${k}" ${k === filtre ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
       <div class="flex mt" style="flex-wrap:wrap;gap:6px"><button class="btn blanc" id="dw-pdf">🖨 Imprimer le dîwân (PDF)</button><button class="btn blanc" id="dw-voix">🔊 Voix de lecture</button></div>
       <div class="liste mt">${vis.map(p => { const b = p.bilan || {}, n = b.n || versDuPoeme(p).length, rq = Object.keys(p.remarques || {}).length;
         return `<div class="item" style="display:block"><div class="entre"><b>${esc(p.titre || 'Sans titre')}</b><span class="badge ${b.justes === n ? '' : 'or'}">${b.justes ?? '?'} / ${n} vers justes</span></div>
-          <div class="sous">${dateFr(p.ecritLe)} · ${esc((p.theme && (p.theme.fr || p.theme.ar)) || '')}${b.bahrAr ? ' · ' + esc(b.bahrAr) : ''}${rq ? ` · 💬 ${rq} remarque(s)` : ''}${p.aideIqra ? ` · 💡 avec aide d’IQRA (${p.aideIqra} vers proposé${p.aideIqra > 1 ? 's' : ''})` : ''}</div>
+          <div class="sous">${dateFr(p.ecritLe)} · ${esc((p.theme && (p.theme.fr || p.theme.ar)) || '')}${b.bahrAr ? ' · ' + esc(b.bahrAr) : ''}${rq ? ` · 💬 ${rq} remarque(s)` : ''}${p.aideIqra ? ` · 💡 avec aide d’IQRA (${p.aideIqra} vers proposé${p.aideIqra > 1 ? 's' : ''})` : ''}${p.modele ? ` · 📜 sur un modèle de <bdi>${esc(p.modele.poete || '')}</bdi>` : ''}</div>
           <div class="ar dw-apercu" dir="rtl">${esc(versDuPoeme(p)[0] || '').replace(/\s*\*\s*/, ' ✦ ')}</div>
-          <div class="flex mt" style="flex-wrap:wrap;gap:6px"><button class="btn petit" data-dw-voir="${p.id}">📖 Lire et corrections</button><button class="btn petit blanc" data-dw-lire="${p.id}">🔊 Écouter</button>${moi_ ? `<button class="btn petit blanc" data-dw-mod="${p.id}">✏️ Modifier</button>` : ''}</div></div>`; }).join('') || '<div class="vide">Aucun poème pour cette période.</div>'}</div></div>`;
+          <div class="flex mt" style="flex-wrap:wrap;gap:6px"><button class="btn petit" data-dw-voir="${p.id}">📖 Lire et corrections</button><button class="btn petit blanc" data-dw-lire="${p.id}">🔊 Écouter</button>${moi_ ? `<button class="btn petit blanc" data-dw-mod="${p.id}">✏️ Modifier</button><button class="btn petit blanc" data-dw-sup="${p.id}">🗑 Supprimer</button>` : ''}</div></div>`; }).join('') || '<div class="vide">Aucun poème pour cette période.</div>'}</div></div>`;
   if ($('#dw-ret', c)) $('#dw-ret', c).onclick = () => { S._dwCle = null; rendreVue(true); };
-  if ($('#dw-nouv', c)) $('#dw-nouv', c).onclick = () => { S._dwEdit = 'nouveau'; rendreVue(true); };
+  if ($('#dw-nouv', c)) $('#dw-nouv', c).onclick = () => { S._dwEdit = 'nouveau'; S._dwTheme = tjr.liste[0]; rendreVue(true); };
+  if ($('#dw-compo', c)) $('#dw-compo', c).onclick = () => { S._dwEdit = 'compo'; S._dwTheme = tjr.liste[0]; S._cm = null; rendreVue(true); };
+  if (moi_) $$('[data-dw-th]', c).forEach(b => b.onclick = () => { S._dwEdit = 'compo'; S._dwTheme = tjr.liste[+b.dataset.dwTh]; S._cm = null; rendreVue(true); });
+  $$('[data-dw-sup]', c).forEach(b => b.onclick = async () => { if (await supprimerPoeme(cle, b.dataset.dwSup)) rendreVue(true); });
   if ($('#dw-obj', c)) $('#dw-obj', c).onclick = () => monObjectif(cle);
   $('#dw-f', c).onchange = ev => { S._dwFiltre = ev.target.value; rendreVue(true); };
   $('#dw-pdf', c).onclick = () => imprimerDiwan(cle, filtre);
   $('#dw-voix', c).onclick = () => VoixArabe.reglages();
-  $$('[data-dw-mod]', c).forEach(b => b.onclick = () => { S._dwEdit = b.dataset.dwMod; rendreVue(true); });
+  $$('[data-dw-mod]', c).forEach(b => b.onclick = () => { S._dwEdit = b.dataset.dwMod; S._cm = null; rendreVue(true); });
   $$('[data-dw-lire]', c).forEach(b => b.onclick = () => { const p = l.find(x => x.id === b.dataset.dwLire); Lecture.lire(p.titre || 'Poème', morceauxVers(versDuPoeme(p))); });
   $$('[data-dw-voir]', c).forEach(b => b.onclick = () => voirPoeme(cle, b.dataset.dwVoir));
 }
@@ -7378,6 +7395,7 @@ function voirPoeme(cle, id) {
   const lignes = versDuPoeme(p), an = analyserPoeme(lignes, p.bahr), rq = Object.entries(p.remarques || {}).map(([k, r]) => Object.assign({ k }, r)).sort((a, b) => String(a.le).localeCompare(String(b.le)));
   const peutRq = !estEleve() && cle !== maCleDiwan();
   const zz = ouvrirModale(esc(p.titre || 'Poème'), `<div class="aide">${dateFr(p.ecritLe)} · ${esc(nomCle(cle))} · ${esc((p.theme && p.theme.ar) || '')} ${esc((p.theme && p.theme.fr) ? '(' + p.theme.fr + ')' : '')}</div>
+    ${p.modele ? htmlModeleCourt(p.modele) : ''}
     <button class="btn petit blanc mt" id="vp-lire">🔊 Écouter le poème</button>
     <div id="vp-c" class="mt">${htmlCorrections(lignes, an, true)}</div>
     ${rq.length ? `<h4>Remarques de l'enseignant</h4>${rq.map(r => `<div class="alerte info"><b>${esc(r.par || '')}</b> · ${dateFr(r.le)}<br>${esc(r.texte)}</div>`).join('')}` : ''}
@@ -7392,7 +7410,7 @@ function voirPoeme(cle, id) {
 }
 /* écrire ou modifier un poème : vérification par le moteur, corrections proposées, lecture à voix haute */
 function poEditeur(c, id) {
-  const cle = maCleDiwan(), p = id ? poemesDe(cle).find(x => x.id === id) : null, th = p ? (p.theme || themeSemaine(cle)) : themeSemaine(cle), A = window.Aroud;
+  const cle = maCleDiwan(), p = id ? poemesDe(cle).find(x => x.id === id) : null, th = p ? (p.theme || themeSemaine(cle)) : (S._dwTheme || themesDuJour(cle).liste[0] || themeSemaine(cle)), A = window.Aroud;
   c.innerHTML = `<div class="carte"><button class="btn petit blanc" id="pe-ret">← Mon dîwân</button>
       <h3 class="mt">${p ? 'Modifier mon poème' : 'Mon poème du ' + dateFr(auj())}</h3>
       <div class="alerte info">Thème : <b class="ar">${esc(th.ar || '')}</b> — ${esc(th.fr || '')}</div>
@@ -7400,8 +7418,9 @@ function poEditeur(c, id) {
       <div class="champ"><label>Mètre visé (facultatif)</label><select id="pe-b"><option value="">Le moteur le trouve</option>${A.METERS.map(m => `<option value="${m.id}" ${p && p.bahr === m.id ? 'selected' : ''}>${m.ar} — ${m.fr}</option>`).join('')}</select></div>
       <div class="champ"><label>Le poème — un vers par ligne, les deux hémistiches séparés par *</label><textarea id="pe-x" class="po-saisie" dir="rtl" rows="8" data-clavier="ar" placeholder="الشطر الأول * الشطر الثاني">${esc(p ? p.texte : S._dwBrouillon || '')}</textarea></div>
       ${poClavier()}
-      <div class="flex mt" style="flex-wrap:wrap;gap:6px"><button class="btn" id="pe-v">🔍 Vérifier et corriger</button><button class="btn sec" id="pe-aide">💡 Aide : proposer des vers</button><button class="btn blanc" id="pe-l">🔊 Écouter</button><button class="btn or" id="pe-ok">💾 Enregistrer dans mon dîwân</button></div></div>
+      <div class="flex mt" style="flex-wrap:wrap;gap:6px"><button class="btn" id="pe-v">🔍 Vérifier et corriger</button><button class="btn sec" id="pe-aide">💡 Aide : proposer des vers</button><button class="btn blanc" id="pe-l">🔊 Écouter</button><button class="btn or" id="pe-ok">💾 Enregistrer dans mon dîwân</button>${p ? '<button class="btn blanc" id="pe-sup">🗑 Supprimer ce poème</button>' : ''}</div></div>
     <div class="carte" id="pe-res" hidden></div>`;
+  if ($('#pe-sup', c)) $('#pe-sup', c).onclick = async () => { if (await supprimerPoeme(cle, p.id)) { S._dwEdit = null; Lecture.arreter(); rendreVue(true); } };
   const t = $('#pe-x', c), zr = $('#pe-res', c);
   poBrancherClavier(c, t); Clavier.equiper(c); Dictee.brancher(c, t);
   t.oninput = () => { if (!p) S._dwBrouillon = t.value; };
@@ -7463,7 +7482,7 @@ async function imprimerDiwan(cle, filtre) {
   let vers = 0, justes = 0;
   const corps = l.map((p, k) => {
     const lignes = versDuPoeme(p), an = analyserPoeme(lignes, p.bahr); vers += lignes.length; justes += an ? an.correct : 0;
-    return `<div class="dw-p"><div class="dw-pt">${k + 1}. ${esc(p.titre || 'Sans titre')}</div><div class="dw-pm">Écrit le ${dateFr(p.ecritLe)}${p.modifieLe ? ' · revu le ' + dateFr(p.modifieLe) : ''} · Thème : <span dir="rtl">${esc((p.theme && p.theme.ar) || '')}</span> ${esc((p.theme && p.theme.fr) || '')}${an && an.meter ? ` · Mètre : <span dir="rtl">${esc(an.meter.ar)}</span> (${esc(an.meter.fr)})` : ''} · ${an ? an.correct : '?'} / ${lignes.length} vers justes</div>
+    return `<div class="dw-p"><div class="dw-pt">${k + 1}. ${esc(p.titre || 'Sans titre')}</div><div class="dw-pm">Écrit le ${dateFr(p.ecritLe)}${p.modifieLe ? ' · revu le ' + dateFr(p.modifieLe) : ''} · Thème : <span dir="rtl">${esc((p.theme && p.theme.ar) || '')}</span> ${esc((p.theme && p.theme.fr) || '')}${an && an.meter ? ` · Mètre : <span dir="rtl">${esc(an.meter.ar)}</span> (${esc(an.meter.fr)})` : ''} · ${an ? an.correct : '?'} / ${lignes.length} vers justes${p.modele ? ` · Écrit sur le modèle de <span dir="rtl">${esc(p.modele.poete || '')}</span>` : ''}</div>
       <table class="dw-t">${lignes.map((x, i) => { const [s, a] = x.split(/\s*\*\s*/), r = an && an.verses[i], ok = r && r.diagnosis && r.diagnosis.code === 'sahih', sug = r && (r.suggestions || [])[0], err = r && (r.errorGroups || [])[0];
         return `<tr><td class="dw-ok">${ok ? '✓' : '✗'}</td><td class="dw-s" dir="rtl">${esc(s || '')}</td><td class="dw-a" dir="rtl">${esc(a || '')}</td><td class="dw-i">${i + 1}</td></tr>${!ok && r ? `<tr><td></td><td colspan="3" class="dw-cor">${err ? esc(String(err.fr).replace(/[\/0?]{2,}/g, m => m)) : ''}${sug ? `<br><b>Correction proposée :</b> ${esc(sug.fr)} <span dir="rtl">${esc(sug.ar)}</span>` : ''}</td></tr>` : ''}`; }).join('')}</table>
       ${Object.values(p.remarques || {}).map(r => `<div class="dw-rq"><b>Remarque de ${esc(r.par || '')}</b> (${dateFr(r.le)}) : ${esc(r.texte)}</div>`).join('')}</div>`;
@@ -7480,7 +7499,7 @@ function poAcces(c) {
   const els = elevesVisibles(true).filter(e => e.statut !== 'sorti').map(e => ({ cle: 'e_' + e.id, nom: nomEleve(e), sous: e.matricule || '', photo: e.photo, n: e.nom, p: e.prenom }));
   const pers = vals(S.c.personnel).filter(m => m.statut !== 'parti').map(m => ({ cle: 'p_' + m.id, nom: nomMembre(m), sous: m.fonction || libRole(m.role), photo: m.photo, n: m.nom, p: m.prenom }));
   const ligne = x => `<label class="item" style="cursor:pointer"><input type="checkbox" data-acc="${x.cle}" ${acc[x.cle] ? 'checked' : ''} style="width:22px;height:22px">${avatar(x.photo, x.n, x.p)}<div class="corps"><div class="nom">${esc(x.nom)}</div><div class="sous">${esc(x.sous)}</div></div>
-    <button type="button" class="btn petit blanc" data-obj="${x.cle}" ${acc[x.cle] ? '' : 'disabled'} title="Objectif de vers par jour">🎯${(R.objectifs || {})[x.cle] ? ' fixé' : ''}</button></label>`;
+    <button type="button" class="btn petit blanc" data-obj="${x.cle}" ${acc[x.cle] ? '' : 'disabled'} title="Objectif de vers par jour">🎯${(R.objectifs || {})[x.cle] ? ' fixé' : ''}</button><button type="button" class="btn petit blanc" data-thj="${x.cle}" ${acc[x.cle] ? '' : 'disabled'} title="Thèmes de chaque jour">🗓️${Object.values(((R.themesJours || {})[x.cle]) || {}).some(v => listeThemes(v).length) ? ' fixés' : ''}</button></label>`;
   const semaines = Array.from({ length: 8 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() + 7 * i); return lundiDe(d); });
   const od = joursDepuisAncien(R.objectifDefaut || { jours: { 1: 2, 2: 2, 3: 2, 4: 2, 5: 2, 6: 2, 7: 2 } });
   c.innerHTML = `<div class="carte"><h3>👥 Qui a accès à l'atelier de poésie</h3><p class="aide">Seuls vous et les personnes cochées voient l'atelier (élèves et personnel). Chaque case est enregistrée aussitôt.</p>
@@ -7489,6 +7508,7 @@ function poAcces(c) {
       <h4>Personnel (${pers.filter(x => acc[x.cle]).length} autorisé(s))</h4><div class="liste">${pers.filter(x => !q || x.nom.toLowerCase().includes(q)).map(ligne).join('') || '<div class="vide">Aucun membre.</div>'}</div></div>
     <div class="carte"><h3>🎯 Objectif par défaut : vers à écrire chaque jour</h3>${htmlJoursObjectif(od, 'pd')}
       <label class="flex item" style="cursor:pointer"><input type="checkbox" id="pa-l" ${R.choixLibre !== false ? 'checked' : ''}> <span>Chacun peut choisir son objectif et son thème (quand je n'en donne pas)</span></label></div>
+    ${htmlProgrammeThemes()}
     <div class="carte"><h3>📅 Thèmes des semaines</h3><p class="aide">Laissez « Libre » pour que chacun choisisse (ou qu'IQRA propose un thème).</p>
       ${semaines.map(s => { const t = (R.themes || {})[s] || {}; return `<div class="champ"><label>Semaine du ${dateFr(s)}</label><select data-th="${s}"><option value="">Libre</option>${THEMES_POESIE.map(([a, f]) => `<option value="${esc(a)}|${esc(f)}" ${t.ar === a ? 'selected' : ''}>${a} — ${f}</option>`).join('')}${t.ar && !THEMES_POESIE.some(x => x[0] === t.ar) ? `<option value="${esc(t.ar)}|${esc(t.fr || '')}" selected>${esc(t.ar)}</option>` : ''}</select></div>`; }).join('')}
       <button class="btn plein" id="pa-ok">Enregistrer l'objectif et les thèmes</button></div>`;
@@ -7496,9 +7516,11 @@ function poAcces(c) {
   $$('[data-acc]', c).forEach(b => b.onchange = async () => {
     if (!exigerEnLigne()) { b.checked = !b.checked; return; }
     const cle = b.dataset.acc; await DB.update(chemin(''), { [`poesieRegles/acces/${cle}`]: b.checked ? { par: S.u.nom, le: new Date().toISOString() } : null, ['journal/' + uid('j')]: { date: new Date().toISOString(), par: S.u.nom, action: `Atelier de poésie : accès ${b.checked ? 'donné à' : 'retiré à'} ${nomCle(cle)}` } });
-    const s = $(`[data-obj="${cle}"]`, c); if (s) s.disabled = !b.checked; toast(b.checked ? 'Accès donné.' : 'Accès retiré.', 'ok');
+    const s = $(`[data-obj="${cle}"]`, c); if (s) s.disabled = !b.checked; const s2 = $(`[data-thj="${cle}"]`, c); if (s2) s2.disabled = !b.checked; toast(b.checked ? 'Accès donné.' : 'Accès retiré.', 'ok');
   });
   $$('[data-obj]', c).forEach(b => b.onclick = ev => { ev.preventDefault(); objectifPersonne(b.dataset.obj); });
+  $$('[data-thj]', c).forEach(b => b.onclick = ev => { ev.preventDefault(); themesPersonne(b.dataset.thj); });
+  brancherProgrammeThemes(c);
   brancherJoursObjectif(c, 'pd');
   $('#pa-ok', c).onclick = async () => {
     if (!exigerEnLigne()) return; const maj = { 'poesieRegles/objectifDefaut': { jours: lireJoursObjectif(c, 'pd') }, 'poesieRegles/choixLibre': $('#pa-l', c).checked };
@@ -9181,7 +9203,7 @@ VUES.enligne = z => {
   const c = $('#il-c', z);
   if (ong === 'lien') return vueReglagesEnLigne(c, r);
   const l = ong === 'demandes' ? att.sort((a, b) => (b.paye ? 1 : 0) - (a.paye ? 1 : 0)) : D.filter(d => d.statut !== 'en_attente');
-  c.innerHTML = `${!r.actif ? `<div class="alerte att">Les inscriptions en ligne sont fermées. <button class="btn petit" data-oi2="lien">Les ouvrir et envoyer le lien</button></div>` : ''}
+  c.innerHTML = `${!DB.connecte && !MODE_LOCAL ? '<div class="alerte att">📶 Votre base est hors ligne : les nouvelles demandes d’inscription s’afficheront ici dès que la connexion revient. Les élèves peuvent s’inscrire en attendant.</div>' : ''}${r.actif === false ? `<div class="alerte att">Les inscriptions en ligne sont fermées. <button class="btn petit" data-oi2="lien">Les ouvrir et envoyer le lien</button></div>` : ''}
     <div class="liste">${l.map(d => `<div class="item" style="display:block"><div class="entre"><b>${esc(d.prenom)} ${esc(String(d.nom || '').toUpperCase())}</b>${d.statut === 'approuvee' ? '<span class="badge">✅ Approuvée</span>' : d.statut === 'refusee' ? '<span class="badge rouge">Refusée</span>' : d.paye ? '<span class="badge or">💰 Dit avoir payé</span>' : '<span class="badge gris">Paiement attendu</span>'}</div>
       <div class="sous">Demande du ${dateHeure(d.creeLe)} · identifiant choisi : <b>${esc(d.loginAffiche || d.login)}</b> · 📞 ${esc(d.telephone || '')}${d.tuteur && d.tuteur.nom ? ` · tuteur ${esc(d.tuteur.nom)} ${esc(d.tuteur.tel || '')}` : ''}</div>
       ${d.paye ? `<div class="sous">💰 Payé le ${dateHeure(d.payeLe)}${d.reference ? ' · réf. ' + esc(d.reference) : ''}${d.payeur ? ' · depuis ' + esc(d.payeur) : ''}</div>` : ''}${d.raison ? `<div class="sous">Raison du refus : ${esc(d.raison)}</div>` : ''}
@@ -9193,7 +9215,7 @@ VUES.enligne = z => {
 function vueReglagesEnLigne(c, r) {
   const n = (r.numeros || []).concat([{}, {}, {}]).slice(0, 3), lien = lienInscription(), p = P();
   c.innerHTML = `<div class="carte"><h3>🔗 Le lien d’inscription de votre markaz</h3>
-      <label class="flex item"><input type="checkbox" id="il-a" ${r.actif ? 'checked' : ''}> <b>Inscriptions en ligne ouvertes</b></label>
+      <label class="flex item"><input type="checkbox" id="il-a" ${r.actif !== false ? 'checked' : ''}> <b>Inscriptions en ligne ouvertes</b></label>
       <div class="champ mt"><input readonly value="${esc(lien)}" onclick="this.select()"></div>
       <div class="flex" style="gap:6px;flex-wrap:wrap"><button class="btn sec" id="il-cp">📋 Copier le lien</button><a class="btn wa" target="_blank" href="https://wa.me/?text=${encodeURIComponent(`Assalamou alaykoum. Inscrivez-vous en ligne au centre ${S.c.info.nom} (IQRA — Apprendre le Coran) : ${lien}`)}">📲 Envoyer sur WhatsApp</a></div>
       <div class="mt" style="max-width:220px">${typeof QR !== 'undefined' ? QR.svg(lien) : ''}</div><p class="aide">Code QR à imprimer ou à afficher : il ouvre le formulaire d’inscription.</p></div>
@@ -9207,7 +9229,6 @@ function vueReglagesEnLigne(c, r) {
   $('#il-cp', c).onclick = () => copierTexte(lien, 'Lien copié.');
   $('#il-ok', c).onclick = async () => {
     const numeros = [0, 1, 2].map(i => ({ op: $(`[data-ilo="${i}"]`, c).value, num: $(`[data-iln="${i}"]`, c).value.trim(), nom: $(`[data-ilt="${i}"]`, c).value.trim() })).filter(x => x.num);
-    if ($('#il-a', c).checked && !numeros.length) return toast('Indiquez au moins un numéro pour le dépôt.', 'err');
     if (!exigerEnLigne()) return;
     try { await DB.set(chemin('inscriptionEnLigne/reglages'), nettoyer({ actif: $('#il-a', c).checked, numeros, telephone: $('#il-t', c).value.trim(), frais: num($('#il-f', c).value), mensualite: num($('#il-m', c).value), payerMois: $('#il-pm', c).checked, message: $('#il-msg', c).value.trim() || null, par: S.u.nom, le: new Date().toISOString() })); toast('Réglages enregistrés.', 'ok'); }
     catch (er) { toast('Enregistrement impossible.', 'err'); }
@@ -9267,24 +9288,82 @@ function refuserEnLigne(d) {
   };
 }
 
-/* ---------- l'élève : le formulaire du lien ---------- */
+/* ---------- l'élève : le formulaire du lien (marche aussi sans connexion) ----------
+   L'élève peut s'inscrire même quand la base du markaz n'est pas joignable (pas de réseau, réseau faible) :
+   sa demande est gardée sur son téléphone et part toute seule dès que la connexion revient (à la réouverture
+   d'IQRA, au retour du réseau, ou toutes les minutes tant que la page est ouverte). Le fondateur ne voit la
+   demande qu'une fois arrivée dans la base du markaz, quand elle est connectée. Le lien doit avoir été ouvert
+   une fois avec Internet sur ce téléphone (pour connaître le centre) ; ensuite, plus besoin de réseau pour remplir. */
+const FILE_INSC = 'iqra_insc_file';
+const fileInsc = () => { try { return JSON.parse(localStorage.getItem(FILE_INSC) || '[]'); } catch (e) { return []; } };
+const ecrireFileInsc = l => { try { if (l.length) localStorage.setItem(FILE_INSC, JSON.stringify(l)); else localStorage.removeItem(FILE_INSC); } catch (e) { } };
+const lireJSON = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+const ecrireJSON = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
+const sansReseau = () => navigator.onLine === false;
+const lireVite = async (p, ms = 7000) => { if (sansReseau()) throw new Error('hors ligne'); return DB.get(p, ms); };
+/* envoie une demande gardée sur le téléphone : identifiant encore libre, puis écriture confirmée par le serveur */
+async function envoyerDemandeInsc(it) {
+  const base = `iqra_centres/${it.cid}/inscriptionEnLigne`;
+  const [compte, prise] = await Promise.all([lireVite(`iqra_centres/${it.cid}/comptes/${it.d.login}`), lireVite(`${base}/logins/${it.d.login}`)]);
+  let libre = !compte && (!prise || prise === it.id);
+  if (!libre && !compte && prise) { const dd = await lireVite(`${base}/demandes/${prise}`); libre = !dd || dd.statut === 'refusee'; }
+  if (!libre) { const er = new Error('Cet identifiant est déjà pris : choisissez-en un autre.'); er.pris = true; throw er; }
+  await DB.updateConfirme(base, { [`demandes/${it.id}`]: it.d, [`logins/${it.d.login}`]: it.id }, 20000);
+  notifierFondateurCentre(it.cid, '🌐 Nouvelle inscription en ligne', `${it.d.prenom} ${it.d.nom} s’est inscrit(e) en ligne (identifiant ${it.d.loginAffiche || it.d.login})${it.d.paye ? ' et dit avoir payé' : ''}.`);
+}
+async function envoyerPayeInsc(it) {
+  await DB.updateConfirme(`iqra_centres/${it.cid}/inscriptionEnLigne/demandes/${it.id}`, it.m, 20000);
+  notifierFondateurCentre(it.cid, '💰 Paiement d’inscription', `${it.nom || 'Un élève'} dit avoir payé son inscription : vérifiez le dépôt et approuvez.`);
+}
+let _envoiInsc = false;
+async function envoyerFileInscriptions() {
+  if (_envoiInsc || sansReseau()) return; const l = fileInsc(); if (!l.length) return;
+  _envoiInsc = true; let reste = l.slice();
+  try {
+    for (const it of l) {
+      if (it.erreur === 'pris') continue;                  // attend que l'élève choisisse un autre identifiant
+      try {
+        if (it.type === 'demande') await envoyerDemandeInsc(it); else await envoyerPayeInsc(it);
+        reste = reste.filter(x => x !== it);
+        const memo = lireJSON('iqra_insc_' + it.cid); if (memo && memo.id === it.id) { memo.envoye = true; ecrireJSON('iqra_insc_' + it.cid, memo); }
+      } catch (e) { if (e.pris) { it.erreur = 'pris'; } else break; }   // pas de réseau : on réessaiera
+    }
+  } finally { ecrireFileInsc(reste); _envoiInsc = false; }
+  const z = $('#st-attente'); if (z && !reste.some(x => x.cid === z.dataset.cid)) { const c = lireJSON('iqra_insc_c_' + z.dataset.code); if (c) ecranInscriptionEnLigne(z.dataset.code); }
+}
+window.addEventListener('online', () => setTimeout(envoyerFileInscriptions, 1500));
+setInterval(() => { if (fileInsc().length) envoyerFileInscriptions(); }, 60000);
+setTimeout(envoyerFileInscriptions, 4000);
+
 async function ecranInscriptionEnLigne(code) {
   code = String(code || '').trim().toUpperCase();
   $('#racine').innerHTML = `<div class="landing"><div class="boite"><p class="aide">Ouverture du formulaire d’inscription…</p></div></div>`;
-  let cid, info, r;
+  let cid = null, info = null, r = null, prm = null, horsLigne = false;
+  const cache = lireJSON('iqra_insc_c_' + code);
   try {
-    cid = await DB.get('iqra_codes/' + code); if (!cid) throw new Error('Ce lien d’inscription n’est pas valable.');
-    [info, r] = await Promise.all([DB.get(`iqra_centres/${cid}/info`), DB.get(`iqra_centres/${cid}/inscriptionEnLigne/reglages`)]);
-    if (!info || info.bloque) throw new Error('Ce centre n’est pas disponible.');
-  } catch (e) { $('#racine').innerHTML = `<div class="landing"><div class="boite"><div class="alerte err">${esc(e.message || 'Le centre ne répond pas. Vérifiez la connexion.')}</div><button class="btn plein" onclick="location.hash='';ecranAccueil()">Ouvrir IQRA</button></div></div>`; return; }
-  r = r || {};
-  const memo = (() => { try { return JSON.parse(localStorage.getItem('iqra_insc_' + cid) || 'null'); } catch (e) { return null; } })();
-  if (memo && memo.id) { const d = await DB.get(`iqra_centres/${cid}/inscriptionEnLigne/demandes/${memo.id}`).catch(() => null); if (d) return ecranStatutInscription(cid, info, Object.assign({ id: memo.id }, d), r); }
+    cid = await lireVite('iqra_codes/' + code);
+    if (!cid) { $('#racine').innerHTML = `<div class="landing"><div class="boite"><div class="alerte err">Ce lien d’inscription n’est pas valable.</div><button class="btn plein" onclick="location.hash='';ecranAccueil()">Ouvrir IQRA</button></div></div>`; return; }
+    [info, r, prm] = await Promise.all([lireVite(`iqra_centres/${cid}/info`), lireVite(`iqra_centres/${cid}/inscriptionEnLigne/reglages`), lireVite(`iqra_centres/${cid}/params`).catch(() => null)]);
+    if (!info || info.bloque) { $('#racine').innerHTML = `<div class="landing"><div class="boite"><div class="alerte err">Ce centre n’est pas disponible.</div></div></div>`; return; }
+    ecrireJSON('iqra_insc_c_' + code, { cid, info: { nom: info.nom, code: info.code, logo: info.logo || '', devise: info.devise || '', tel1: info.tel1 || '' }, r: r || {}, prm: { fraisInscription: (prm || {}).fraisInscription, mensualite: (prm || {}).mensualite }, le: new Date().toISOString() });
+  } catch (e) {
+    if (!cache) { $('#racine').innerHTML = `<div class="landing"><div class="boite"><div class="alerte att">📶 Pas de connexion. Ouvrez ce lien une première fois avec Internet : ensuite, vous pourrez remplir l’inscription même sans réseau.</div><button class="btn plein" onclick="ecranInscriptionEnLigne('${esc(code)}')">Réessayer</button></div></div>`; window.addEventListener('online', () => { if (/^#inscrire=/.test(location.hash)) ecranInscriptionEnLigne(code); }, { once: true }); return; }
+    ({ cid, info, r, prm } = cache); horsLigne = true;
+  }
+  r = r || {}; prm = prm || {};
+  const memo = lireJSON('iqra_insc_' + cid), enFile = fileInsc().find(x => x.type === 'demande' && x.cid === cid);
+  if (memo && memo.id) {
+    let d = null; if (!horsLigne && !enFile) d = await lireVite(`iqra_centres/${cid}/inscriptionEnLigne/demandes/${memo.id}`).catch(() => undefined);
+    if (d === null && memo.envoye) { ecrireJSON('iqra_insc_' + cid, null); }      // demande effacée : nouvelle inscription possible
+    else return ecranStatutInscription(cid, info, Object.assign({ id: memo.id }, d || (enFile && enFile.d) || memo.d || {}), r, prm, false, horsLigne);
+  }
   const tete = `<div class="flex" style="margin-bottom:10px">${info.logo ? `<img src="${info.logo}" style="width:58px;height:58px;object-fit:contain;border-radius:12px">` : '<div class="avatar" style="width:58px;height:58px;font-size:26px">🕌</div>'}<div><div style="font-weight:700;font-size:18px;color:var(--vert)">${esc(info.nom)}</div><div class="aide">Inscription en ligne · IQRA</div></div></div>`;
-  if (!r.actif) { $('#racine').innerHTML = `<div class="landing"><div class="boite">${tete}<div class="alerte att">Les inscriptions en ligne de ce centre sont fermées pour le moment. Contactez le centre${r.telephone ? ' au ' + esc(r.telephone) : ''}.</div><button class="btn blanc plein" onclick="location.hash='';ecranAccueil()">Ouvrir IQRA</button></div></div>`; return; }
+  if (r.actif === false) { $('#racine').innerHTML = `<div class="landing"><div class="boite">${tete}<div class="alerte att">Les inscriptions en ligne de ce centre sont fermées pour le moment. Contactez le centre${r.telephone || info.tel1 ? ' au ' + esc(r.telephone || info.tel1) : ''}.</div><button class="btn blanc plein" onclick="location.hash='';ecranAccueil()">Ouvrir IQRA</button></div></div>`; return; }
+  const mt = montantInsc(r, prm);
   $('#racine').innerHTML = `<div class="landing"><div class="boite" style="max-width:640px">${tete}
+    ${horsLigne ? '<div class="alerte att">📶 Pas de connexion pour le moment : remplissez quand même votre inscription. Elle sera gardée sur ce téléphone et partira toute seule dès que la connexion revient.</div>' : ''}
     ${r.message ? `<div class="alerte info">${esc(r.message)}</div>` : ''}
-    <p class="aide">Remplissez votre fiche, choisissez votre identifiant et votre mot de passe, puis confirmez. Frais : <b>${gnf(montantEnLigne(r), info.devise)}</b>${r.payerMois ? ' (inscription et premier mois)' : " (frais d'inscription)"}.</p>
+    <p class="aide">Remplissez votre fiche, choisissez votre identifiant et votre mot de passe, puis confirmez.${mt ? ` Frais : <b>${gnf(mt, info.devise)}</b>${r.payerMois ? ' (inscription et premier mois)' : " (frais d'inscription)"}.` : ''}</p>
     <h3>👤 L’élève</h3><div class="grille"><div class="champ"><label class="req">Prénom</label><input id="ie-p" autocomplete="given-name"></div><div class="champ"><label class="req">Nom</label><input id="ie-n" autocomplete="family-name"></div>
       <div class="champ"><label class="req">Sexe</label><select id="ie-s"><option value="">—</option><option value="M">Masculin</option><option value="F">Féminin</option></select></div><div class="champ"><label>Date de naissance</label><input id="ie-d" type="date"></div>
       <div class="champ"><label>Lieu de naissance</label><input id="ie-l"></div><div class="champ"><label>Adresse (quartier, ville)</label><input id="ie-a"></div>
@@ -9304,47 +9383,58 @@ async function ecranInscriptionEnLigne(code) {
     if (m1 !== m2) return toast('Les deux mots de passe ne sont pas identiques.', 'err');
     if (!$('#ie-ok').checked) return toast('Cochez la confirmation.', 'err');
     const b = $('#ie-go'); b.disabled = true; b.textContent = 'Enregistrement…';
-    try {
-      const [compte, prise] = await Promise.all([DB.get(`iqra_centres/${cid}/comptes/${cle}`), DB.get(`iqra_centres/${cid}/inscriptionEnLigne/logins/${cle}`)]);
-      let libre = !compte;
-      if (libre && prise) { const dd = await DB.get(`iqra_centres/${cid}/inscriptionEnLigne/demandes/${prise}`); libre = !dd || dd.statut === 'refusee'; }
-      if (!libre) throw new Error('Cet identifiant est déjà pris : choisissez-en un autre.');
-      const id = uid('ins'), maint = new Date().toISOString();
-      const d = nettoyer({ prenom: v('ie-p'), nom: v('ie-n'), sexe: v('ie-s'), dateNaissance: v('ie-d') || null, lieuNaissance: v('ie-l') || null, adresse: v('ie-a') || null, telephone: v('ie-t'), niveau: v('ie-niv') || null, tuteur: { nom: v('ie-tn'), lien: v('ie-tl'), tel: v('ie-tt') }, login: cle, loginAffiche: login, hash: empreinte(cid + '|' + cle, m1), statut: 'en_attente', paye: false, creeLe: maint, montant: montantEnLigne(r) });
-      await DB.update(`iqra_centres/${cid}`, { [`inscriptionEnLigne/demandes/${id}`]: d, [`inscriptionEnLigne/logins/${cle}`]: id });
-      try { localStorage.setItem('iqra_insc_' + cid, JSON.stringify({ id, code })); } catch (e) { }
-      notifierFondateurCentre(cid, '🌐 Nouvelle inscription en ligne', `${d.prenom} ${d.nom} s’est inscrit(e) en ligne (identifiant ${login}).`);
-      ecranStatutInscription(cid, info, Object.assign({ id }, d), r, true);
-    } catch (e) { toast(e.message || 'Inscription impossible. Vérifiez la connexion.', 'err'); b.disabled = false; b.textContent = '✅ Confirmer mon inscription'; }
+    const id = uid('ins');
+    const d = nettoyer({ prenom: v('ie-p'), nom: v('ie-n'), sexe: v('ie-s'), dateNaissance: v('ie-d') || null, lieuNaissance: v('ie-l') || null, adresse: v('ie-a') || null, telephone: v('ie-t'), niveau: v('ie-niv') || null, tuteur: { nom: v('ie-tn'), lien: v('ie-tl'), tel: v('ie-tt') }, login: cle, loginAffiche: login, hash: empreinte(cid + '|' + cle, m1), statut: 'en_attente', paye: false, creeLe: new Date().toISOString(), montant: mt });
+    const it = { type: 'demande', cid, code, id, d };
+    let envoye = false;
+    if (!sansReseau()) { try { await envoyerDemandeInsc(it); envoye = true; } catch (e) { if (e.pris) { toast(e.message, 'err'); b.disabled = false; b.textContent = '✅ Confirmer mon inscription'; return; } } }
+    if (!envoye) ecrireFileInsc(fileInsc().concat([it]));          // gardée sur le téléphone : partira au retour du réseau
+    ecrireJSON('iqra_insc_' + cid, { id, code, d, envoye });
+    ecranStatutInscription(cid, info, Object.assign({ id }, d), r, prm, true, !envoye);
   };
 }
-/* statut de la demande : paiement, attente d'approbation, refus (avec la raison), approbation */
-async function ecranStatutInscription(cid, info, d, r, nouveau) {
-  if (!r) r = (await DB.get(`iqra_centres/${cid}/inscriptionEnLigne/reglages`).catch(() => null)) || {};
-  const tel = r.telephone || '', dev = info.devise;
-  const corps = d.statut === 'approuvee' ? `<div class="alerte ok">✅ <b>Votre inscription est approuvée.</b> Vous êtes élève du centre : connectez-vous avec votre identifiant <b>${esc(d.loginAffiche || d.login)}</b> et votre mot de passe.</div><button class="btn plein" id="st-cx">Me connecter</button>`
+const montantInsc = (r, prm) => num(r.frais != null ? r.frais : (prm || {}).fraisInscription) + (r.payerMois ? num(r.mensualite != null ? r.mensualite : (prm || {}).mensualite) : 0);
+/* statut de la demande : envoi en attente (sans réseau), paiement, attente d'approbation, refus (avec la raison), approbation */
+async function ecranStatutInscription(cid, info, d, r, prm, nouveau, horsLigne) {
+  if (!r) r = (await lireVite(`iqra_centres/${cid}/inscriptionEnLigne/reglages`).catch(() => null)) || ((lireJSON('iqra_insc_c_' + info.code) || {}).r) || {};
+  const tel = r.telephone || info.tel1 || '', dev = info.devise, file = fileInsc(), att = file.find(x => x.type === 'demande' && x.id === d.id);
+  const mt = d.montant != null ? d.montant : montantInsc(r, prm);
+  const corps = att && att.erreur === 'pris' ? `<div class="alerte err">❌ L’identifiant <b>${esc(d.loginAffiche || d.login)}</b> était déjà pris quand votre inscription est partie. Choisissez-en un autre :</div>
+      <div class="grille"><div class="champ"><label>Nouvel identifiant</label><input id="st-nid" autocapitalize="none"></div><div class="champ"><label>Votre mot de passe</label><input id="st-nmdp" type="password"></div></div><button class="btn plein" id="st-renv">Renvoyer mon inscription</button>`
+    : d.statut === 'approuvee' ? `<div class="alerte ok">✅ <b>Votre inscription est approuvée.</b> Vous êtes élève du centre : connectez-vous avec votre identifiant <b>${esc(d.loginAffiche || d.login)}</b> et votre mot de passe.</div><button class="btn plein" id="st-cx">Me connecter</button>`
     : d.statut === 'refusee' ? `<div class="alerte err">❌ <b>Le fondateur n’a pas approuvé votre inscription.</b><br>Raison : ${esc(d.raison || '—')}</div>${tel ? `<a class="btn blanc plein" href="tel:${esc(tel)}">📞 Appeler le centre (${esc(tel)})</a>` : ''}<button class="btn sec plein mt" id="st-re">Faire une nouvelle demande</button>`
-    : `${nouveau ? '<div class="alerte ok">✅ Votre inscription est enregistrée.</div>' : ''}
-      <div class="carte"><h3>💰 Paiement</h3><p>Pour que votre compte soit approuvé, déposez <b>${gnf(d.montant != null ? d.montant : montantEnLigne(r), dev)}</b> sur l’un de ces numéros :</p><p>${libNumeros(r) || '—'}</p>
+    : `${att ? `<div class="alerte att" id="st-attente" data-cid="${esc(cid)}" data-code="${esc(info.code)}">📶 <b>Votre inscription est gardée sur ce téléphone.</b> Elle partira toute seule dès que la connexion revient (même si vous fermez IQRA : rouvrez-la quand vous avez du réseau). Le fondateur la verra à ce moment-là.</div>` : nouveau ? '<div class="alerte ok">✅ Votre inscription est enregistrée : le fondateur la voit dès que sa base est connectée.</div>' : ''}
+      <div class="carte"><h3>💰 Paiement</h3>${(r.numeros || []).some(n => n && n.num) ? `<p>Pour que votre compte soit approuvé, déposez ${mt ? `<b>${gnf(mt, dev)}</b>` : 'les frais'} sur l’un de ces numéros :</p><p>${libNumeros(r)}</p>` : `<p>Pour que votre compte soit approuvé, payez ${mt ? `<b>${gnf(mt, dev)}</b>` : 'les frais'} au centre : il vous indiquera comment.</p>`}
         ${tel ? `<div class="alerte att">📞 <b>Appelez le ${esc(tel)} avant de vous connecter</b>, pour prévenir le centre de votre paiement.</div><a class="btn blanc plein" href="tel:${esc(tel)}">📞 Appeler le centre</a>` : ''}
         ${d.paye ? `<div class="alerte or mt">💰 Vous avez indiqué avoir payé le ${dateHeure(d.payeLe)}. <b>Attendez l’approbation du fondateur</b> : vous pourrez ensuite vous connecter.</div>` : `<div class="champ mt"><label>Numéro qui a payé (facultatif)</label><input id="st-py" inputmode="tel"></div><div class="champ"><label>Référence du dépôt (facultatif)</label><input id="st-ref" placeholder="ex. le code reçu par SMS"></div><button class="btn plein or" id="st-pay">✅ J’ai payé</button>`}</div>
       <p class="aide">Identifiant choisi : <b>${esc(d.loginAffiche || d.login)}</b> · code du centre : <b>${esc(info.code)}</b>. Tant que le fondateur n’a pas approuvé, la connexion vous demandera d’attendre.</p>`;
   $('#racine').innerHTML = `<div class="landing"><div class="boite" style="max-width:620px"><div style="font-weight:700;font-size:18px;color:var(--vert);margin-bottom:8px">${esc(info.nom)}</div>
-    <h3>Mon inscription : ${esc(d.prenom || '')} ${esc(String(d.nom || '').toUpperCase())}</h3>${corps}
+    <h3>Mon inscription : ${esc(d.prenom || '')} ${esc(String(d.nom || '').toUpperCase())}</h3>${horsLigne && !att ? '<div class="alerte att">📶 Pas de connexion : voici le dernier état connu de votre inscription.</div>' : ''}${corps}
     <div style="text-align:center;margin-top:12px"><button class="lien" id="st-acc">Ouvrir IQRA</button></div></div></div>`;
   $('#st-acc').onclick = () => { location.hash = ''; ecranAccueil(); };
-  const cx = $('#st-cx'); if (cx) cx.onclick = () => { location.hash = ''; try { localStorage.removeItem('iqra_insc_' + cid); } catch (e) { } memoriserCentre(info.code, info.nom, d.loginAffiche || d.login); ecranConnexion(cid, info); };
-  const re = $('#st-re'); if (re) re.onclick = () => { try { localStorage.removeItem('iqra_insc_' + cid); } catch (e) { } ecranInscriptionEnLigne(info.code); };
+  const cx = $('#st-cx'); if (cx) cx.onclick = () => { location.hash = ''; ecrireJSON('iqra_insc_' + cid, null); memoriserCentre(info.code, info.nom, d.loginAffiche || d.login); ecranConnexion(cid, info); };
+  const re = $('#st-re'); if (re) re.onclick = () => { ecrireJSON('iqra_insc_' + cid, null); ecranInscriptionEnLigne(info.code); };
+  const rv = $('#st-renv'); if (rv) rv.onclick = async () => {
+    const login = $('#st-nid').value.trim(), cle = cleLogin(login), mdp = $('#st-nmdp').value;
+    if (!/^[a-z0-9_\-]{3,30}$/.test(cle)) return toast('Identifiant : 3 à 30 lettres ou chiffres (sans accent ni espace).', 'err');
+    if (mdp.length < 4) return toast('Écrivez votre mot de passe.', 'err');
+    const l = fileInsc(), x = l.find(y => y.id === d.id); if (!x) return;
+    Object.assign(x.d, { login: cle, loginAffiche: login, hash: empreinte(cid + '|' + cle, mdp) }); delete x.erreur; ecrireFileInsc(l);
+    ecrireJSON('iqra_insc_' + cid, { id: d.id, code: info.code, d: x.d, envoye: false });
+    await envoyerFileInscriptions(); ecranStatutInscription(cid, info, Object.assign({ id: d.id }, x.d), r, prm, false, sansReseau());
+  };
   const py = $('#st-pay'); if (py) py.onclick = async () => {
     py.disabled = true; py.textContent = 'Envoi…';
-    try {
-      const m = { paye: true, payeLe: new Date().toISOString(), reference: $('#st-ref').value.trim() || null, payeur: $('#st-py').value.trim() || null };
-      await DB.update(`iqra_centres/${cid}/inscriptionEnLigne/demandes/${d.id}`, nettoyer(m));
-      notifierFondateurCentre(cid, '💰 Paiement d’inscription', `${d.prenom} ${d.nom} dit avoir payé son inscription : vérifiez le dépôt et approuvez.`);
-      ecranStatutInscription(cid, info, Object.assign({}, d, m), r);
-    } catch (e) { toast('Envoi impossible. Vérifiez la connexion.', 'err'); py.disabled = false; py.textContent = '✅ J’ai payé'; }
+    const m = nettoyer({ paye: true, payeLe: new Date().toISOString(), reference: $('#st-ref').value.trim() || null, payeur: $('#st-py').value.trim() || null });
+    const l = fileInsc(), dem = l.find(x => x.type === 'demande' && x.id === d.id);
+    if (dem) { Object.assign(dem.d, m); ecrireFileInsc(l); }                       // la demande n'est pas encore partie : le paiement part avec elle
+    else { let ok = false; if (!sansReseau()) { try { await envoyerPayeInsc({ cid, id: d.id, m, nom: `${d.prenom} ${d.nom}` }); ok = true; } catch (e) { } }
+      if (!ok) ecrireFileInsc(fileInsc().concat([{ type: 'paye', cid, id: d.id, m, nom: `${d.prenom} ${d.nom}` }])); }
+    const memo = lireJSON('iqra_insc_' + cid) || { id: d.id, code: info.code }; memo.d = Object.assign({}, memo.d || d, m); ecrireJSON('iqra_insc_' + cid, memo);
+    ecranStatutInscription(cid, info, Object.assign({}, d, m), r, prm, false, horsLigne);
   };
 }
+
 /* prévenir le fondateur (notification, même IQRA fermée) */
 async function notifierFondateurCentre(cid, titre, texte) {
   try {
@@ -9355,6 +9445,8 @@ async function notifierFondateurCentre(cid, titre, texte) {
 }
 /* à la connexion : un identifiant d'inscription en ligne pas encore approuvé */
 async function statutInscriptionALaConnexion(cid, info, cle, mdp) {
+  const loc = fileInsc().find(x => x.type === 'demande' && x.cid === cid && x.d && x.d.login === cle);      // pas encore partie (sans réseau)
+  if (loc && loc.d.hash === empreinte(cid + '|' + cle, mdp)) { ecranStatutInscription(cid, info, Object.assign({ id: loc.id }, loc.d), null, null, false, true); envoyerFileInscriptions(); return true; }
   const id = await DB.get(`iqra_centres/${cid}/inscriptionEnLigne/logins/${cle}`).catch(() => null); if (!id) return false;
   const d = await DB.get(`iqra_centres/${cid}/inscriptionEnLigne/demandes/${id}`).catch(() => null);
   if (!d || d.statut === 'approuvee' || d.hash !== empreinte(cid + '|' + cle, mdp)) return false;
@@ -9523,6 +9615,448 @@ leconEcriture = (function (orig) {
     } });
   };
 })(leconEcriture);
+
+/* ============================ ATELIER DE POÉSIE : ÉCRIRE SON DÎWÂN SUR UN MODÈLE ============================
+   - Le fondateur programme chaque jour de la semaine (ou une date précise) un ou plusieurs thèmes, pour tous
+     ou pour une personne ; le nombre de vers de chaque jour reste l'objectif déjà réglé.
+   - L'élève choisit un des thèmes du jour ; IQRA lui propose un passage modèle (2 à 4 vers) des grands poètes
+     (Dîwân al-ʿArab) sur ce thème : un autre à chaque « 🔄 », sans répétition ; il écrit ses propres vers sur
+     le même mètre (البحر), la même rime (الرويّ), la même voyelle de rime et la même qâfiya : chaque vers est
+     vérifié aussitôt par le moteur métrique.
+   - Mots-clés du jour (vocabulaire classique vocalisé, traduit en français), mots de rime des grands poètes,
+     et pour chaque vers : des mots plus riches, des mots de rime, des mots du thème.
+   - Les poèmes restent modifiables, et peuvent être supprimés, à tout moment.
+   Données (nouveaux nœuds seulement) : poesieRegles/themesJours/<_tous | clé>/j<1…7> = { t<n>: {ar, fr} } ;
+             poesieRegles/themesDates/<AAAA-MM-JJ> = { t<n>: {ar, fr} } ;
+             diwan/<clé>/<id>.modele = { theme, bahr, rime, poete, poeteFr, vers } (champ ajouté au poème écrit sur un modèle)
+   Fichier exemples-poesie.js : passages modèles par thème + mots de rime des poètes (chargé à la demande,
+   gardé ensuite sur l'appareil).
+   ============================================================================================================ */
+let _exemples = null;
+function chargerExemples() {
+  if (window.IQRA_EXEMPLES) return Promise.resolve(window.IQRA_EXEMPLES);
+  if (_exemples) return _exemples;
+  _exemples = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'exemples-poesie.js'; s.onload = () => window.IQRA_EXEMPLES ? res(window.IQRA_EXEMPLES) : rej(new Error('exemples')); s.onerror = () => { _exemples = null; rej(new Error('exemples')); }; document.head.appendChild(s); });
+  return _exemples;
+}
+
+/* ---------- vocabulaire classique : mot vocalisé | traduction ---------- */
+const _lex = s => s.split(';').map(x => x.split('|').map(y => y.trim())).filter(x => x[0] && x[1]);
+const LEXIQUE_POESIE = {
+  'المديح النبوي': _lex('المُصْطَفَى|l’Élu (le Prophète ﷺ);المُخْتَارُ|le Choisi;الهَادِي|le guide;البَشِيرُ|l’annonciateur de la bonne nouvelle;النَّذِيرُ|l’avertisseur;السِّرَاجُ المُنِيرُ|la lampe qui éclaire;الشَّفِيعُ|l’intercesseur;الشَّفَاعَةُ|l’intercession;طَيْبَةُ|Ṭayba (Médine);الرَّوْضَةُ|le Jardin (à Médine);الكَوْثَرُ|al-Kawthar (le bassin, l’abondance);الهُدَى|la bonne direction;الرِّسَالَةُ|le message;الأَمِينُ|le digne de confiance;خَاتَمُ الرُّسُلِ|le sceau des messagers;الخُلُقُ العَظِيمُ|le caractère sublime;الرَّحْمَةُ المُهْدَاةُ|la miséricorde offerte;الصَّحَابَةُ|les Compagnons;السَّنَا|l’éclat lumineux;الصَّلَاةُ وَالسَّلَامُ|la prière et le salut (sur lui);المَبْعَثُ|la mission prophétique;السِّيرَةُ|la biographie (sîra)'),
+  'التوحيد والإيمان': _lex('الوَاحِدُ الأَحَدُ|l’Unique, le Seul;الصَّمَدُ|l’Absolu (dont tout dépend);التَّوْحِيدُ|l’unicité de Dieu;اليَقِينُ|la certitude;الإِخْلَاصُ|la sincérité de l’intention;التَّوَكُّلُ|la confiance en Dieu;الخَالِقُ|le Créateur;البَارِئُ|Celui qui donne l’existence;المَلَكُوتُ|le Royaume céleste;العَرْشُ|le Trône;السُّجُودُ|la prosternation;الخُشُوعُ|le recueillement;الذِّكْرُ|l’évocation de Dieu;التَّقْوَى|la piété;الفِطْرَةُ|la nature originelle;الآيَاتُ|les signes;الجَلَالُ|la majesté;الإِحْسَانُ|l’excellence dans l’adoration;المَوْلَى|le Maître, le Protecteur;الرَّجَاءُ|l’espérance;الإِيمَانُ|la foi'),
+  'العلم وفضله': _lex('العِلْمُ|la science, le savoir;العُلَمَاءُ|les savants;القَلَمُ|le calame;اليَرَاعُ|le calame (de roseau);المِدَادُ|l’encre;الدَّفَاتِرُ|les cahiers;الكُتُبُ|les livres;الحِكْمَةُ|la sagesse;النُّهَى|la raison;الأَلْبَابُ|les esprits doués d’intelligence;الفِكْرُ|la réflexion;الجَهْلُ|l’ignorance;النُّورُ|la lumière;السَّهَرُ|la veille (nuits d’étude);المَعَالِي|les nobles rangs;الطَّالِبُ|l’étudiant;المُعَلِّمُ|l’enseignant;الأَدَبُ|la bonne éducation, les lettres;الفَهْمُ|la compréhension;الرِّفْعَةُ|l’élévation;الفِقْهُ|la compréhension profonde'),
+  'الأم': _lex('الأُمُّ|la mère;الوَالِدَةُ|la mère (celle qui a enfanté);الأُمُّ الرَّؤُومُ|la mère tendre;الحَنَانُ|la tendresse;الحُنُوُّ|la sollicitude tendre;الحِضْنُ|le giron, les bras;المَهْدُ|le berceau;الرَّضِيعُ|le nourrisson;السَّهَرُ|les nuits de veille;الدُّعَاءُ|l’invocation;البِرُّ|la piété filiale;الرَّحِمُ|le sein maternel, les liens du sang;الحَمْلُ|la grossesse;الوَهْنُ|la faiblesse endurée;الشَّفَقَةُ|la compassion;الدِّفْءُ|la chaleur;الحَنُونُ|tendre, affectueuse;فِلْذَةُ الكَبِدِ|l’enfant chéri (« morceau du foie »);العَطْفُ|l’affection;الوَفَاءُ|la fidélité;الجَنَّةُ تَحْتَ أَقْدَامِهَا|le Paradis est sous ses pieds'),
+  'الصبر': _lex('الصَّبْرُ|la patience;الجَلَدُ|l’endurance;الثَّبَاتُ|la constance;المِحْنَةُ|l’épreuve;البَلَاءُ|l’épreuve, le malheur;الشِّدَّةُ|la difficulté;الفَرَجُ|la délivrance;العُسْرُ|la difficulté;اليُسْرُ|la facilité;الرِّضَا|l’acceptation sereine;النَّوَائِبُ|les coups du sort;الخُطُوبُ|les grands malheurs;الدَّهْرُ|le temps, le sort;الكَرْبُ|l’angoisse;الحِلْمُ|la longanimité;العَاقِبَةُ|l’issue, la fin;الأَجْرُ|la récompense;التَّجَلُّدُ|le courage d’endurer;العَزْمُ|la résolution;الهُمُومُ|les soucis;الاصْطِبَارُ|la persévérance'),
+  'الأخلاق': _lex('المُرُوءَةُ|la noblesse de conduite;الشَّهَامَةُ|la grandeur d’âme;الكَرَمُ|la générosité;الجُودُ|la largesse;السَّخَاءُ|la libéralité;الوَفَاءُ|la fidélité;الصِّدْقُ|la sincérité;الأَمَانَةُ|l’honnêteté (le dépôt confié);الحَيَاءُ|la pudeur;الحِلْمُ|la longanimité;التَّوَاضُعُ|l’humilité;العَفَافُ|la retenue, la chasteté;النَّجْدَةُ|le secours au besoin;الإِيثَارُ|l’altruisme;الشِّيَمُ|les vertus (traits de caractère);الخِصَالُ|les qualités;السَّجَايَا|les dispositions naturelles;المَكَارِمُ|les nobles actions;العِرْضُ|l’honneur;الكِبْرُ|l’orgueil;الغَدْرُ|la trahison'),
+  'الوطن': _lex('الوَطَنُ|la patrie;الدِّيَارُ|les demeures (le pays);الرُّبُوعُ|les terres, les campements;الثَّرَى|le sol;الحِمَى|le territoire protégé;المَغَانِي|les lieux habités et aimés;المَنَازِلُ|les demeures;الحَنِينُ|la nostalgie;الغُرْبَةُ|l’exil;الأَهْلُ|les siens;العَشِيرَةُ|le clan;الفِدَاءُ|le sacrifice (rançon);الذَّوْدُ|la défense;المَجْدُ|la gloire;النَّهَرُ|le fleuve;الجِبَالُ|les montagnes;السُّهُولُ|les plaines;العَلَمُ|l’étendard;الأَجْدَادُ|les ancêtres;البِلَادُ|le pays;التُّرَابُ|la terre natale'),
+  'الطبيعة': _lex('الرَّوْضُ|le jardin fleuri;الزَّهْرُ|les fleurs;النَّسِيمُ|la brise;الصَّبَا|le zéphyr (vent d’est);الغَيْثُ|la pluie bienfaisante;المُزْنُ|les nuages de pluie;السَّحَابُ|les nuages;البَرْقُ|l’éclair;الغَدِيرُ|l’étang;الجَدْوَلُ|le ruisseau;النَّدَى|la rosée;الأَغْصَانُ|les rameaux;الطَّيْرُ|les oiseaux;الحَمَائِمُ|les colombes;الفَجْرُ|l’aube;الأَصِيلُ|la fin du jour;البَدْرُ|la pleine lune;الكَوَاكِبُ|les astres;الأُفُقُ|l’horizon;الرَّبِيعُ|le printemps;الخَمَائِلُ|les bosquets'),
+  'التوبة': _lex('التَّوْبَةُ|le repentir;الإِنَابَةُ|le retour à Dieu;الاسْتِغْفَارُ|la demande de pardon;الذُّنُوبُ|les péchés;الخَطَايَا|les fautes;المَعَاصِي|les désobéissances;النَّدَمُ|le regret;الغُفْرَانُ|le pardon;العَفْوُ|l’indulgence;الرَّحْمَةُ|la miséricorde;الدُّمُوعُ|les larmes;البُكَاءُ|les pleurs;السَّحَرُ|la fin de la nuit (avant l’aube);الرَّجَاءُ|l’espoir;الخَوْفُ|la crainte;الذُّلُّ|l’humilité devant Dieu;الغَفُورُ|le Tout-Pardonnant;التَّوَّابُ|Celui qui accueille le repentir;الأَوْبَةُ|le retour;الضَّلَالُ|l’égarement;الهِدَايَةُ|la guidance'),
+  'الصداقة': _lex('الصَّدِيقُ|l’ami;الخِلُّ|l’ami intime;الخَلِيلُ|l’ami très cher;الصَّاحِبُ|le compagnon;الرَّفِيقُ|le compagnon de route;الإِخَاءُ|la fraternité;الوُدُّ|l’affection;المَوَدَّةُ|l’amitié affectueuse;الوَفَاءُ|la fidélité;الصَّفَاءُ|la pureté des cœurs;النُّصْحُ|le conseil sincère;الجَفَاءُ|la froideur;الهَجْرُ|la rupture;العِتَابُ|le reproche affectueux;الأُلْفَةُ|l’entente;النَّدِيمُ|le compagnon de veillée;السِّرُّ|le secret;الشِّدَّةُ|l’adversité (où se révèle l’ami);الجَلِيسُ|le compagnon d’assemblée;الأَخِلَّاءُ|les amis intimes;الصَّفِيُّ|l’ami sincère'),
+  'رمضان': _lex('رَمَضَانُ|Ramadan;الصِّيَامُ|le jeûne;الصَّوْمُ|le jeûne;الصَّائِمُ|celui qui jeûne;السُّحُورُ|le repas de l’aube;الإِفْطَارُ|la rupture du jeûne;القِيَامُ|la prière de nuit;التَّرَاوِيحُ|les prières de tarâwîḥ;لَيْلَةُ القَدْرِ|la Nuit du Destin;الهِلَالُ|le croissant de lune;التِّلَاوَةُ|la récitation du Coran;الجُودُ|la générosité;الصَّدَقَةُ|l’aumône;الغُفْرَانُ|le pardon;العِتْقُ مِنَ النَّارِ|l’affranchissement du Feu;الشَّهْرُ الكَرِيمُ|le mois noble;الرَّيَّانُ|al-Rayyân (porte des jeûneurs);الاعْتِكَافُ|la retraite spirituelle;العِيدُ|la fête;الفِطْرُ|la rupture (ʿĪd al-Fiṭr);البَرَكَةُ|la bénédiction'),
+  'الحج': _lex('الحَجُّ|le pèlerinage;الكَعْبَةُ|la Kaaba;البَيْتُ العَتِيقُ|l’Antique Maison;مَكَّةُ|La Mecque;عَرَفَاتُ|ʿArafât;مِنًى|Minâ;المُزْدَلِفَةُ|Muzdalifa;الطَّوَافُ|la circumambulation;السَّعْيُ|le parcours entre Ṣafâ et Marwa;زَمْزَمُ|Zamzam;الإِحْرَامُ|l’état de sacralisation;التَّلْبِيَةُ|la Talbiya (« Me voici… »);الحَجِيجُ|les pèlerins;الرَّكْبُ|la caravane;الحَرَمُ|l’enceinte sacrée;المَشَاعِرُ|les lieux saints;الهَدْيُ|l’offrande;المُلْتَزَمُ|al-Multazam;الشَّوْقُ|le désir ardent;الفَيَافِي|les déserts;المَقَامُ|la Station (d’Abraham)'),
+  'القرآن الكريم': _lex('القُرْآنُ|le Coran;التَّنْزِيلُ|la Révélation;الذِّكْرُ الحَكِيمُ|le Rappel sage;الآيَاتُ|les versets;السُّوَرُ|les sourates;التِّلَاوَةُ|la récitation;التَّرْتِيلُ|la psalmodie posée;التَّجْوِيدُ|l’art de bien réciter;الحِفْظُ|la mémorisation;الحَافِظُ|celui qui sait par cœur;المُصْحَفُ|l’exemplaire du Coran;الفُرْقَانُ|le Discernement;الهُدَى|la guidance;الشِّفَاءُ|la guérison;النُّورُ|la lumière;البَيَانُ|l’éloquence claire;الإِعْجَازُ|l’inimitabilité;التَّدَبُّرُ|la méditation;الوَحْيُ|la révélation;جِبْرِيلُ|Gabriel;المَثَانِي|les versets répétés'),
+  'الموت والآخرة': _lex('المَوْتُ|la mort;المَنِيَّةُ|la mort (le destin fatal);الحِمَامُ|le trépas;الرَّدَى|la mort, la perdition;الحَتْفُ|la mort;القَبْرُ|la tombe;اللَّحْدُ|la fosse;الكَفَنُ|le linceul;البِلَى|la décomposition;الفَنَاءُ|l’anéantissement;البَقَاءُ|la permanence;الحَشْرُ|le Rassemblement;البَعْثُ|la Résurrection;الحِسَابُ|le Jugement (les comptes);المِيزَانُ|la Balance;الصِّرَاطُ|le Pont;الجَنَّةُ|le Paradis;النَّارُ|le Feu;الزَّادُ|la provision (de bonnes œuvres);الرَّحِيلُ|le départ;الأَجَلُ|le terme fixé;السَّاعَةُ|l’Heure'),
+  'الشكر': _lex('الشُّكْرُ|la gratitude;الحَمْدُ|la louange;الثَّنَاءُ|l’éloge;النِّعْمَةُ|le bienfait;الآلَاءُ|les bienfaits de Dieu;الفَضْلُ|la grâce;المِنَّةُ|la faveur;العَطَاءُ|le don;الجَمِيلُ|le bienfait;الإِحْسَانُ|la bienfaisance;الامْتِنَانُ|la reconnaissance;المَزِيدُ|le surcroît;الوَهَّابُ|le Donateur;الرَّزَّاقُ|le Pourvoyeur;الكُفْرَانُ|l’ingratitude;الجُحُودُ|le reniement;الرَّغَدُ|l’aisance;الخَيْرُ|le bien;البَرَكَاتُ|les bénédictions;الأَيَادِي|les bienfaits (« les mains »);النَّعْمَاءُ|la prospérité'),
+  'الحكمة': _lex('الحِكْمَةُ|la sagesse;الحَكِيمُ|le sage;التَّجَارِبُ|les expériences;الأَيَّامُ|les jours (l’expérience);الدَّهْرُ|le temps, le destin;اللَّبِيبُ|l’homme sensé;العَاقِلُ|l’homme raisonnable;الحَزْمُ|la fermeté prudente;الرَّأْيُ|le jugement;المَشُورَةُ|la consultation;الصَّمْتُ|le silence;اللِّسَانُ|la langue;الأَنَاةُ|la réflexion sans hâte;العَجَلَةُ|la précipitation;المَثَلُ|la maxime;العِبْرَةُ|la leçon;النُّهَى|la raison;القَنَاعَةُ|le contentement;الطَّمَعُ|la convoitise;العَوَاقِبُ|les conséquences;الغِنَى|la richesse'),
+  'الرثاء': _lex('الرِّثَاءُ|l’élégie;الفَقِيدُ|le défunt regretté;الدَّمْعُ|les larmes;العَبَرَاتُ|les larmes versées;النَّحِيبُ|les sanglots;الأَسَى|l’affliction;الحُزْنُ|la tristesse;اللَّوْعَةُ|la douleur brûlante;الفِرَاقُ|la séparation;الثُّكْلُ|la perte d’un être cher;الجَوَى|le tourment intérieur;المُصَابُ|le malheur;الفَجِيعَةُ|le deuil cruel;الرَّزِيَّةُ|la calamité;الضَّرِيحُ|le tombeau;السُّلْوَانُ|la consolation;العَزَاءُ|la consolation, les condoléances;النَّعْيُ|l’annonce de la mort;الذِّكْرَى|le souvenir;الخُلُودُ|l’éternité;الحِدَادُ|le deuil'),
+  'الوصف': _lex('الوَصْفُ|la description;الجَوَادُ|le coursier;الصَّافِنَاتُ|les chevaux de race;النَّاقَةُ|la chamelle;البَيْدَاءُ|le désert;الفَلَاةُ|la steppe déserte;السَّرَابُ|le mirage;الطَّلَلُ|les vestiges du campement;الأَطْلَالُ|les vestiges;الدُّجَى|les ténèbres;السَّنَا|la lueur;الضِّيَاءُ|la clarté;البَحْرُ|la mer;المَوْجُ|les vagues;الهِضَابُ|les collines;السَّيْفُ|le sabre;الرُّمْحُ|la lance;الغَمَامُ|les nuées;الوَمِيضُ|le scintillement;القَفْرُ|le lieu désertique;الظِّبَاءُ|les gazelles'),
+  'الزهد': _lex('الزُّهْدُ|le renoncement;الدُّنْيَا|le bas-monde;الغُرُورُ|l’illusion;الفَانِيَةُ|la périssable;المَتَاعُ|la jouissance passagère;الزَّخَارِفُ|les ornements trompeurs;القَنَاعَةُ|le contentement;الكَفَافُ|le nécessaire;الآمَالُ|les espoirs (illusoires);الشَّيْبُ|les cheveux blancs;الهَرَمُ|la vieillesse;المَشِيبُ|la blancheur des cheveux;الصِّبَا|la jeunesse;العُمُرُ|la durée de la vie;الوَرَعُ|le scrupule pieux;العِبَادَةُ|l’adoration;الخَلْوَةُ|la retraite (solitude);الغَفْلَةُ|l’insouciance;الدَّارُ البَاقِيَةُ|la demeure éternelle;الزَّوَالُ|la disparition;الكَفَنُ|le linceul'),
+  'الشوق': _lex('الشَّوْقُ|le désir ardent;الحَنِينُ|la nostalgie;الوَجْدُ|la passion;الهَوَى|l’amour (passion);الجَوَى|le tourment intérieur;الصَّبَابَةُ|l’ardeur de l’amour;السُّهَادُ|l’insomnie;الأَرَقُ|l’insomnie;البُعْدُ|l’éloignement;النَّوَى|l’éloignement;الفُؤَادُ|le cœur;الحَشَا|le fond du cœur;الدِّيَارُ|les demeures;اللِّقَاءُ|la rencontre;الوِصَالُ|l’union retrouvée;الذِّكْرَيَاتُ|les souvenirs;الطَّيْفُ|l’apparition (en rêve);اللَّهْفَةُ|l’impatience ardente;الغُرْبَةُ|l’exil;البَيْنُ|la séparation;الحَمَامُ|les colombes (qui roucoulent)'),
+  'الفخر': _lex('الفَخْرُ|la fierté;المَجْدُ|la gloire;العُلَا|les hauteurs;السُّؤْدَدُ|la souveraineté;الشَّرَفُ|la noblesse;الحَسَبُ|la noblesse des mérites;النَّسَبُ|la lignée;البَأْسُ|la vaillance;الشَّجَاعَةُ|le courage;الإِقْدَامُ|l’audace;الصَّارِمُ|le sabre tranchant;القَنَا|les lances;الوَغَى|la mêlée;الكُمَاةُ|les guerriers armés;الأُبَاةُ|les fiers (qui refusent l’humiliation);العِزَّةُ|la dignité;الهِمَّةُ|l’ambition élevée;الذُّرَا|les sommets;الجَحْفَلُ|l’armée nombreuse;النَّدَى|la générosité;المَآثِرُ|les hauts faits'),
+  'العتاب': _lex('العِتَابُ|le reproche;اللَّوْمُ|le blâme;العَذْلُ|la réprimande;المَلَامُ|le reproche;الجَفَاءُ|la froideur;الصُّدُودُ|le détournement;الهَجْرُ|l’abandon;الإِعْرَاضُ|le refus de regarder;النِّسْيَانُ|l’oubli;العَهْدُ|l’engagement;الوَعْدُ|la promesse;الخُلْفُ|le manquement à la promesse;الوُدُّ|l’affection;الصَّفْحُ|le pardon;العُذْرُ|l’excuse;الرِّضَا|la réconciliation;الغَضَبُ|la colère;الوَفَاءُ|la fidélité;الغَدْرُ|la trahison;القَطِيعَةُ|la rupture;الحَنِينُ|la nostalgie'),
+  'المدح': _lex('المَدْحُ|l’éloge;المَمْدُوحُ|celui qu’on loue;الأَمِيرُ|le prince;السَّيِّدُ|le seigneur;النَّدَى|la générosité;الكَفُّ|la main (généreuse);البَحْرُ|la mer (image de la générosité);الغَيْثُ|la pluie (image du bienfaiteur);البَدْرُ|la pleine lune (image de la beauté);الهُمَامُ|le chef valeureux;الأَرْيَحِيُّ|le magnanime;الجَوَادُ|le généreux;العَدْلُ|la justice;الحِلْمُ|la mansuétude;الهَيْبَةُ|le prestige imposant;المَنَاقِبُ|les mérites;المَحَامِدُ|les qualités louables;الفَضَائِلُ|les vertus;النَّائِلُ|le don;الرِّفْعَةُ|l’élévation;الصِّيتُ|la renommée')
+};
+/* mots des poètes classiques, pour tous les thèmes (« pour embellir ») */
+const LEXIQUE_GENERAL = _lex('الدَّهْرُ|le temps, le destin;اللَّيَالِي|les nuits;الأَيَّامُ|les jours;الفُؤَادُ|le cœur;المُهْجَةُ|l’âme (le sang du cœur);النَّفْسُ|l’âme;الرُّوحُ|l’esprit;المُقْلَةُ|la prunelle;الجُفُونُ|les paupières;الطَّرْفُ|le regard;الأَسَى|la tristesse;السُّرُورُ|la joie;البَهْجَةُ|la gaieté;الهِمَمُ|les ambitions;المَعَالِي|la grandeur;الأَمَانِي|les souhaits;الضِّيَاءُ|la clarté;الدُّجَى|les ténèbres;السَّبِيلُ|le chemin;الثَّرَى|la terre;العُلَا|les hauteurs;الوَرَى|les créatures;الأَنَامُ|les humains;الأُلَى|ceux d’autrefois;المَرْءُ|l’homme;الفَتَى|le jeune homme valeureux;الكِرَامُ|les nobles;الخُطُوبُ|les épreuves;المُنَى|les vœux;الرَّجَا|l’espoir');
+/* un mot simple → des mots plus riches (assistance en vocabulaire pour chaque vers) */
+const SYNONYMES_FORTS = (() => {
+  const o = {}; ('قلب=الفُؤَادُ|le cœur,الحَشَا|le fond du cœur,المُهْجَةُ|l’âme (le sang du cœur),الجَنَانُ|le cœur;حب=الهَوَى|l’amour passion,الوُدُّ|l’affection,الصَّبَابَةُ|l’ardeur de l’amour,الوَجْدُ|la passion;حزن=الأَسَى|l’affliction,الشَّجَنُ|la peine,الكَمَدُ|le chagrin rentré,اللَّوْعَةُ|la douleur brûlante;دمع=العَبَرَاتُ|les larmes versées,المَدَامِعُ|les larmes,الدَّمْعُ الهَتُونُ|les larmes qui coulent à flots;دموع=العَبَرَاتُ|les larmes versées,المَدَامِعُ|les larmes;بكاء=النَّحِيبُ|les sanglots,العَوِيلُ|les lamentations;ليل=الدُّجَى|les ténèbres,الدَّيَاجِي|les nuits sombres,الغَسَقُ|la tombée de la nuit,الحَنْدِسُ|la nuit très noire;صباح=الفَجْرُ|l’aube,الضُّحَى|la matinée,البُكُورُ|le petit matin,السَّحَرُ|la fin de la nuit;شمس=ذُكَاءُ|le soleil (nom poétique),الغَزَالَةُ|le soleil levant (nom poétique);قمر=البَدْرُ|la pleine lune,الهِلَالُ|le croissant;سيف=الصَّارِمُ|le sabre tranchant,المُهَنَّدُ|le sabre indien,الحُسَامُ|le sabre acéré,العَضْبُ|la lame tranchante;فرس=الجَوَادُ|le coursier,السَّابِحُ|le coursier qui « nage »,الأَجْرَدُ|le cheval au poil ras;حصان=الجَوَادُ|le coursier,الصَّافِنُ|le cheval de race;موت=المَنِيَّةُ|la mort (le destin fatal),الحِمَامُ|le trépas,الرَّدَى|la perdition,الحَتْفُ|la mort;خوف=الوَجَلُ|la crainte,الرَّهْبَةُ|la crainte révérencielle,الذُّعْرُ|l’effroi,الخَشْيَةُ|la crainte (de Dieu);كريم=الجَوَادُ|le généreux,السَّمْحُ|le magnanime,الأَرْيَحِيُّ|le noble généreux;كرم=النَّدَى|la générosité,الجُودُ|la largesse,السَّمَاحَةُ|la magnanimité;شجاع=البَاسِلُ|le brave,المِقْدَامُ|l’audacieux,الكَمِيُّ|le guerrier armé;اسد=اللَّيْثُ|le lion,الضِّرْغَامُ|le lion puissant,الهِزَبْرُ|le lion,الغَضَنْفَرُ|le lion farouche;حرب=الوَغَى|la mêlée,الهَيْجَاءُ|la bataille,الطِّعَانُ|le combat à la lance;مطر=الغَيْثُ|la pluie bienfaisante,الوَبْلُ|l’averse,الوَدْقُ|la pluie,المُزْنُ|les nuages de pluie;ريح=النَّسِيمُ|la brise,الصَّبَا|le zéphyr,الإِعْصَارُ|l’ouragan,العَاصِفُ|le vent violent;صحراء=البَيْدَاءُ|le désert,الفَلَاةُ|la steppe,القَفْرُ|le lieu désertique,المَفَازَةُ|le désert périlleux;جميل=البَهِيُّ|le resplendissant,الوَضِيءُ|au visage lumineux,الأَغَرُّ|le noble éclatant;جمال=البَهَاءُ|la splendeur,الحُسْنُ|la beauté,الرَّوْنَقُ|l’éclat,النَّضَارَةُ|la fraîcheur;نور=الضِّيَاءُ|la clarté,السَّنَا|la lueur,الإِشْرَاقُ|le rayonnement;ظلام=الدُّجَى|les ténèbres,الغَيَاهِبُ|les ténèbres profondes,العَتَمَةُ|l’obscurité;عين=المُقْلَةُ|la prunelle,الطَّرْفُ|le regard,النَّاظِرُ|l’œil,الجَفْنُ|la paupière;وجه=المُحَيَّا|le visage,الطَّلْعَةُ|l’apparition (le visage),الجَبِينُ|le front;كلام=المَقَالُ|le propos,البَيَانُ|l’éloquence,النُّطْقُ|la parole;قول=المَقَالُ|le propos,المَنْطِقُ|la parole;فرح=السُّرُورُ|la joie,البَهْجَةُ|la gaieté,الحُبُورُ|l’allégresse,الجَذَلُ|la joie vive;حياة=العَيْشُ|la vie,المَحْيَا|la vie,العُمُرُ|la durée de la vie;زمن=الدَّهْرُ|le temps,الحِقَبُ|les époques,الأَيَّامُ|les jours;زمان=الدَّهْرُ|le temps,اللَّيَالِي|les nuits;طريق=السَّبِيلُ|le chemin,الدَّرْبُ|la voie,المَسْلَكُ|le passage,النَّهْجُ|la voie tracée;بحر=اليَمُّ|la mer,العُبَابُ|les flots,اللُّجَّةُ|le gouffre marin;جبل=الطَّوْدُ|la haute montagne,الشَّاهِقُ|le sommet élevé,الرَّاسِيَاتُ|les montagnes ancrées;مال=الثَّرَاءُ|l’opulence,الغِنَى|la richesse,النَّشَبُ|les biens;فقر=الإِمْلَاقُ|l’indigence,العَوَزُ|le besoin,الخَصَاصَةُ|la gêne,الفَاقَةُ|la misère;صديق=الخِلُّ|l’ami intime,الخَلِيلُ|l’ami très cher,الصَّفِيُّ|l’ami sincère,النَّدِيمُ|le compagnon de veillée;عدو=الخَصْمُ|l’adversaire,الكَاشِحُ|l’ennemi caché,العِدَا|les ennemis,الحَاسِدُ|l’envieux;ماء=المَعِينُ|l’eau de source,الزُّلَالُ|l’eau pure,النَّمِيرُ|l’eau saine;نوم=الكَرَى|le sommeil,الهُجُوعُ|le sommeil de la nuit,الوَسَنُ|l’assoupissement;سهر=السُّهَادُ|l’insomnie,الأَرَقُ|l’insomnie;بعد=النَّوَى|l’éloignement,النَّأْيُ|l’éloignement,البَيْنُ|la séparation;فراق=البَيْنُ|la séparation,النَّوَى|l’éloignement,الرَّحِيلُ|le départ;عظيم=الجَلِيلُ|le majestueux,الجَسِيمُ|l’immense;قوي=المَتِينُ|le solide,الأَيِّدُ|le fort,الجَلْدُ|l’endurant;ضعيف=الوَاهِنُ|l’affaibli,الوَاهِي|le fragile,النَّحِيلُ|l’amaigri;رجل=الفَتَى|le jeune homme valeureux,المَرْءُ|l’homme,الهُمَامُ|le chef valeureux,الشَّهْمُ|l’homme magnanime;علم=المَعْرِفَةُ|la connaissance,الدِّرَايَةُ|le savoir,الفِقْهُ|la compréhension profonde;عقل=اللُّبُّ|l’intelligence (le cœur de l’esprit),النُّهَى|la raison,الحِجَا|la raison,الرُّشْدُ|la droiture d’esprit;صبر=الجَلَدُ|l’endurance,التَّجَلُّدُ|le courage d’endurer,الاصْطِبَارُ|la persévérance;دعاء=الابْتِهَالُ|l’imploration,الضَّرَاعَةُ|la supplication,المُنَاجَاةُ|l’entretien intime avec Dieu;ذنب=الخَطِيئَةُ|la faute,الوِزْرُ|le fardeau du péché,الإِثْمُ|le péché;جنة=الفِرْدَوْسُ|le Firdaws,الجِنَانُ|les jardins (du Paradis),النَّعِيمُ|la félicité;نار=الجَحِيمُ|la Fournaise,السَّعِيرُ|le Brasier,لَظَى|Laẓâ (le Feu ardent);بيت=الدَّارُ|la demeure,المَنْزِلُ|la maison,المَغْنَى|le lieu habité,الرَّبْعُ|le campement;ارض=الثَّرَى|le sol,البَسِيطَةُ|la terre étendue,الغَبْرَاءُ|la terre poussiéreuse;سماء=الفَلَكُ|la sphère céleste,الأُفُقُ|l’horizon,الخَضْرَاءُ|la voûte céleste;نجم=الكَوْكَبُ|l’astre,الثُّرَيَّا|les Pléiades,الشِّهَابُ|l’étoile filante;شباب=الصِّبَا|la jeunesse,الشَّبِيبَةُ|la jeunesse,الفُتُوَّةُ|la vigueur juvénile;ام=الوَالِدَةُ|la mère,الأُمُّ الرَّؤُومُ|la mère tendre;ابن=النَّجْلُ|le fils,السَّلِيلُ|le descendant,فِلْذَةُ الكَبِدِ|l’enfant chéri;ولد=النَّجْلُ|le fils,السَّلِيلُ|le descendant;وطن=الدِّيَارُ|les demeures,الرُّبُوعُ|les terres,الحِمَى|le territoire protégé,المَغَانِي|les lieux aimés;غضب=السُّخْطُ|le mécontentement,الحَنَقُ|l’irritation,الغَيْظُ|la colère contenue;خير=البِرُّ|la bonté,المَعْرُوفُ|le bienfait,الإِحْسَانُ|la bienfaisance;شر=السُّوءُ|le mal,الأَذَى|le tort,الضُّرُّ|le dommage;كتاب=السِّفْرُ|le livre,الصُّحُفُ|les feuillets,الدَّفْتَرُ|le cahier;قلم=اليَرَاعُ|le calame de roseau,اليَرَاعَةُ|le roseau à écrire;شيب=المَشِيبُ|la blancheur des cheveux,الشَّيْبُ|les cheveux blancs;امل=الرَّجَاءُ|l’espoir,المُنَى|les vœux,الأَمَانِي|les souhaits;نصر=الظَّفَرُ|la victoire,الفَتْحُ|la conquête,الغَلَبَةُ|le triomphe;عز=العِزَّةُ|la dignité,المَنَعَةُ|l’invulnérabilité,السُّؤْدَدُ|la souveraineté;ذل=الهَوَانُ|l’humiliation,الضَّيْمُ|l’injustice subie,الصَّغَارُ|l’avilissement')
+    .split(';').forEach(l => { const [k, v] = l.split('='); o[k] = v.split(',').map(x => x.split('|')); });
+  return o;
+})();
+/* traductions des mots de rime les plus fréquents chez les poètes (formes vocalisées telles qu'ils les emploient) */
+const RIMES_FR = Object.fromEntries(_lex('قَليلُ|peu nombreux;خَليلُ|ami intime;يَزولُ|disparaît;سَبيلُ|chemin;ذَليلُ|humilié;جَميلُ|beau;الغَليلُ|la soif ardente;الرَسولُ|le Messager;نَصيبُ|part, lot;قَريبُ|proche;كَذوبُ|menteur;يَغيبُ|disparaît;ذُنوبُ|péchés;رَقيبُ|gardien, surveillant;عَجَبُ|étonnement;ذاهِبُ|qui s’en va;القُلوبِ|les cœurs;جانِبِ|côté;الشَبابِ|la jeunesse;الذُنوبِ|les péchés;الجَوابِ|la réponse;العَذابِ|le châtiment;ذَهَبِ|or (métal);الكَربِ|l’angoisse;قَريبِ|proche;النارُ|le feu;يَسِيرُ|facile, peu de chose;الأَكبَرُ|le plus grand;البَدرُ|la pleine lune;النَذيرُ|l’avertisseur;البَشَرُ|les humains;المَطَرُ|la pluie;نورُ|lumière;حينِ|moment;الحَدَثانِ|les vicissitudes du temps;الدينِ|la religion;اليَقينِ|la certitude;زَمانِ|temps;القرآنِ|le Coran;الهَوانِ|l’humiliation;الزَمانِ|le temps;الرِجالِ|les hommes;حالِ|état;مالِ|biens;العَقلِ|la raison;الطَويلِ|le long;السُؤالِ|la demande;سَبيلِ|chemin;عالِ|élevé;النارِ|le feu;الدَهرِ|le temps;الصَبرِ|la patience;الصُدورِ|les poitrines;الأَمرِ|l’affaire, l’ordre;البَحرِ|la mer;الفَقرِ|la pauvreté;الدارِ|la demeure;كَبيرِ|grand;بَدرِ|pleine lune;غَدِ|demain;مُحَمَّدِ|Muḥammad ﷺ;الأَبَدِ|l’éternité;مَشهَدِ|lieu de présence, scène;أَحَدِ|quelqu’un, l’Unique;جَديدِ|nouveau;العِبادِ|les serviteurs (de Dieu);الظُلَمِ|les ténèbres;الأَقوامِ|les peuples;الكِرامِ|les nobles;الإِسلامِ|l’islam;كَريمِ|noble, généreux;الظَلامِ|l’obscurité;الأَيّامِ|les jours;حَرامِ|sacré, interdit;النُجومُ|les étoiles;يَدومُ|dure;كَريمُ|généreux;الكِرامُ|les nobles;الحَمامُ|les colombes;عَظيمُ|immense;مَذمومُ|blâmé;واحِدُ|unique, un seul;يَدُ|main;بَعدُ|après;شاهِدُ|témoin;مَوعِدُ|rendez-vous;أَحَدُ|quelqu’un;يَعودُ|revient;يُحمَدُ|est loué;أَحيانا|parfois;آمِنا|en sécurité;يَقينا|avec certitude;أجْمَعِينَا|tous ensemble;أَلوَانا|des couleurs;عَلَينا|sur nous;جَرى|a coulé;الثَرى|la terre;سَحَرا|à la fin de la nuit;أُخرى|une autre;أَمرا|une affaire;نارا|un feu;تَرى|tu vois;ذَكَرا|une mention;مُطيعُ|obéissant;بَديعُ|merveilleux;واسِعُ|vaste;راجِعُ|qui revient;سامِعُ|qui écoute;واقِعُ|qui arrive;سَريعُ|rapide;ضائِعُ|perdu;سَبَبا|une cause;طِيبا|parfum;الشَبابا|la jeunesse;قَريِبا|proche;مُكتَئِبا|affligé;أَصابا|a atteint;أَلَم|douleur;الحَرَم|le sanctuaire;المَقام|la station, le rang;إِمامي|mon guide;فَهمي|ma compréhension;يَكونُ|sera;العُيونُ|les yeux;يَهونُ|devient facile;السُكونُ|le calme;المَنونُ|la mort;الحُصونُ|les forteresses;سُلطانُ|autorité, souverain;الفِراقِ|la séparation;الوَثيقِ|solide;الحَقائِقِ|les vérités;الطُرُقِ|les chemins;خافِقِ|(cœur) qui bat;تُشرِقِ|resplendit;تَفَرُّقِ|dispersion;السَماءِ|le ciel;دَواءِ|remède;ماءِ|eau;البَلاءِ|l’épreuve;بَقاءِ|permanence;وَالقَضاءِ|et le décret divin;بِعَناءِ|avec peine;أَحَدا|quelqu’un;غَدا|demain;أَبَدا|à jamais;الرَدى|la mort;يَدا|une main;جَديدا|nouveau;العِدى|les ennemis;الهُدى|la bonne direction;مُسَلَّما|sain et sauf;دَما|sang;مُعظَما|honoré;تَقَدَّما|s’avança;أَظلَما|s’assombrit;سَما|s’éleva;عَظيما|immense;عَمى|aveuglement;قَلبي|mon cœur;الأَدَب|la bienséance;أَبي|mon père;الطَلَب|la recherche;عَجَب|étonnement;ذَنبي|mon péché;حَسبي|il me suffit;سِواها|autre qu’elle;هواها|son amour;هداها|sa guidance;رُباها|ses collines;ذُراها|ses sommets;مناها|ses vœux;يَكفيها|lui suffit;أَلفِ|mille;خِلافِ|désaccord;الواصِفِ|celui qui décrit;شَرَفِ|noblesse;الخَلَفِ|la descendance;الطيفِ|l’apparition (en rêve);حَرْفِ|lettre;قَليلا|peu;دَليلا|un guide, une preuve;عَليلا|souffrant;سبيلا|un chemin;جَميلا|beau;مقبولا|accepté;حالا|un état;عَليّا|élevé;حَيّا|vivant;الدُنيا|le bas-monde;هادِيا|guide;المَحيا|la vie;صافيا|pur;صالِحُ|vertueux;الأَباطِحُ|les vallées;واضِحُ|clair;صَحيحُ|juste, sain;نازِحُ|éloigné;بَقاءُ|permanence;سَواءُ|égal;القَضاءُ|le décret divin;أَعداءُ|ennemis;داءُ|maladie;الماءُ|l’eau;العَناءُ|la peine;الفَضاءُ|l’espace;يَشاءُ|veut;اللَيالي|les nuits;قَبلي|avant moi;مالي|mes biens;مِثلي|mon semblable;الأَمَل|l’espoir;العَوالي|les hauteurs;العَمَل|l’œuvre;المَعالي|les nobles rangs;رَمَقُ|dernier souffle;خَلقُ|création;الوَرَقُ|les feuilles;تَأتَلِقُ|brille;إِقبالَها|sa venue;نالَها|l’obtint;حالَها|son état;المُصطفى|l’Élu ﷺ;خَلَفا|un successeur;مُنصِفا|équitable;صَفا|fut pur;أُلُوفَا|des milliers;الفَضل|la grâce;العمل|l’œuvre;السبل|les chemins;البَخيل|l’avare;آمل|j’espère;الأنام|les humains;الدوام|la permanence;الكلام|la parole;الكرام|les nobles;المقام|le rang;السلام|la paix;الظلام|l’obscurité;المَماتِ|la mort;الحَسَراتِ|les regrets;النائِباتِ|les malheurs;العُداةِ|les ennemis;وَالشَتاتِ|et la dispersion;الهَلَكاتِ|les périls;القطر|la pluie fine;الصدر|la poitrine;العمر|la vie;النظر|le regard;الدهر|le temps;الأشعار|les poèmes'));
+/* thèmes proches : quand un thème a peu de passages, IQRA complète avec ceux-ci */
+const THEMES_PROCHES = { 'الأم': ['الأخلاق', 'الشكر', 'الرثاء'], 'رمضان': ['التوبة', 'القرآن الكريم', 'الزهد', 'الشكر'], 'الوطن': ['الشوق', 'الفخر', 'الوصف'], 'العتاب': ['الصداقة', 'الشوق'], 'الصداقة': ['الأخلاق', 'العتاب'], 'الرثاء': ['الموت والآخرة', 'الصبر'], 'الشوق': ['الوطن', 'الوصف'], 'المدح': ['الفخر', 'الأخلاق'], 'الطبيعة': ['الوصف'], 'الوصف': ['الطبيعة'], 'الفخر': ['المدح'] };
+const NOM_VOYELLE = { i: ['ـِ', 'kasra (i)'], a: ['ـَ', 'fatḥa (a)'], u: ['ـُ', 'ḍamma (u)'], '0': ['ـْ', 'sukûn (sans voyelle)'] };
+const MARQUE_VOY = { i: '\u0650', a: '\u064E', u: '\u064F', '0': '\u0652' };
+
+/* ---------- outils sur les mots ---------- */
+const normMot = w => String(w || '').normalize('NFC').replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/[^\u0621-\u064A]/g, '');
+function basesMot(w) {   // formes possibles d'un mot écrit par l'élève : sans و/ف, sans ال, sans pronom final
+  const n = normMot(w), out = new Set([n]);
+  [n, n.replace(/^[وف](?=.{3})/, '')].forEach(x => { out.add(x); const y = x.replace(/^(بال|كال|فال|وال|لل|ال)(?=.{2})/, ''); out.add(y); out.add(y.replace(/(هما|هم|ها|كم|نا|ه|ي|ك)$/, '')); });
+  return [...out].filter(x => x.length >= 2);
+}
+let _idxLex = null;
+function indexLexique() {   // mot sans voyelles → traduction (tous les lexiques)
+  if (_idxLex) return _idxLex; const o = {};
+  const mettre = (a, f) => { const k = normMot(a).replace(/^ال(?=.{2})/, ''); if (k && !o[k]) o[k] = f; };
+  Object.values(LEXIQUE_POESIE).flat().concat(LEXIQUE_GENERAL).forEach(([a, f]) => { if (!/\s/.test(a)) mettre(a, f); });
+  Object.values(SYNONYMES_FORTS).flat().forEach(([a, f]) => { if (!/\s/.test(a)) mettre(a, f); });
+  Object.entries(RIMES_FR).forEach(([a, f]) => mettre(a, f));
+  try {   // gloses mot à mot des vers de la bibliothèque
+    if (window.DiwanLibrary && typeof GLOSES_MOTS !== 'undefined') DiwanLibrary.VERSES.forEach(v => { const g = GLOSES_MOTS[v.id]; if (!g) return; (v.sadr + ' ' + v.ajuz).split(/\s+/).filter(Boolean).forEach((m, i) => { if (g[i]) mettre(m, g[i]); }); });
+  } catch (e) { }
+  return _idxLex = o;
+}
+function traductionMot(w) {
+  if (RIMES_FR[w]) return RIMES_FR[w];
+  const I = indexLexique(); for (const b of basesMot(w)) if (I[b]) return I[b];
+  return '';
+}
+/* hasard reproductible : le même jour, la même personne voit le même ordre ; le lendemain, un autre */
+function graineDe(s) { let h = 2166136261; for (const ch of String(s)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+function melanger(l, graine) { const a = l.slice(); let x = graine || 1; const r = () => { x = (x + 0x6D2B79F5) | 0; let t = Math.imul(x ^ (x >>> 15), 1 | x); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const dateIsoLocale = d => { const x = new Date(d); return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()); };
+
+/* ---------- les thèmes de chaque jour (programmés par le fondateur) ---------- */
+const listeThemes = o => Object.values(o || {}).filter(t => t && typeof t === 'object' && (t.ar || t.fr)).map(t => ({ ar: t.ar || '', fr: t.fr || '' }));
+const objetThemes = l => l && l.length ? Object.fromEntries(l.map((t, i) => ['t' + i, { ar: t.ar || '', fr: t.fr || '' }])) : null;
+const libTheme = t => t ? (t.ar && t.fr ? `${t.ar} — ${t.fr}` : t.ar || t.fr || '') : '';
+function themesDuJour(cle, d = new Date()) {
+  const R = PREG(), TJ = R.themesJours || {}, k = 'j' + jourSem(d), date = dateIsoLocale(d);
+  const perso = listeThemes((TJ[cle] || {})[k]); if (perso.length) return { liste: perso, par: 'fondateur', pour: 'personne' };
+  const dt = listeThemes((R.themesDates || {})[date]); if (dt.length) return { liste: dt, par: 'fondateur', pour: 'date' };
+  const tous = listeThemes((TJ._tous || {})[k]); if (tous.length) return { liste: tous, par: 'fondateur', pour: 'jour' };
+  const ts = themeSemaine(cle); return { liste: [{ ar: ts.ar || '', fr: ts.fr || '' }], par: ts.par, pour: 'semaine' };
+}
+const htmlPuces = l => l.map(t => `<span class="po-chip or"><bdi>${esc(t.ar || '')}</bdi>${t.ar && t.fr ? ' · ' : ''}${esc(t.fr || '')}</span>`).join(' ');
+/* choisir un ou plusieurs thèmes (fondateur) */
+function choisirThemes(titre, actuels) {
+  return new Promise(res => {
+    let rep = undefined; const choisis = (actuels || []).map(t => ({ ar: t.ar, fr: t.fr }));
+    const est = t => choisis.some(x => (x.ar && x.ar === t.ar) || (!x.ar && x.fr === t.fr));
+    const zz = ouvrirModale(titre, `<p class="aide">Touchez un ou plusieurs thèmes : l'élève choisira parmi eux ce jour-là.</p>
+      <div class="cm-themes" id="ct-l"></div>
+      <div class="champ mt"><label>Autre thème (en arabe ou en français)</label><div class="flex" style="gap:6px"><input id="ct-a" data-clavier="ar" style="flex:1"><button class="btn blanc" id="ct-aj">➕ Ajouter</button></div></div>
+      <div class="flex mt" style="gap:6px;flex-wrap:wrap"><button class="btn" id="ct-ok">Enregistrer</button><button class="btn blanc" id="ct-vide">Aucun thème (libre)</button></div>`, { surFermeture: () => res(rep) });
+    const dessiner = () => {
+      const autres = choisis.filter(t => !THEMES_POESIE.some(([a]) => a === t.ar));
+      $('#ct-l', zz).innerHTML = THEMES_POESIE.map(([a, f]) => `<button type="button" class="cm-th ${est({ ar: a, fr: f }) ? 'actif' : ''}" data-ct="${esc(a)}|${esc(f)}"><span class="ar">${esc(a)}</span><small>${esc(f)}</small></button>`).join('')
+        + autres.map(t => `<button type="button" class="cm-th actif" data-ct="${esc(t.ar)}|${esc(t.fr)}"><span class="ar">${esc(t.ar)}</span><small>${esc(t.fr)}</small></button>`).join('');
+      $$('[data-ct]', zz).forEach(b => b.onclick = () => { const [a, f] = b.dataset.ct.split('|'), t = { ar: a, fr: f }, i = choisis.findIndex(x => (x.ar && x.ar === a) || (!x.ar && x.fr === f)); if (i >= 0) choisis.splice(i, 1); else choisis.push(t); dessiner(); });
+    };
+    dessiner(); Clavier.equiper && Clavier.equiper(zz);
+    $('#ct-aj', zz).onclick = () => { const v = $('#ct-a', zz).value.trim(); if (!v) return; const ar = /[\u0600-\u06FF]/.test(v); choisis.push({ ar: ar ? v : '', fr: ar ? '' : v }); $('#ct-a', zz).value = ''; dessiner(); };
+    $('#ct-ok', zz).onclick = () => { rep = choisis.slice(); Clavier.fermer && Clavier.fermer(); fermerModale(); };
+    $('#ct-vide', zz).onclick = () => { rep = []; Clavier.fermer && Clavier.fermer(); fermerModale(); };
+  });
+}
+/* carte du fondateur dans « Accès et thèmes » : les thèmes de chaque jour de la semaine, et des jours précis */
+function htmlProgrammeThemes() {
+  const R = PREG(), tj = ((R.themesJours || {})._tous) || {}, od = joursDepuisAncien(R.objectifDefaut || { jours: { 1: 2, 2: 2, 3: 2, 4: 2, 5: 2, 6: 2, 7: 2 } }), j = auj();
+  const dates = Object.entries(R.themesDates || {}).filter(([d, v]) => d >= j && listeThemes(v).length).sort((a, b) => a[0].localeCompare(b[0]));
+  return `<div class="carte" id="pt-carte"><h3>🗓️ Programme de chaque jour : les thèmes</h3>
+    <p class="aide">Pour chaque jour, choisissez un ou plusieurs thèmes : l'élève en prend un, et IQRA lui propose des poèmes modèles sur ce thème. Le nombre de vers de chaque jour est l'objectif réglé ci-dessus. Sans thème, c'est le thème de la semaine.</p>
+    <div class="liste">${JOURS_SEM.map(([k, n]) => { const l = listeThemes(tj['j' + k]); return `<div class="item" style="display:block"><div class="entre"><b>${n}</b><span class="aide">${+od[k] ? od[k] + ' vers' : 'repos'}</span></div>
+      <div class="mt">${l.length ? htmlPuces(l) : '<span class="aide">Thème de la semaine</span>'}</div><button type="button" class="btn petit blanc mt" data-ptj="${k}">✏️ Choisir les thèmes du ${n.toLowerCase()}</button></div>`; }).join('')}</div>
+    <h4 class="mt">📌 Jours précis</h4><p class="aide">Un jour précis (fête, Ramadan, examen…) remplace le programme de ce jour de la semaine.</p>
+    <div class="liste">${dates.map(([d, v]) => `<div class="item" style="display:block"><div class="entre"><b>${dateFr(d)}</b><button type="button" class="btn petit blanc" data-ptd-sup="${d}">🗑</button></div><div class="mt">${htmlPuces(listeThemes(v))}</div><button type="button" class="btn petit blanc mt" data-ptd="${d}">✏️ Changer</button></div>`).join('') || '<div class="vide">Aucun jour précis programmé.</div>'}</div>
+    <button type="button" class="btn blanc mt" id="ptd-nouv">➕ Programmer un jour précis</button></div>`;
+}
+function brancherProgrammeThemes(c) {
+  const R = () => PREG();
+  $$('[data-ptj]', c).forEach(b => b.onclick = async () => {
+    const k = b.dataset.ptj, n = (JOURS_SEM.find(x => String(x[0]) === k) || [0, ''])[1];
+    const l = await choisirThemes('Thèmes du ' + n.toLowerCase(), listeThemes((((R().themesJours || {})._tous) || {})['j' + k])); if (l === undefined || !exigerEnLigne()) return;
+    try { await DB.set(chemin(`poesieRegles/themesJours/_tous/j${k}`), objetThemes(l)); toast('Thèmes du ' + n.toLowerCase() + ' enregistrés.', 'ok'); rendreVue(true); } catch (e) { toast('Enregistrement impossible.', 'err'); }
+  });
+  const jourPrecis = async (d0) => {
+    let d = d0;
+    if (!d) {
+      d = await new Promise(res => { let v = null; const zz = ouvrirModale('📌 Programmer un jour précis', `<div class="champ"><label>Le jour</label><input type="date" id="ptd-d" min="${auj()}" value="${auj()}"></div><button class="btn plein" id="ptd-ok">Choisir les thèmes de ce jour</button>`, { surFermeture: () => res(v) }); $('#ptd-ok', zz).onclick = () => { v = $('#ptd-d', zz).value; fermerModale(); }; });
+      if (!d) return;
+    }
+    const l = await choisirThemes('Thèmes du ' + dateFr(d), listeThemes((R().themesDates || {})[d])); if (l === undefined || !exigerEnLigne()) return;
+    try { await DB.set(chemin(`poesieRegles/themesDates/${d}`), objetThemes(l)); toast('Jour programmé.', 'ok'); rendreVue(true); } catch (e) { toast('Enregistrement impossible.', 'err'); }
+  };
+  if ($('#ptd-nouv', c)) $('#ptd-nouv', c).onclick = () => jourPrecis(null);
+  $$('[data-ptd]', c).forEach(b => b.onclick = () => jourPrecis(b.dataset.ptd));
+  $$('[data-ptd-sup]', c).forEach(b => b.onclick = async () => {
+    if (!(await confirmer(`Retirer le programme du ${dateFr(b.dataset.ptdSup)} ?`, 'Jour précis', 'Retirer'))) return; if (!exigerEnLigne()) return;
+    try { await DB.set(chemin(`poesieRegles/themesDates/${b.dataset.ptdSup}`), null); toast('Programme retiré.', 'ok'); rendreVue(true); } catch (e) { toast('Enregistrement impossible.', 'err'); }
+  });
+}
+/* thèmes de chaque jour pour une personne précise */
+function themesPersonne(cle) {
+  const zz = ouvrirModale('🗓️ Thèmes de chaque jour — ' + esc(nomCle(cle)), '<div id="tp-c"></div>', { large: true });
+  const dessiner = () => {
+    const tj = ((PREG().themesJours || {})[cle]) || {}, ob = objectifDe(cle);
+    $('#tp-c', zz).innerHTML = `<p class="aide">Ces thèmes remplacent, pour cette personne seulement, le programme de tous. Sans thème : le programme de tous.</p>
+      <div class="liste">${JOURS_SEM.map(([k, n]) => { const l = listeThemes(tj['j' + k]); return `<div class="item" style="display:block"><div class="entre"><b>${n}</b><span class="aide">${+ob.jours[k] ? ob.jours[k] + ' vers' : 'repos'}</span></div><div class="mt">${l.length ? htmlPuces(l) : '<span class="aide">Programme de tous</span>'}</div><button type="button" class="btn petit blanc mt" data-tpj="${k}">✏️ Choisir</button></div>`; }).join('')}</div>`;
+    $$('[data-tpj]', zz).forEach(b => b.onclick = async () => {
+      const k = b.dataset.tpj, n = (JOURS_SEM.find(x => String(x[0]) === k) || [0, ''])[1];
+      const l = await choisirThemes(`Thèmes du ${n.toLowerCase()} — ${esc(nomCle(cle))}`, listeThemes(tj['j' + k])); if (l === undefined || !exigerEnLigne()) return;
+      try {
+        await DB.set(chemin(`poesieRegles/themesJours/${cle}/j${k}`), objetThemes(l));
+        const R = S.c.poesieRegles = S.c.poesieRegles || {}; R.themesJours = R.themesJours || {}; R.themesJours[cle] = Object.assign({}, R.themesJours[cle] || {}, { ['j' + k]: objetThemes(l) });
+        toast('Thèmes enregistrés.', 'ok'); dessiner();
+      } catch (e) { toast('Enregistrement impossible.', 'err'); }
+    });
+  };
+  dessiner();
+}
+
+/* ---------- les poèmes modèles ---------- */
+function exemplesPour(th, metre) {
+  const E = window.IQRA_EXEMPLES; if (!E) return [];
+  const T = E.themes || {}, ar = (th && th.ar) || '';
+  const prendre = (nom, proche) => (T[nom] || []).map(([pi, m, k, v]) => ({ pi, m, k, v, theme: nom, proche }));
+  let l;
+  if (T[ar]) { l = prendre(ar, false); if (l.length < 30) (THEMES_PROCHES[ar] || []).forEach(n => { l = l.concat(prendre(n, true)); }); }
+  else {   // thème libre : les passages qui contiennent ses mots d'abord, puis tous les autres
+    const mots = String((th && (th.ar || '')) || '').split(/\s+/).map(normMot).filter(x => x.length >= 3);
+    const tous = Object.keys(T).flatMap(n => prendre(n, true)), vus = new Set();
+    const uniq = tous.filter(x => { const c = x.v[0].join('|'); if (vus.has(c)) return false; vus.add(c); return true; });
+    const dedans = x => mots.length && x.v.some(([s, a]) => mots.some(w => normMot(s + a).includes(w)));
+    l = uniq.filter(dedans).map(x => Object.assign({}, x, { proche: false })).concat(uniq.filter(x => !dedans(x)));
+  }
+  return metre ? l.filter(x => x.m === metre) : l;
+}
+function modelesSecours(metre) {   // sans le fichier des modèles (première fois sans Internet) : vers de la bibliothèque
+  const A = window.Aroud, l = (typeof versPourExercices === 'function' ? versPourExercices(metre || '') : []).slice(0, 400);
+  return l.map(v => { let q = null; try { const r = A.analyzeVerse(v.s + ' * ' + v.a, { meter: v.m }); q = r && r.qafiya; } catch (e) { } return q && q.rawi ? { pi: -1, poet: v.poet, m: v.m, k: q.rawi + '|' + (q.vowel || '0') + '|' + (q.type === 'مقيدة' ? 'q' : 'm'), v: [[v.s, v.a]], theme: '', proche: true } : null; }).filter(Boolean);
+}
+function modeleDuPoeme(m) {   // le modèle gardé avec le poème (toujours visible, même sans Internet)
+  return { pi: -1, poet: m.poete || '', poetFr: m.poeteFr || '', m: m.bahr, k: m.rime, v: String(m.vers || '').split('\n').filter(Boolean).map(x => x.split(/\s*\*\s*/)), theme: (m.theme && m.theme.ar) || '', garde: true };
+}
+const poeteDe = mod => mod.pi >= 0 && typeof DIWAN_ARAB !== 'undefined' && DIWAN_ARAB[mod.pi] ? { ar: DIWAN_ARAB[mod.pi][0], fr: DIWAN_ARAB[mod.pi][1] } : { ar: mod.poet || '', fr: mod.poetFr || '' };
+/* vérifier un vers de l'élève sur le modèle : mètre, rawî, voyelle de rime, type de qâfiya */
+function verifierSurModele(ligne, mod) {
+  const A = window.Aroud, [rawi, voy, typ] = String(mod.k || '').split('|'); let r = null;
+  try { r = A.analyzeVerse(ligne, { meter: mod.m }); } catch (e) { }
+  const q = (r && r.qafiya) || {}, deux = /\*/.test(ligne);
+  const metreOk = !!(r && r.ok && r.diagnosis && r.diagnosis.code === 'sahih');
+  const rawiOk = !!q.rawi && q.rawi === rawi, voyOk = rawiOk && (q.vowel || '0') === voy, typOk = rawiOk && (q.type === 'مقيدة' ? 'q' : 'm') === typ;
+  return { r, q, deux, metreOk, rawiOk, voyOk, typOk, tout: deux && metreOk && rawiOk && voyOk && typOk };
+}
+/* mots de rime : ceux des grands poètes pour cette rime, et ceux du lexique qui prennent la même rime */
+function motsLexiqueRime(mod, theme) {
+  const A = window.Aroud, [rawi, voy, typ] = String(mod.k || '').split('|'); if (!rawi || !mod.v || !mod.v[0]) return [];
+  const cle = 'lr|' + mod.k + '|' + mod.m + '|' + mod.v[0].join('|'); S._cmLR = S._cmLR || {}; if (S._cmLR[cle]) return S._cmLR[cle];
+  const src = (LEXIQUE_POESIE[theme] || []).concat(Object.values(LEXIQUE_POESIE).flat(), LEXIQUE_GENERAL, Object.values(SYNONYMES_FORTS).flat()), vus = new Set(), out = [];
+  const [s0, a0] = mod.v[0];
+  src.forEach(([ar, fr]) => {
+    if (/\s/.test(ar)) return; const n = normMot(ar); if (vus.has(n) || n.slice(-1) !== rawi) return; vus.add(n);
+    if (typ !== 'm' && voy !== '0') return;
+    const nu = ar.replace(/[\u064B-\u0652]+$/, ''), mot = voy === '0' ? nu + '\u0652' : voy === 'a' ? nu + '\u064Eا' : nu + MARQUE_VOY[voy];
+    let r = null; try { r = A.analyzeVerse(s0 + ' * ' + String(a0 || '').replace(/\S+\s*$/, mot), { meter: mod.m }); } catch (e) { }
+    const q = r && r.qafiya; if (!q || q.rawi !== rawi || (q.vowel || '0') !== voy || (q.type === 'مقيدة' ? 'q' : 'm') !== typ) return;
+    out.push({ ar: mot, fr, metre: !!(r.diagnosis && r.diagnosis.code === 'sahih') });
+  });
+  out.sort((x, y) => (y.metre ? 1 : 0) - (x.metre ? 1 : 0));
+  return S._cmLR[cle] = out;
+}
+function motsRime(mod, theme) {
+  const E = window.IQRA_EXEMPLES || {}, lex = motsLexiqueRime(mod, theme), vus = new Set(lex.map(x => normMot(x.ar)));
+  const poetes = ((E.rimes || {})[mod.k] || []).filter(w => { const n = normMot(w); if (vus.has(n)) return false; vus.add(n); return true; }).map(w => ({ ar: w, fr: traductionMot(w), poete: true }));
+  return lex.concat(poetes.filter(x => x.fr), poetes.filter(x => !x.fr));
+}
+/* mots-clés du jour : le vocabulaire du thème, dans un ordre qui change chaque jour */
+function motsDuJour(th, cle) {
+  const l = LEXIQUE_POESIE[(th && th.ar) || ''] || LEXIQUE_GENERAL;
+  return melanger(l, graineDe(auj() + '|' + cle + '|' + ((th && (th.ar || th.fr)) || '')));
+}
+/* mots plus riches pour les mots simples d'un vers */
+function motsRiches(ligne) {
+  const out = [], vus = new Set();
+  String(ligne || '').split(/[\s*]+/).filter(Boolean).forEach(tok => { for (const b of basesMot(tok)) { const l = SYNONYMES_FORTS[b]; if (l && !vus.has(b)) { vus.add(b); out.push({ tok, base: b, l }); break; } } });
+  return out;
+}
+/* remplacer un mot dans un vers en gardant la conjonction, l'article et la voyelle finale du mot remplacé */
+function remplacerMot(tok, riche) {   // null : le mot porte un pronom (ex. قلبي) → on l'écrit au curseur à la place
+  const H = /[\u064B-\u065F\u0670\u0640]/, lettres = [...tok], n = normMot(tok);
+  let pre = null; for (const p of ['وال', 'فال', 'بال', 'كال', 'لل', 'ال', 'و', 'ف', 'ب', 'ل', 'ك', '']) { if (n.startsWith(p) && SYNONYMES_FORTS[n.slice(p.length)]) { pre = p; break; } }
+  if (pre === null) return null;
+  let k = 0, i = 0; while (i < lettres.length && k < pre.length) { if (!H.test(lettres[i])) k++; i++; } while (i < lettres.length && H.test(lettres[i])) i++;
+  const brutPre = lettres.slice(0, i).join(''), fin = (tok.match(/[\u064B-\u0652]$/) || [''])[0];
+  let r = riche.split(' ')[0];
+  if (/ال$/.test(pre) || pre === 'لل') r = r.replace(/^ال/, '');            // l'article est déjà dans le mot de l'élève
+  else r = r.replace(/^ال/, '').replace(/^(.)\u0651/, '$1');              // mot sans article : on retire ال (et la chadda solaire)
+  if (fin) r = r.replace(/[\u064B-\u0652]$/, '') + fin;                  // même voyelle finale (cas) que le mot remplacé
+  return brutPre + r;
+}
+function insererAuCurseur(t, mot) {
+  const a = t.selectionStart != null ? t.selectionStart : t.value.length, b = t.selectionEnd != null ? t.selectionEnd : a, av = t.value.slice(0, a), ap = t.value.slice(b);
+  const s1 = av && !/\s$/.test(av) ? ' ' : '', s2 = ap && !/^[\s*]/.test(ap) ? ' ' : '';
+  t.value = av + s1 + mot + s2 + ap; const pos = (av + s1 + mot).length; try { t.focus(); t.setSelectionRange(pos, pos); } catch (e) { }
+  t.dispatchEvent(new Event('input'));
+}
+const htmlMot = (m, attr) => `<button type="button" class="cm-mot ${m.poete ? 'rime' : ''}" ${attr}><span class="ar" dir="rtl">${esc(m.ar)}</span>${m.fr ? `<small>${esc(m.fr)}</small>` : '<small class="aide">mot des poètes</small>'}</button>`;
+
+/* ---------- supprimer un poème (à tout moment) ---------- */
+async function supprimerPoeme(cle, id) {
+  const p = poemesDe(cle).find(x => x.id === id); if (!p) return false;
+  if (!(await confirmer(`Supprimer le poème « ${esc(p.titre || 'Sans titre')} » de votre dîwân ?\nIl sera effacé définitivement.`, 'Supprimer le poème', 'Supprimer', true))) return false;
+  if (!exigerEnLigne('Supprimer le poème')) return false;
+  try {
+    await DB.set(chemin(`diwan/${cle}/${id}`), null);
+    if (S.c.diwan && S.c.diwan[cle]) delete S.c.diwan[cle][id];
+    toast('Poème supprimé.', 'ok'); return true;
+  } catch (e) { toast('Suppression impossible. Vérifiez la connexion.', 'err'); return false; }
+}
+
+/* ---------- écrire sur un modèle ---------- */
+function poComposer(c, id) {
+  const cle = maCleDiwan(), p = id ? poemesDe(cle).find(x => x.id === id) : null, R = PREG(), tj = themesDuJour(cle), libre = tj.par !== 'fondateur' && R.choixLibre !== false;
+  const pour = id || 'nouveau';
+  if (!S._cm || S._cm.pour !== pour) S._cm = { pour, theme: p ? ((p.modele && p.modele.theme) || p.theme || tj.liste[0]) : (S._dwTheme || tj.liste[0]), metre: '', pos: p && p.modele ? -1 : 0, pageM: 0, pageR: 0, texte: p ? p.texte : (S._cmBrouillon || ''), titre: p ? (p.titre || '') : '' };
+  const st = S._cm;
+  c.innerHTML = '<div class="carte"><p class="aide">Chargement des poèmes modèles…</p></div>';
+  chargerExemples().catch(() => null).then(() => { if (!c.isConnected) return; dessiner(); });
+  let mod = null, liste = [];
+  function calculer() {
+    const k = (st.theme && (st.theme.ar || st.theme.fr)) + '|' + st.metre + '|' + cle;
+    S._cmOrdre = S._cmOrdre || {};
+    if (!S._cmOrdre[k]) { const l = window.IQRA_EXEMPLES ? exemplesPour(st.theme, st.metre) : modelesSecours(st.metre), g = graineDe(auj() + '|' + k); S._cmOrdre[k] = melanger(l.filter(x => !x.proche), g).concat(melanger(l.filter(x => x.proche), g + 1)); }
+    liste = S._cmOrdre[k];
+    if (st.pos === -1 && p && p.modele) mod = modeleDuPoeme(p.modele);
+    else { if (st.pos < 0) st.pos = 0; mod = liste.length ? liste[st.pos % liste.length] : null; }
+  }
+  function dessiner() {
+    calculer();
+    const ob = objectifDe(cle), deja = statsDiwan(cle).versJour;
+    const choix = tj.liste, estTh = t => st.theme && ((t.ar && t.ar === st.theme.ar) || (!t.ar && t.fr === st.theme.fr));
+    c.innerHTML = `<div class="carte"><button class="btn petit blanc" id="cm-ret">← Mon dîwân</button>
+        <h3 class="mt">📜 ${p ? 'Modifier mon poème écrit sur un modèle' : 'Écrire mes vers sur un modèle'}</h3>
+        <p class="aide">1. Choisissez le thème. 2. Lisez le poème modèle (🔄 pour en voir un autre). 3. Écrivez vos propres vers sur <b>le même mètre</b>, <b>le même rawî</b> et <b>la même voyelle de rime</b> : IQRA vérifie chaque vers aussitôt.</p>
+        <div class="cm-themes">${choix.map((t, i) => `<button type="button" class="cm-th ${estTh(t) ? 'actif' : ''}" data-cm-th="${i}"><span class="ar">${esc(t.ar || t.fr)}</span><small>${esc(t.ar ? t.fr : '')}</small></button>`).join('')}</div>
+        ${libre ? `<div class="champ mt"><label>Ou un autre thème</label><select id="cm-autre"><option value="">—</option>${THEMES_POESIE.map(([a, f]) => `<option value="${esc(a)}|${esc(f)}" ${st.theme && st.theme.ar === a && !choix.some(estTh) ? 'selected' : ''}>${a} — ${f}</option>`).join('')}</select></div>` : `<p class="aide mt">${tj.par === 'fondateur' ? 'Thèmes du jour donnés par le fondateur.' : ''}</p>`}
+        <div class="alerte info mt">Thème : <b class="ar">${esc((st.theme && st.theme.ar) || '')}</b> ${esc((st.theme && st.theme.fr) || '')} · Objectif d’aujourd’hui : <b>${ob.aujourdhui ? ob.aujourdhui + ' vers' : 'repos'}</b>${deja ? ` (déjà écrits : ${deja})` : ''}</div></div>
+      <div id="cm-haut"></div>
+      <div class="carte"><h3>✍️ Mes vers</h3>
+        <div class="champ"><label>Titre</label><input id="cm-t" value="${esc(st.titre || '')}" placeholder="عنوان القصيدة"></div>
+        <div class="champ"><label>Un vers par ligne, les deux hémistiches séparés par *</label><textarea id="cm-x" class="po-saisie" dir="rtl" rows="7" data-clavier="ar" placeholder="الشطر الأول * الشطر الثاني">${esc(st.texte || '')}</textarea></div>
+        ${poClavier()}
+        <div class="flex mt" style="flex-wrap:wrap;gap:6px"><button class="btn" id="cm-v">🔍 Vérifier sur le modèle</button><button class="btn blanc" id="cm-l">🔊 Écouter mes vers</button><button class="btn or" id="cm-ok">💾 Enregistrer dans mon dîwân</button>${p ? '<button class="btn blanc" id="cm-sup">🗑 Supprimer ce poème</button>' : ''}</div></div>
+      <div class="carte" id="cm-res" hidden></div>`;
+    const t = $('#cm-x', c);
+    poBrancherClavier(c, t); Clavier.equiper(c); if (typeof Dictee !== 'undefined') Dictee.brancher(c, t);
+    t.oninput = () => { st.texte = t.value; if (!p) S._cmBrouillon = t.value; clearTimeout(S._cmT); S._cmT = setTimeout(() => { if (t.isConnected && lignes().length) verifier(false); }, 600); };
+    $('#cm-t', c).oninput = ev => { st.titre = ev.target.value; };
+    $('#cm-ret', c).onclick = () => { S._dwEdit = null; S._cm = null; Lecture.arreter(); rendreVue(true); };
+    $$('[data-cm-th]', c).forEach(b => b.onclick = () => { st.theme = choix[+b.dataset.cmTh]; st.pos = 0; st.pageM = 0; st.pageR = 0; dessiner(); });
+    if ($('#cm-autre', c)) $('#cm-autre', c).onchange = ev => { if (!ev.target.value) return; const [a, f] = ev.target.value.split('|'); st.theme = { ar: a, fr: f }; st.pos = 0; st.pageM = 0; dessiner(); };
+    $('#cm-v', c).onclick = () => { if (verifier(true)) $('#cm-res', c).scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    $('#cm-l', c).onclick = () => { const l = lignes(); if (!l.length) return; Lecture.lire('Mes vers', morceauxVers(l)); };
+    $('#cm-ok', c).onclick = enregistrer;
+    if ($('#cm-sup', c)) $('#cm-sup', c).onclick = async () => { if (await supprimerPoeme(cle, p.id)) { S._dwEdit = null; S._cm = null; rendreVue(true); } };
+    dessinerHaut();
+    if (lignes().length) verifier(false);
+  }
+  const lignes = () => String(($('#cm-x', c) || {}).value || st.texte || '').split('\n').map(x => x.trim()).filter(Boolean);
+  function dessinerHaut() {
+    const z = $('#cm-haut', c); if (!z) return;
+    if (!mod) { z.innerHTML = `<div class="carte"><div class="alerte att">${window.IQRA_EXEMPLES ? 'Aucun poème modèle pour ce choix : changez de mètre ou de thème.' : 'Les poèmes modèles se chargent avec Internet la première fois ; ils restent ensuite sur ce téléphone.'}</div>${st.metre ? '<button class="btn blanc" id="cm-mtous">Tous les mètres</button>' : ''}</div>`; if ($('#cm-mtous', z)) $('#cm-mtous', z).onclick = () => { st.metre = ''; st.pos = 0; dessiner(); }; return; }
+    const A = window.Aroud, met = A.METERS.find(m => m.id === mod.m) || { ar: mod.m, fr: '', base: [], key: [] }, [rawi, voy, typ] = String(mod.k).split('|'), po = poeteDe(mod);
+    const metresDispo = [...new Set((window.IQRA_EXEMPLES ? exemplesPour(st.theme, '') : liste).map(x => x.m))];
+    const finRime = rawi + (MARQUE_VOY[voy] || '') + (voy === 'a' && typ === 'm' ? 'ا' : '');
+    const derniers = mod.v.map(([s, a]) => String(a || s || '').trim().split(/\s+/).pop());
+    const mots = motsDuJour(st.theme, cle), nM = 10, pageM = st.pageM % Math.max(1, Math.ceil(mots.length / nM)), vusM = mots.slice(pageM * nM, pageM * nM + nM);
+    const embellir = melanger(LEXIQUE_GENERAL, graineDe(auj() + cle)).slice((st.pageM * 6) % LEXIQUE_GENERAL.length).concat(LEXIQUE_GENERAL).slice(0, 6);
+    const rimes = motsRime(mod, (st.theme && st.theme.ar) || ''), nR = 12, pageR = st.pageR % Math.max(1, Math.ceil(rimes.length / nR)), vusR = rimes.slice(pageR * nR, pageR * nR + nR);
+    z.innerHTML = `<div class="carte cm-modele"><div class="entre"><h3 class="mb0">📜 Le poème modèle</h3><span class="badge">${mod.garde ? 'modèle de ce poème' : (st.pos % Math.max(1, liste.length)) + 1 + ' / ' + liste.length}</span></div>
+        <div class="aide mt"><b class="ar">${esc(po.ar)}</b>${po.fr ? ' · ' + esc(po.fr) : ''}${mod.proche && mod.theme ? ` — thème proche : <bdi>${esc(mod.theme)}</bdi>` : ''}</div>
+        <div class="mt">${mod.v.map(([s, a]) => poBayt(s, a || '')).join('')}</div>
+        <div class="flex mt" style="flex-wrap:wrap;gap:6px">${mod.garde ? '<button class="btn" id="cm-nouv">🔄 Voir d’autres modèles</button>' : `<button class="btn blanc" id="cm-prec" ${st.pos > 0 ? '' : 'disabled'}>◀</button><button class="btn" id="cm-suiv">🔄 Un autre exemple</button>`}<button class="btn blanc" id="cm-ecout">🔊 Écouter le modèle</button></div>
+        ${mod.garde ? '' : `<div class="champ mt"><label>Mètre des modèles</label><select id="cm-m"><option value="">Tous les mètres (${(window.IQRA_EXEMPLES ? exemplesPour(st.theme, '') : liste).length} modèles)</option>${A.METERS.filter(m => metresDispo.includes(m.id)).map(m => `<option value="${m.id}" ${st.metre === m.id ? 'selected' : ''}>${esc(m.ar)} · ${esc(m.fr)}</option>`).join('')}</select></div>`}</div>
+      <div class="carte cm-contrat"><h3>🎯 Mes vers doivent suivre le modèle</h3>
+        <div class="cm-regle"><span>البحر · Mètre</span><div><b class="ar">${esc(met.ar)}</b> ${esc(met.fr || '')}${met.key && met.key[1] ? `<div class="ar aide" dir="rtl">${esc(met.key[1])}</div>` : ''}</div></div>
+        <div class="cm-regle"><span>الرويّ · Rawî</span><div><b class="ar cm-gros">${esc(rawi)}</b> — la consonne de rime : chaque vers se termine sur « ${esc(rawi)} »</div></div>
+        <div class="cm-regle"><span>حركة الرويّ · Voyelle</span><div><b class="ar cm-gros">${esc(finRime)}</b> ${esc((NOM_VOYELLE[voy] || ['', ''])[1])}</div></div>
+        <div class="cm-regle"><span>القافية · Qâfiya</span><div><b class="ar">${typ === 'q' ? 'مقيّدة' : 'مطلقة'}</b> ${typ === 'q' ? 'restreinte : la rime s’arrête sur un sukûn' : 'libre : la rime finit par une voyelle'}</div></div>
+        <div class="aide mt">Mots de rime du modèle : ${derniers.map(w => `<span class="po-chip or"><bdi>${esc(w)}</bdi></span>`).join(' ')}</div></div>
+      <div class="carte"><div class="entre"><h3 class="mb0">🔑 Mots-clés du jour</h3><button class="btn petit blanc" id="cm-mp">🔄 D’autres mots</button></div>
+        <p class="aide">Des mots riches des poètes classiques pour ce thème. Touchez un mot pour l’écrire dans votre vers.</p>
+        <div class="cm-mots">${vusM.map(([a, f]) => htmlMot({ ar: a, fr: f }, `data-cm-ins="${esc(a)}"`)).join('')}</div>
+        <h4 class="mt">✨ Pour embellir</h4><div class="cm-mots">${embellir.map(([a, f]) => htmlMot({ ar: a, fr: f }, `data-cm-ins="${esc(a)}"`)).join('')}</div></div>
+      <div class="carte"><div class="entre"><h3 class="mb0">🎯 Mots pour la rime « <bdi>${esc(finRime)}</bdi> »</h3>${rimes.length > nR ? '<button class="btn petit blanc" id="cm-rp">🔄 D’autres</button>' : ''}</div>
+        <p class="aide">Ces mots finissent comme le modèle : mettez-en un à la fin de votre vers. ✓ = il tient aussi dans le mètre en fin de vers. Les mots en or sont ceux des grands poètes.</p>
+        <div class="cm-mots">${vusR.map(m => htmlMot(Object.assign({}, m, { fr: (m.metre ? '✓ ' : '') + (m.fr || '') }), `data-cm-ins="${esc(m.ar)}"`)).join('') || '<span class="aide">Pas de mot proposé pour cette rime.</span>'}</div></div>`;
+    $$('.po-bayt', z).forEach((b, i) => b.setAttribute('data-vl', i));
+    if ($('#cm-suiv', z)) $('#cm-suiv', z).onclick = () => { st.pos++; st.pageR = 0; calculer(); dessinerHaut(); if (lignes().length) verifier(false); };
+    if ($('#cm-prec', z)) $('#cm-prec', z).onclick = () => { st.pos = Math.max(0, st.pos - 1); st.pageR = 0; calculer(); dessinerHaut(); if (lignes().length) verifier(false); };
+    if ($('#cm-nouv', z)) $('#cm-nouv', z).onclick = () => { st.pos = 0; calculer(); dessinerHaut(); if (lignes().length) verifier(false); };
+    if ($('#cm-m', z)) $('#cm-m', z).onchange = ev => { st.metre = ev.target.value; st.pos = 0; st.pageR = 0; calculer(); dessinerHaut(); if (lignes().length) verifier(false); };
+    $('#cm-ecout', z).onclick = () => Lecture.lire('Le modèle', morceauxVers(mod.v.map(x => x.join(' * ')), z));
+    $('#cm-mp', z).onclick = () => { st.pageM++; dessinerHaut(); };
+    if ($('#cm-rp', z)) $('#cm-rp', z).onclick = () => { st.pageR++; dessinerHaut(); };
+    $$('[data-cm-ins]', z).forEach(b => b.onclick = () => insererAuCurseur($('#cm-x', c), b.dataset.cmIns));
+  }
+  function verifier(avecMsg) {
+    const l = lignes(), zr = $('#cm-res', c); if (!zr) return false;
+    if (!l.length) { if (avecMsg) toast('Écrivez d’abord vos vers.', 'err'); return false; }
+    if (!mod) { zr.hidden = false; zr.innerHTML = `<h3>Vérification</h3>${htmlCorrections(l, analyserPoeme(l, ''), true)}`; return true; }
+    const A = window.Aroud, met = A.METERS.find(m => m.id === mod.m) || { ar: mod.m }, [rawi, voy] = String(mod.k).split('|'), res = l.map(x => verifierSurModele(x, mod)), nOk = res.filter(x => x.tout).length;
+    const pas = (ok, lib) => `<span class="cm-p ${ok ? 'ok' : 'ko'}">${ok ? '✓' : '✗'} ${lib}</span>`;
+    zr.hidden = false;
+    zr.innerHTML = `<h3>Vérification sur le modèle</h3><div class="alerte ${nOk === l.length ? 'ok' : 'att'}"><b>${nOk} / ${l.length}</b> vers suivent le modèle : mètre <b class="ar">${esc(met.ar)}</b>, rawî « <bdi>${esc(rawi)}</bdi> » avec ${esc((NOM_VOYELLE[voy] || ['', ''])[1])}.</div>
+      <div class="dw-vers">${res.map((x, i) => { const [s, a] = l[i].split(/\s*\*\s*/), err = x.r && (x.r.errorGroups || [])[0], sug = x.r && (x.r.suggestions || [])[0];
+        return `<div class="dw-v ${x.tout ? 'ok' : 'ko'}" data-vl="${i}"><div class="flex" style="gap:6px;align-items:flex-start"><span class="dw-n">${x.tout ? '✓' : '✗'} ${i + 1}</span><div style="flex:1">${poBayt(s, a || '')}</div></div>
+          <div class="cm-pastilles">${pas(x.metreOk, 'Mètre')}${pas(x.rawiOk, 'Rawî « ' + esc(rawi) + ' »')}${pas(x.voyOk, 'Voyelle')}${pas(x.typOk, 'Qâfiya')}</div>
+          ${!x.deux ? '<div class="dw-c">Séparez les deux hémistiches de ce vers par * (bouton « séparateur * »).</div>' : ''}
+          ${x.deux && !x.metreOk ? `<div class="dw-c">${err ? `<div>${poRiche(err.fr, true)}</div>` : 'Le vers ne suit pas encore le mètre du modèle.'}${sug ? `<div class="mt"><b>Correction proposée :</b> ${poRiche(sug.fr, true)}<div class="ar" dir="rtl">${poRiche(sug.ar)}</div></div>` : ''}</div>` : ''}
+          ${x.deux && !x.rawiOk ? `<div class="dw-c">Ce vers rime en « <bdi>${esc(x.q.rawi || '?')}</bdi> » : le modèle demande « <bdi>${esc(rawi)}</bdi> ». Changez le dernier mot (💡 Mots pour ce vers).</div>` : x.deux && !x.voyOk ? `<div class="dw-c">La voyelle de rime n’est pas celle du modèle : il faut « <bdi>${esc(rawi + (MARQUE_VOY[voy] || ''))}</bdi> » (${esc((NOM_VOYELLE[voy] || ['', ''])[1])}).</div>` : x.deux && !x.typOk ? '<div class="dw-c">Le type de qâfiya (libre / restreinte) n’est pas celui du modèle.</div>' : ''}
+          <div class="flex mt" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn petit" data-cm-av="${i}">💡 Mots pour ce vers</button>${x.r && x.r.ok ? `<button type="button" class="btn petit blanc" data-cm-det="${i}">🔍 Tout le تقطيع</button>` : ''}</div><div class="cm-aidev" data-cm-avz="${i}" hidden></div></div>`; }).join('')}</div>`;
+    $$('[data-cm-det]', zr).forEach(b => b.onclick = () => ouvrirModale(`Vers ${+b.dataset.cmDet + 1} — تقطيع`, poResultat(res[+b.dataset.cmDet].r), { large: true }));
+    $$('[data-cm-av]', zr).forEach(b => b.onclick = () => aideVers(+b.dataset.cmAv, $(`[data-cm-avz="${b.dataset.cmAv}"]`, zr)));
+    return true;
+  }
+  /* 💡 pour un vers : mots plus riches (remplacement), mots de rime (fin du vers), mots du thème */
+  function aideVers(i, z) {
+    if (!z) return; if (!z.hidden) { z.hidden = true; return; }
+    const l = lignes(), ligne = l[i] || '', riches = motsRiches(ligne), th = (st.theme && st.theme.ar) || '';
+    const deja = new Set(l.join(' ').split(/[\s*]+/).map(normMot));
+    const duTheme = melanger(LEXIQUE_POESIE[th] || LEXIQUE_GENERAL, graineDe(auj() + i + ligne)).filter(([a]) => !/\s/.test(a) && !deja.has(normMot(a))).slice(0, 8);
+    const rimes = mod ? motsRime(mod, th).filter(m => m.fr).slice(0, 10) : [];
+    z.hidden = false;
+    z.innerHTML = `${riches.length ? `<h4>Des mots plus riches</h4>${riches.map((x, j) => `<div class="mt"><span class="aide">Au lieu de « <bdi>${esc(x.tok)}</bdi> » :</span><div class="cm-mots">${x.l.map(([a, f], k) => htmlMot({ ar: a, fr: f }, `data-cm-rich="${j}|${k}"`)).join('')}</div></div>`).join('')}<p class="aide">Touchez un mot pour remplacer « le mot simple » dans ce vers ; IQRA revérifie le mètre aussitôt.</p>` : ''}
+      ${rimes.length ? `<h4 class="mt">Pour finir ce vers sur la rime</h4><div class="cm-mots">${rimes.map((m, k) => htmlMot(Object.assign({}, m, { fr: (m.metre ? '✓ ' : '') + m.fr }), `data-cm-fin="${k}"`)).join('')}</div><p class="aide">Touchez un mot pour remplacer le dernier mot du vers.</p>` : ''}
+      <h4 class="mt">Mots du thème</h4><div class="cm-mots">${duTheme.map(([a, f]) => htmlMot({ ar: a, fr: f }, `data-cm-ins="${esc(a)}"`)).join('')}</div>`;
+    const t = $('#cm-x', c);
+    const changerLigne = f => { const brut = t.value.split('\n'); let n = -1; for (let k = 0; k < brut.length; k++) { if (brut[k].trim()) n++; if (n === i) { brut[k] = f(brut[k]); break; } } t.value = brut.join('\n'); t.dispatchEvent(new Event('input')); clearTimeout(S._cmT); verifier(false); };
+    $$('[data-cm-rich]', z).forEach(b => b.onclick = () => { const [j, k] = b.dataset.cmRich.split('|').map(Number), x = riches[j], neuf = remplacerMot(x.tok, x.l[k][0]);
+      if (!neuf) { insererAuCurseur(t, x.l[k][0]); toast('Mot écrit au curseur : accordez-le et retirez « ' + x.tok + ' ».', 'ok'); return; }
+      changerLigne(lg => lg.split(/(\s+)/).map(w => w === x.tok ? neuf : w).join('')); toast('Mot remplacé : vérifiez le mètre.', 'ok'); });
+    $$('[data-cm-fin]', z).forEach(b => b.onclick = () => { const m = rimes[+b.dataset.cmFin]; changerLigne(lg => lg.replace(/\S+(\s*)$/, m.ar + '$1')); toast('Fin du vers remplacée : vérifiez le mètre.', 'ok'); });
+    $$('[data-cm-ins]', z).forEach(b => b.onclick = () => insererAuCurseur(t, b.dataset.cmIns));
+  }
+  async function enregistrer() {
+    const l = lignes(), ob = objectifDe(cle); if (!l.length) return toast('Écrivez d’abord vos vers.', 'err');
+    verifier(false);
+    const res = mod ? l.map(x => verifierSurModele(x, mod)) : [], nOk = res.filter(x => x.tout).length;
+    if (mod && nOk < l.length && !(await confirmer(`${l.length - nOk} vers sur ${l.length} ne suivent pas encore le modèle (mètre, rawî ou voyelle de rime).\nEnregistrer quand même ? Vous pourrez le corriger plus tard.`, 'Mon dîwân', 'Enregistrer'))) return;
+    const deja = p ? 0 : statsDiwan(cle).versJour, manque = ob.aujourdhui - deja - l.length;
+    if (!p && manque > 0 && !(await confirmer(`Votre objectif d'aujourd'hui est de ${ob.aujourdhui} vers ; avec ce poème vous en aurez écrit ${deja + l.length}.\nL'enregistrer quand même ?`, 'Mon dîwân', 'Enregistrer'))) return;
+    if (!exigerEnLigne('Enregistrer le poème')) return;
+    const an = analyserPoeme(l, mod ? mod.m : ''), maint = new Date().toISOString(), nid = id || uid('dw'), po = mod ? poeteDe(mod) : { ar: '', fr: '' }, th = st.theme || {};
+    const rec = nettoyer({ titre: ($('#cm-t', c).value || '').trim() || l[0].split('*')[0].trim().slice(0, 40), theme: { ar: th.ar || '', fr: th.fr || '' }, semaine: p ? p.semaine : lundiDe(), bahr: mod ? mod.m : '', texte: l.join('\n'), ecritLe: p ? p.ecritLe : auj(), creeLe: p ? p.creeLe : maint, modifieLe: p ? maint : null, bilan: Object.assign(bilanDe(an) || {}, mod ? { surModele: nOk } : {}), par: S.u.nom, aideIqra: (p && p.aideIqra) || null,
+      modele: mod ? { theme: { ar: th.ar || '', fr: th.fr || '' }, bahr: mod.m, rime: mod.k, poete: po.ar, poeteFr: po.fr || '', vers: mod.v.map(x => x.join(' * ')).join('\n') } : null });
+    try {
+      await DB.update(chemin(`diwan/${cle}/${nid}`), rec);
+      S._dwEdit = null; S._cm = null; S._cmBrouillon = ''; Lecture.arreter();
+      toast(mod && nOk === l.length ? 'Poème enregistré : tous vos vers suivent le modèle, bravo !' : 'Poème enregistré dans votre dîwân.', 'ok'); rendreVue(true);
+    } catch (er) { toast('Enregistrement impossible. Vérifiez la connexion.', 'err'); }
+  }
+}
+/* le modèle d'un poème, pour l'enseignant et dans le PDF */
+function htmlModeleCourt(m) {
+  if (!m || !m.rime) return '';
+  const A = window.Aroud, met = A && A.METERS.find(x => x.id === m.bahr), [rawi, voy] = String(m.rime).split('|');
+  return `<div class="alerte info mt">📜 Écrit sur le modèle de <b class="ar">${esc(m.poete || '')}</b>${m.poeteFr ? ' · ' + esc(m.poeteFr) : ''} — mètre <b class="ar">${esc(met ? met.ar : m.bahr || '')}</b>, rawî « <bdi>${esc(rawi + (MARQUE_VOY[voy] || ''))}</bdi> »
+    <div class="ar mt" dir="rtl" style="font-size:16px">${String(m.vers || '').split('\n').map(x => esc(x).replace(/\s*\*\s*/, ' ✦ ')).join('<br>')}</div></div>`;
+}
+/* styles de l'écriture sur un modèle */
+(function () {
+  const s = document.createElement('style');
+  s.textContent = `.cm-themes{display:flex;flex-wrap:wrap;gap:6px}.cm-th{display:flex;flex-direction:column;align-items:center;border:1px solid var(--ligne);background:#fff;border-radius:12px;padding:6px 12px;cursor:pointer;min-width:96px}.cm-th .ar{font-size:18px;font-family:'Amiri',serif}.cm-th small{font-size:12px;color:var(--gris)}.cm-th.actif{background:#0f6b4f;border-color:#0f6b4f;color:#fff}.cm-th.actif small{color:#e6f2ec}
+.cm-mots{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.cm-mot{display:flex;flex-direction:column;align-items:center;border:1px solid var(--ligne);background:#fff;border-radius:10px;padding:4px 10px;cursor:pointer;min-width:84px;max-width:100%}.cm-mot .ar{font-size:21px;font-family:'Amiri',serif;line-height:1.5}.cm-mot small{font-size:12px;color:#55615c;text-align:center}.cm-mot.rime{border-color:#b8913a;background:#fbf6e8}.cm-mot:active{transform:scale(.97)}
+.cm-regle{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;padding:7px 0;border-bottom:1px dashed var(--ligne)}.cm-regle>span:first-child{min-width:140px;color:var(--gris);font-size:13px}.cm-gros{font-size:24px}
+.cm-pastilles{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.cm-p{display:inline-block;padding:2px 9px;border-radius:12px;font-size:12px}.cm-p.ok{background:#e3f3ec;color:#0f6b4f}.cm-p.ko{background:#fdeaea;color:#b3261e}.cm-aidev{margin-top:8px;padding:8px;border-radius:10px;background:#f7f9f8}`;
+  document.head.appendChild(s);
+})();
 
 /* ============================ MENSUALITÉS ============================ */
 function paiementsDe(eid) { return Object.entries((S.c.paiements && S.c.paiements[eid]) || {}).map(([id, p]) => Object.assign({ id, eleveId: eid }, p)).sort((a, b) => (b.date || '').localeCompare(a.date || '')); }
@@ -10018,6 +10552,8 @@ function majBoutonInstaller() {
 async function demarrer() {
   try { const t = parseInt(localStorage.getItem('iqra_taille')); S.taille = t || 28; S.tailleManuelle = !!t; } catch (e) { S.taille = 28; }
   Lecteur.init();
+  const hin0 = location.hash.match(/^#inscrire=(.+)$/);
+  if (hin0) { try { await DB.init(); } catch (e) { } try { ClavierPartout.init(); } catch (e) { } return ecranInscriptionEnLigne(decodeURIComponent(hin0[1])); }   // inscription : même sans réseau
   const sess = lireSession(), eleveMemo = sess && sess.cid && sess.login && sess.role === 'eleve' && !MODE_LOCAL;
   const autreMemo = sess && sess.cid && sess.login && sess.role !== 'eleve' && !MODE_LOCAL;   // fondateur, personnel
   if (autreMemo && navigator.onLine === false && await demarrerCompagnonHorsLigne(sess)) return;

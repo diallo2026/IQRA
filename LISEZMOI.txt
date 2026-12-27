@@ -1,4 +1,4 @@
-IQRA — Apprendre le Coran en Ligne (version 2026.12.24-1)
+IQRA — Apprendre le Coran en Ligne (version 2026.12.27-1)
 ==========================================================
 
 Base de données : Firebase Realtime Database, projet « iqra-f7c12 »
@@ -18,6 +18,8 @@ Fichiers à déployer ensemble (Firebase Hosting ou tout hébergement HTTPS) :
             à déposer à côté de index.html
   vers-iqra.js et diwan-arab-1.js … diwan-arab-7.js : la bibliothèque de vers et le
             Dîwân al-ʿArab (les dîwâns des poètes), à déposer à côté de index.html
+  exemples-poesie.js : les poèmes modèles par thème et les mots de rime des poètes
+            (« Écrire sur un modèle »), à déposer à côté de index.html
   (le lecteur de livres PDF, PDF.js — licence Apache 2.0 — est chargé depuis cdnjs ;
    il peut aussi être déposé dans un dossier lib/ : pdf.min.js et pdf.worker.min.js)
   (les icônes portent le logo IQRA : c'est l'icône de l'application installée)
@@ -596,8 +598,35 @@ SERVICE « RAPPELS IQRA » (Cloudflare) — MISE À JOUR OBLIGATOIRE
    Contrôle : ouvrir l'adresse du service dans le navigateur : il doit afficher "version":"2026.12.20-2".
 
 
-NOUVEAUTÉS DE LA VERSION 2026.12.24-1
-=====================================
+NOUVEAUTÉS DE LA VERSION 2026.12.27-1 — ÉCRIRE SON DÎWÂN SUR UN MODÈLE
+----------------------------------------------------------------------
+1. Le fondateur programme chaque jour : Atelier de poésie → « Accès et thèmes » →
+   carte « Programme de chaque jour : les thèmes ». Pour chaque jour de la semaine,
+   un ou plusieurs thèmes (liste des 23 thèmes, ou un thème écrit par lui).
+   « Programmer un jour précis » (fête, Ramadan…) remplace le programme de ce jour-là.
+   Le bouton 🗓️ à côté d'une personne lui donne ses propres thèmes. Le nombre de vers
+   de chaque jour reste l'objectif réglé juste au-dessus (ou 🎯 par personne).
+2. L'élève (Mon dîwân) voit les thèmes d'aujourd'hui, en touche un, ou « 📜 Écrire sur
+   un modèle » : IQRA lui montre un passage modèle (2 à 4 vers) des grands poètes sur
+   ce thème — « 🔄 Un autre exemple » en donne un autre à chaque fois, sans répétition
+   (plus de 1 100 passages, 3 000 vers ; choix du mètre possible).
+3. Ses vers doivent suivre le modèle : même mètre (البحر), même rawî (الرويّ), même
+   voyelle de rime, même qâfiya. Chaque vers est vérifié pendant qu'il écrit (✓ / ✗ pour
+   chaque règle), avec la correction proposée et tout le تقطيع.
+4. Mots-clés du jour : vocabulaire classique vocalisé du thème, traduit en français
+   (il change chaque jour, « 🔄 D'autres mots »), « Pour embellir », et « Mots pour la
+   rime » (✓ = le mot tient aussi dans le mètre en fin de vers). Un toucher écrit le mot.
+5. « 💡 Mots pour ce vers » : des mots plus riches pour remplacer les mots simples
+   (ex. قلب → الفُؤَادُ، الحَشَا), des mots pour finir le vers sur la rime, des mots du thème,
+   tous avec leur traduction.
+6. Un poème reste modifiable à tout moment (✏️), même longtemps après ; il peut être
+   supprimé (🗑, avec confirmation). Le modèle suivi est gardé avec le poème : l'enseignant
+   le voit, et il est indiqué dans le PDF du dîwân.
+   Données : nouveaux nœuds poesieRegles/themesJours et poesieRegles/themesDates ; champ
+   « modele » ajouté aux poèmes écrits sur un modèle. Rien d'existant n'est modifié.
+
+NOUVEAUTÉS DES VERSIONS 2026.12.24-1 ET 2026.12.24-2
+===================================================
 Fichiers à déposer sur GitHub (à côté de index.html) : index.html, sw.js, LISEZMOI.txt
 et les 7 nouveaux fichiers diwan-arab-1.js … diwan-arab-7.js. Le service Cloudflare
 (iqra-rappels.js) ne change pas. Aucune donnée existante n'est modifiée : les nouveautés
@@ -686,4 +715,11 @@ restitutionsProgrammees, avertissements, bilans, inscriptionEnLigne, audiosLecon
    - Vous approuvez en enregistrant le paiement (inscription ou mensualité) : il devient
      élève du centre (reçu automatique). Avant l'approbation, la connexion lui dit
      d'attendre ; si vous refusez, la raison s'affiche quand il se connecte.
+   - (2026.12.24-2) L'élève peut s'inscrire même quand la base du markaz n'est pas
+     joignable (pas de réseau, réseau faible) : sa demande (et son « J'ai payé ») est
+     gardée sur son téléphone et part toute seule dès que la connexion revient. Le
+     fondateur ne voit la demande qu'une fois arrivée dans la base, quand elle est
+     connectée (l'écran le lui rappelle quand il est hors ligne). Le lien doit avoir été
+     ouvert une fois avec Internet sur le téléphone de l'élève.
+   - Les inscriptions en ligne sont ouvertes par défaut ; le fondateur peut les fermer.
 
