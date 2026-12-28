@@ -1,4 +1,4 @@
-IQRA — Apprendre le Coran en Ligne (version 2026.12.27-1)
+IQRA — Apprendre le Coran en Ligne (version 2026.12.28-1)
 ==========================================================
 
 Base de données : Firebase Realtime Database, projet « iqra-f7c12 »
@@ -597,6 +597,31 @@ SERVICE « RAPPELS IQRA » (Cloudflare) — MISE À JOUR OBLIGATOIRE
    remplacer par le nouveau iqra-rappels.js → « Déployer ». La nouvelle table se crée seule.
    Contrôle : ouvrir l'adresse du service dans le navigateur : il doit afficher "version":"2026.12.20-2".
 
+
+NOUVEAUTÉS DE LA VERSION 2026.12.28-1
+-------------------------------------
+1. Ordre des leçons, sourate par sourate : une leçon ne sort plus de sa sourate ; quand l'élève
+   finit une sourate, la leçon suivante commence au début de la sourate suivante.
+   Sens An-Nâs → Al-Fâtiha : الناس، الفلق، الإخلاص، المسد، النصر… (les versets restent dans
+   l'ordre ; une longue sourate se lit de sa première à sa dernière page). Un élève qui avait
+   avancé page par page avec l'ancien ordre reprend sans rien sauter. « Aller à la sourate »
+   (Programmer, ou à l'inscription) fixe la sourate de départ.
+2. Mode murâjaʿa (Programme → Programmer, réservé au fondateur) : pour les élèves qui ont fini
+   la mémorisation. Plus de nouvelles leçons : à chaque jour de restitution, l'élève récite une
+   portion — 1 à 20 pages, 1 à 10 hizb ou 1 à 10 juz (djouzou) — dans le sens choisi. Quand la
+   portion est récitée en entier, la suivante arrive ; à la fin du Coran, un nouveau tour.
+   Récitation par enregistrement (en parties de 5 pages, pour des envois légers) ou au centre /
+   par appel : le professeur note avec « ✅ Murâjaʿa faite ». Une partie « à reprendre » se
+   récite à nouveau. Pas de carton jaune ou rouge en murâjaʿa. « Mémorisation » remet l'élève
+   en nouvelles leçons.
+3. Atelier de poésie — si l'élève n'écrit pas, IQRA commence un poème pour lui : il écrit 1 ou
+   2 vers d'ouverture d'un grand poète sur un thème du jour ; l'élève doit écrire la suite sur
+   le même mètre et la même rime (vérifiée pendant qu'il écrit). Pour un dîwân vide, IQRA le
+   commence tout de suite. Réglage du fondateur (Accès et thèmes → « Si l'élève n'écrit pas ») :
+   après 1, 2, 3, 5 ou 7 jours de programme sans écrire, 1 ou 2 vers donnés, ou désactivé.
+   Les vers donnés par IQRA ne comptent pas dans les vers de l'élève.
+   Données : nouveaux champs prog.mode, prog.muraja, prog.depart ; restitutions de type
+   « muraja » ; nouveau nœud diwanAmorces. Rien d'existant n'est modifié.
 
 NOUVEAUTÉS DE LA VERSION 2026.12.27-1 — ÉCRIRE SON DÎWÂN SUR UN MODÈLE
 ----------------------------------------------------------------------

@@ -459,7 +459,7 @@ img.kore{vertical-align:middle;margin:0 1px}
    Application HTML mono-fichier · Firebase Realtime Database
    ===================================================================== */
 'use strict';
-const IQRA_VERSION = '2026.12.27-1';
+const IQRA_VERSION = '2026.12.28-1';
 
 /* ---------------------------------------------------------------------
    CONFIGURATION FIREBASE — projet « iqra-f7c12 » (Realtime Database, Europe-ouest)
@@ -963,7 +963,7 @@ const libLecon = l => !l ? '' : l.type ? `${esc(l.titre || (l.type === 'ancienne
 async function pagesDeRestitution(r) {
   const src = r.lecons && r.lecons.length ? r.lecons : [{ page: r.page, lignes: r.lignes }], g = [];
   for (const x of src) { let y = g.find(z => z.page === x.page); if (!y) g.push(y = { page: x.page, lignes: [] }); (x.lignes || []).forEach(n => { if (!y.lignes.includes(n)) y.lignes.push(n); }); }
-  for (const y of g) { y.d = await QURAN.page(y.page); y.lignes.sort((a, b) => a - b); }
+  for (const y of g) { y.d = await QURAN.page(y.page); if (!y.lignes.length) y.lignes = QURAN.lignesTexte(y.d); y.lignes.sort((a, b) => a - b); }   // page entière (murâjaʿa)
   return g;
 }
 function insererPages(zone, groupes, opt = {}) {
@@ -1513,7 +1513,7 @@ function demarrerSession(sess) {
   if (sess.role === 'eleve') {
     const e = sess.refId;
     S.c = { info: null, params: null, regles: null, pauses: {}, poesieRegles: null, diwan: {}, textes: {}, attestations: {}, eleves: {}, leconsVoix: {}, signaux: {}, poesie: {}, lecons: {}, restitutions: {}, paiements: {}, demandes: {}, comptes: {}, compagnon: {}, formations: { reglages: null, cours: {}, eleves: {}, paiement: null, paiements: {} }, _charges: 0 };
-    const attendus = 32;
+    const attendus = 33;
     const sub = (ch, fn) => { let premier = true; S.abonnements.push(DB.on(base + '/' + ch, v => { fn(v); if (premier) { premier = false; S.c._charges++; } donneesRecues(S.c._charges >= attendus); })); };
     sub('info', v => S.c.info = v);
     sub('params', v => S.c.params = v);
@@ -1544,6 +1544,7 @@ function demarrerSession(sess) {
     sub('pauses/' + e, v => S.c.pauses = { [e]: v || {} });    // absences et pauses de l'élève
     sub('poesieRegles', v => S.c.poesieRegles = v);             // accès à l'atelier de poésie, thèmes, objectifs
     sub('diwan/e_' + e, v => S.c.diwan = { ['e_' + e]: v || {} });
+    sub('diwanAmorces/e_' + e, v => S.c.diwanAmorces = { ['e_' + e]: v || {} });   // poèmes commencés par IQRA
     sub('formations/ecritures', v => S.c.formations.ecritures = v || {});
     sub('textes/' + e, v => S.c.textes = { [e]: v || {} });
     sub('attestations/' + e, v => S.c.attestations = { [e]: v || {} });
@@ -1561,7 +1562,7 @@ function donneesRecues(pret) {
   if (compte.actif === false) return deconnexionForcee('Votre compte a été désactivé.');
   S.u.role = compte.role; S.u.nom = compte.nom || S.u.nom; S.u.refId = compte.refId || S.u.refId;
   if (S.u.role === 'eleve' && !(S.c.eleves && S.c.eleves[S.u.refId])) return deconnexionForcee('Fiche élève introuvable.');
-  if (!S._shell) { construireShell(); S._shell = true; rendreVue(true); if (estFondateur()) setTimeout(purgerAudios, 4000); Compagnon.demarrer(); setTimeout(() => Joignable.inscrire(true), 3000); setTimeout(() => Joignable.proposer(), 6000); setTimeout(() => verifierCartons(), 5000); setTimeout(() => RappelsWeb.autoActiver(), 4000); setTimeout(() => verifierBilans(), 9000); }
+  if (!S._shell) { construireShell(); S._shell = true; rendreVue(true); if (estFondateur()) setTimeout(purgerAudios, 4000); Compagnon.demarrer(); setTimeout(() => Joignable.inscrire(true), 3000); setTimeout(() => Joignable.proposer(), 6000); setTimeout(() => verifierCartons(), 5000); setTimeout(() => RappelsWeb.autoActiver(), 4000); setTimeout(() => verifierBilans(), 9000); setTimeout(() => { if (typeof verifierAmorces === 'function') verifierAmorces(); }, 12000); }
   else planifierRendu();
   if (!estEleve()) {   // le personnel reçoit aussi des appels (des élèves) dans signaux/<sa clé>
     const sg = (S.c.signaux || {})[maCleSignal()], k = sg ? [sg.id, sg.at, sg.repondu, sg.refuse, sg.fini, sg.manque].join(':') : '';
@@ -1884,7 +1885,7 @@ VUES.inscription = (z, idModif) => {
   </div>
   <div class="carte"><h3>4. Programme d'apprentissage</h3>
     <div class="grille">
-      <div class="champ"><label>Sens de mémorisation</label><select name="sens">${optionsHTML([['desc', 'De la fin (An-Nâs) vers le début — page par page'], ['asc', 'Du début (Al-Fâtiha) vers la fin']], prog.sens)}</select></div>
+      <div class="champ"><label>Sens de mémorisation</label><select name="sens">${optionsHTML([['desc', 'De la fin (An-Nâs) vers le début — sourate par sourate'], ['asc', 'Du début (Al-Fâtiha) vers la fin']], prog.sens)}</select></div>
       <div class="champ"><label>Commencer à la sourate</label><select id="ins-sourate"><option value="">— Choisir pour placer la page —</option>${optionsSourates('')}</select></div>
       <div class="champ"><label class="req">Page de départ (1 à 604)</label><input name="page" type="number" min="1" max="604" value="${prog.page}"></div>
       <div class="champ"><label class="req">Ligne de départ (1 à 15)</label><input name="ligne" type="number" min="1" max="15" value="${prog.ligne}"></div>
@@ -1906,7 +1907,7 @@ VUES.inscription = (z, idModif) => {
   $('#ins-photo', z).onchange = async ev => { try { photo = await lireImage(ev.target.files[0]); $('#ins-photo-v', z).innerHTML = avatar(photo, '', '', 84); } catch (er) { toast(er.message, 'err'); } };
   $('#ins-sourate', z).onchange = async ev => {
     const s = +ev.target.value; if (!s) return;
-    const pg = DEBUT_SOURATE[s - 1]; $('[name=page]', z).value = pg; $('[name=ligne]', z).value = 1;
+    const pg = DEBUT_SOURATE[s - 1]; $('[name=page]', z).value = pg; $('[name=ligne]', z).value = 1; z._depart = s;   // sourate de départ choisie
     try { const d = await QURAN.page(pg); for (const n of QURAN.lignesTexte(d)) { if (d.lignes[n].some(w => w.k === s + ':1')) { $('[name=ligne]', z).value = n; break; } } } catch (er) { }
   };
   $('#ins-ok', z).onclick = () => enregistrerEleve(z, idModif, () => photo);
@@ -1943,6 +1944,7 @@ async function enregistrerEleve(z, idModif, getPhoto) {
       sens: f.sens, page, ligne, lignesParJour: parseInt(f.lignesParJour), recitateur: f.recitateur,
       joursApp: peutJours ? ja : (ancProg.joursApp || []), joursRes: peutJours ? jr : (ancProg.joursRes || [])
     });
+    if (z._depart) prog.depart = z._depart;
     if (peutJours && (ja.length || jr.length)) {
       const change = JSON.stringify((ancProg.joursApp || []).map(Number).sort()) !== JSON.stringify(ja.slice().sort()) || JSON.stringify((ancProg.joursRes || []).map(Number).sort()) !== JSON.stringify(jr.slice().sort());
       if (!verrouAncien || change) Object.assign(prog, { verrouille: true, verrouillePar: S.u.nom, verrouilleLe: maintenant });
@@ -2086,30 +2088,79 @@ function libEtatLecon(l) {
   return ({ en_cours: '<span class="badge bleu">À apprendre</span>', soumise: '<span class="badge or">Envoyée — en attente de correction</span>', a_reprendre: '<span class="badge rouge">À reprendre</span>', validee: '<span class="badge">Validée</span>' }[l.statut] || '');
 }
 
+/* ---------- Ordre des leçons : sourate par sourate ----------
+   Une leçon ne sort jamais de sa sourate : quand l'élève finit une sourate, la leçon suivante commence au début
+   de la sourate suivante. Dans une sourate, on avance toujours dans l'ordre des versets (page suivante).
+   Sens « An-Nâs → Al-Fâtiha » : الناس، الفلق، الإخلاص، المسد… (sourates en ordre décroissant, versets dans l'ordre).
+   Sens « Al-Fâtiha → An-Nâs » : ordre du Mushaf. */
+const sourateDeLigne = (d, n) => { const w = (d.lignes[n] || [])[0]; return w ? parseInt(w.k) : 0; };
+const lignesDeSourate = (d, s) => QURAN.lignesTexte(d).filter(n => sourateDeLigne(d, n) === s);
+const souratesSurPage = d => Array.from(new Set(QURAN.lignesTexte(d).map(n => sourateDeLigne(d, n)))).filter(Boolean);
+const estDebutDeSourate = (d, n, s) => { const w = (d.lignes[n] || [])[0]; return !!w && w.k === s + ':1' && (w.ps === 1 || w.ps == null); };
+async function debutSourate(t) {
+  const p = DEBUT_SOURATE[t - 1] || 1, d = await QURAN.page(p);
+  const l = QURAN.lignesTexte(d).find(n => (d.lignes[n] || []).some(w => parseInt(w.k) === t));
+  return { page: p, ligne: l || 1 };
+}
+const souratesApprises = eid => new Set(eid && typeof leconsDe === 'function' ? leconsDe(eid).flatMap(l => (l.sourates || []).map(Number)) : []);
+/* la sourate qui vient après s (0 = fin du programme) ; en sens An-Nâs → Al-Fâtiha, une sourate de la même page
+   qui n'a pas encore été apprise passe d'abord (élèves qui avaient avancé page par page avec l'ancien ordre) */
+function sourateApres(prog, s, appris, surPage) {
+  if (prog.sens === 'asc') return s < 114 ? s + 1 : 0;
+  const trou = (surPage || []).filter(t => t > s && !appris.has(t)).sort((a, b) => b - a)[0]; if (trou) return trou;
+  for (let t = s - 1; t >= 1; t--) if (!appris.has(t)) return t;
+  return 0;
+}
 /* Calcule la prochaine leçon à partir de la position de l'élève (lignes de texte seulement) */
-async function calculerLecon(prog) {
-  let page = parseInt(prog.page) || 604, ligne = parseInt(prog.ligne) || 1;
+async function calculerLecon(prog, eid) {
+  if (prog && prog.mode === 'muraja') return { fin: true };                 // murâjaʿa : pas de nouvelle leçon (voir 07z6_muraja.js)
+  let page = parseInt(prog.page) || (prog.sens === 'asc' ? 1 : 604), ligne = parseInt(prog.ligne) || 1;
   const N = Math.max(1, Math.min(15, parseInt(prog.lignesParJour) || 5));
-  for (let essai = 0; essai < 4; essai++) {
+  for (let essai = 0; essai < 6; essai++) {
     if (page < 1 || page > 604) return { fin: true };
     const d = await QURAN.page(page);
     const tl = QURAN.lignesTexte(d).filter(n => n >= ligne);
-    if (tl.length) { const lignes = tl.slice(0, N); const sourates = Array.from(new Set(QURAN.versetsDesLignes(d, lignes).map(k => parseInt(k)))); return { page, lignes, sourates, de: lignes[0], a: lignes[lignes.length - 1], approx: !!d.approx }; }
+    if (tl.length) {
+      let s = sourateDeLigne(d, tl[0]), depuis = tl[0];
+      // premier départ en sens An-Nâs → Al-Fâtiha au début d'une page (ex. page 604 : الناس، puis الفلق، puis الإخلاص)
+      if (prog.sens !== 'asc' && !prog.depart && eid && !leconsDe(eid).length && estDebutDeSourate(d, tl[0], s)) {
+        const t = souratesSurPage(d).filter(x => x > s).sort((a, b) => b - a)[0];
+        if (t) { s = t; depuis = lignesDeSourate(d, t)[0]; }
+      }
+      const lignes = lignesDeSourate(d, s).filter(n => n >= depuis).slice(0, N);
+      if (lignes.length) {
+        const sourates = d.approx ? Array.from(new Set(QURAN.versetsDesLignes(d, lignes).map(k => parseInt(k)))) : [s];
+        return { page, lignes, sourates, de: lignes[0], a: lignes[lignes.length - 1], approx: !!d.approx };
+      }
+    }
+    // plus de lignes à partir de cette position : la sourate continue à la page suivante, ou la suivante commence
+    const der = QURAN.lignesTexte(d).filter(n => n < ligne).pop(), s0 = der ? sourateDeLigne(d, der) : 0;
+    if (s0 && page < 604) { const d2 = await QURAN.page(page + 1), t0 = QURAN.lignesTexte(d2)[0]; if (t0 && sourateDeLigne(d2, t0) === s0) { page = page + 1; ligne = t0; continue; } }
+    if (s0) { const t = sourateApres(prog, s0, souratesApprises(eid), souratesSurPage(d)); if (!t) return { fin: true }; const ds = await debutSourate(t); page = ds.page; ligne = ds.ligne; continue; }
     page = prog.sens === 'asc' ? page + 1 : page - 1; ligne = 1;
   }
   return { fin: true };
 }
-/* Position suivante après validation d'une leçon */
-async function positionApres(prog, lecon) {
-  let page = lecon.page, ligne = lecon.a + 1;
+/* Position suivante après une leçon : la suite de la même sourate, sinon le début de la sourate suivante */
+async function positionApres(prog, lecon, eid) {
+  let page = lecon.page;
   try {
     const d = await QURAN.page(page);
-    const reste = QURAN.lignesTexte(d).filter(n => n > lecon.a);
-    if (reste.length) ligne = reste[0]; else { page = prog.sens === 'asc' ? page + 1 : page - 1; ligne = 1; }
-  } catch (e) { if (ligne > 15) { page = prog.sens === 'asc' ? page + 1 : page - 1; ligne = 1; } }
-  return { page, ligne, termine: page < 1 || page > 604 };
+    const s = sourateDeLigne(d, lecon.a) || parseInt((lecon.sourates || [])[0]) || 0;
+    const reste = lignesDeSourate(d, s).filter(n => n > lecon.a);
+    if (reste.length) return { page, ligne: reste[0], termine: false };
+    if (page < 604) { const d2 = await QURAN.page(page + 1), t0 = QURAN.lignesTexte(d2)[0]; if (t0 && sourateDeLigne(d2, t0) === s) return { page: page + 1, ligne: t0, termine: false }; }
+    const appris = souratesApprises(eid); (lecon.sourates || []).forEach(x => appris.add(+x)); appris.add(s);
+    const t = sourateApres(prog, s, appris, souratesSurPage(d));
+    if (!t) return { page, ligne: lecon.a + 1, termine: true };
+    return Object.assign(await debutSourate(t), { termine: false });
+  } catch (e) {
+    let ligne = lecon.a + 1; if (ligne > 15) { page = prog.sens === 'asc' ? page + 1 : page - 1; ligne = 1; }
+    return { page, ligne, termine: page < 1 || page > 604 };
+  }
 }
 async function obtenirLecon(e, creer = true) {
+  if (e && e.prog && e.prog.mode === 'muraja') return { raison: 'muraja' };   // murâjaʿa : pas de nouvelle leçon (voir 07z6_muraja.js)
   if (chaqueJour(e)) return obtenirLeconQuotidienne(e, creer);
   const c = leconCourante(e.id); if (c) return { lecon: c };
   if (!programmeDefini(e)) return { raison: 'programme' };
@@ -2118,7 +2169,7 @@ async function obtenirLecon(e, creer = true) {
   if (cartonRouge(e.id)) return { raison: 'carton' };          // une semaine sans restitution : les nouvelles leçons s'arrêtent
   if (!estJour(e, 'app')) return { raison: 'jour' };
   if (!creer) return { raison: 'aucune' };
-  const calc = await calculerLecon(e.prog);
+  const calc = await calculerLecon(e.prog, e.id);
   if (calc.fin) return { raison: 'termine' };
   const lid = uid('l');
   const l = { page: calc.page, lignes: calc.lignes, sourates: calc.sourates, de: calc.de, a: calc.a, statut: 'en_cours', tentatives: 0, creeLe: new Date().toISOString(), lignesParJour: e.prog.lignesParJour, sens: e.prog.sens };
@@ -2140,11 +2191,11 @@ async function obtenirLeconQuotidienne(e, creer) {
   if (cartonRouge(e.id)) return garder('carton');
   if (!estJour(e, 'app')) return garder('jour');
   if (!creer) return garder('aucune');
-  const calc = await calculerLecon(e.prog);
+  const calc = await calculerLecon(e.prog, e.id);
   if (calc.fin) return garder('termine');
   const lid = uid('l'), maint = new Date().toISOString();
   const l = { page: calc.page, lignes: calc.lignes, sourates: calc.sourates, de: calc.de, a: calc.a, statut: 'en_cours', tentatives: 0, creeLe: maint, lignesParJour: e.prog.lignesParJour, sens: e.prog.sens, quotidienne: true };
-  const pos = await positionApres(e.prog, Object.assign({ id: lid }, l));
+  const pos = await positionApres(e.prog, Object.assign({ id: lid }, l), e.id);
   const maj = { [`lecons/${e.id}/${lid}`]: l, [`eleves/${e.id}/prog/page`]: Math.max(1, Math.min(604, pos.page)), [`eleves/${e.id}/prog/ligne`]: pos.ligne };
   if (pos.termine) maj[`eleves/${e.id}/prog/termine`] = true;
   await DB.update(chemin(''), maj);
@@ -2505,8 +2556,8 @@ VUES.programmation = (z, idOuvrir) => {
     <div class="alerte info">Le rythme (lignes par jour) et le récitateur se règlent librement. Les <b>jours d'apprentissage et de restitution</b> sont verrouillés dès qu'ils sont programmés : seul le fondateur peut ensuite les modifier.</div>
     <input class="recherche" placeholder="Rechercher un élève…" oninput="$$('#pr-l .item').forEach(i=>i.style.display=i.textContent.toLowerCase().includes(this.value.toLowerCase())?'':'none')">
     <div class="liste mt" id="pr-l">${l.map(e => `<div class="item">${avatar(e.photo, e.nom, e.prenom)}<div class="corps"><div class="nom">${esc(nomEleve(e))} ${e.prog && e.prog.verrouille ? '🔒' : '<span class="badge orange">Jours non programmés</span>'}</div>
-      <div class="sous">${e.prog ? `${e.prog.lignesParJour} ligne(s)/jour · page ${e.prog.page}, ligne ${e.prog.ligne} · App. ${joursDe(e, 'app').map(j => JOURS_C[j]).join(' ') || '—'} · Rest. ${joursDe(e, 'res').map(j => JOURS_C[j]).join(' ') || '—'}` : 'Aucun programme'}</div>
-      ${htmlOuEnEst(e)}<div class="flex mt" style="gap:6px;flex-wrap:wrap"><button class="btn petit" onclick="programmerEleve('${e.id}')">Programmer</button><button class="btn petit blanc" onclick="reglerRestitution('${e.id}')">📋 Restitution</button><button class="btn petit blanc" onclick="programmerRestitution({ eleves: ['${e.id}'] })">🗓️ Programmer une restitution</button>${!leconCourante(e.id) || chaqueJour(e) ? `<button class="btn petit sec" onclick="donnerLeconMaintenant('${e.id}')">📖 Donner la nouvelle leçon</button>` : ''}</div></div></div>`).join('') || '<div class="vide">Aucun élève.</div>'}</div>`;
+      <div class="sous">${murajaActif(e) ? `🔁 Murâjaʿa : ${esc(libProgMuraja(cfgMuraja(e)))} · prochaine portion : ${esc(portionMuraja(cfgMuraja(e)).lib)} · Rest. ${joursDe(e, 'res').map(j => JOURS_C[j]).join(' ') || '—'}` : e.prog ? `${e.prog.lignesParJour} ligne(s)/jour · page ${e.prog.page}, ligne ${e.prog.ligne} · App. ${joursDe(e, 'app').map(j => JOURS_C[j]).join(' ') || '—'} · Rest. ${joursDe(e, 'res').map(j => JOURS_C[j]).join(' ') || '—'}` : 'Aucun programme'}</div>
+      ${htmlOuEnEst(e)}<div class="flex mt" style="gap:6px;flex-wrap:wrap"><button class="btn petit" onclick="programmerEleve('${e.id}')">Programmer</button><button class="btn petit blanc" onclick="reglerRestitution('${e.id}')">📋 Restitution</button><button class="btn petit blanc" onclick="programmerRestitution({ eleves: ['${e.id}'] })">🗓️ Programmer une restitution</button>${murajaActif(e) ? `<button class="btn petit sec" onclick="murajaFaite('${e.id}')">✅ Murâjaʿa faite</button>` : !leconCourante(e.id) || chaqueJour(e) ? `<button class="btn petit sec" onclick="donnerLeconMaintenant('${e.id}')">📖 Donner la nouvelle leçon</button>` : ''}</div></div></div>`).join('') || '<div class="vide">Aucun élève.</div>'}</div>`;
   if (idOuvrir) { S.param = null; setTimeout(() => programmerEleve(idOuvrir), 50); }
 };
 function programmerEleve(id) {
@@ -2516,32 +2567,38 @@ function programmerEleve(id) {
   const z = ouvrirModale('Programme — ' + esc(nomEleve(e)), `<div id="pe">
     ${lc ? `<div class="alerte att">Leçon en cours : ${libLecon(lc)}. Un changement de position ou de rythme s'appliquera à la leçon suivante.</div>` : ''}
     ${estFondateur() ? '' : `<div class="alerte info">Diminuer le nombre de lignes s'applique tout de suite ; une <b>augmentation</b> est envoyée au fondateur pour approbation.</div>`}
+    ${estFondateur() ? `<div class="champ"><label>Mode du programme</label><select name="mode"><option value="memorisation">📖 Mémorisation : nouvelles leçons</option><option value="muraja" ${pr.mode === 'muraja' ? 'selected' : ''}>🔁 Murâjaʿa : révision du Coran déjà mémorisé</option></select></div>` : pr.mode === 'muraja' ? `<div class="alerte info">🔁 Murâjaʿa : ${esc(libProgMuraja(cfgMuraja(e)))} (réglée par le fondateur).</div>` : ''}
+    ${htmlChampsMuraja(pr)}
     <div class="grille">
-      <div class="champ"><label>Lignes par jour</label><select name="lignesParJour">${Array.from({ length: 15 }, (_, i) => `<option value="${i + 1}" ${+pr.lignesParJour === i + 1 ? 'selected' : ''}>${i + 1} ligne${i ? 's' : ''}</option>`).join('')}</select></div>
+      <div class="champ pe-mem"><label>Lignes par jour</label><select name="lignesParJour">${Array.from({ length: 15 }, (_, i) => `<option value="${i + 1}" ${+pr.lignesParJour === i + 1 ? 'selected' : ''}>${i + 1} ligne${i ? 's' : ''}</option>`).join('')}</select></div>
       <div class="champ"><label>Récitateur de référence</label><select name="recitateur">${optionsRecitateurs(pr.recitateur)}</select></div>
       <div class="champ"><label>Sens</label><select name="sens">${optionsHTML([['desc', 'An-Nâs → Al-Fâtiha'], ['asc', 'Al-Fâtiha → An-Nâs']], pr.sens)}</select></div>
-      <div class="champ"><label>Aller à la sourate</label><select id="pe-s"><option value="">—</option>${optionsSourates('')}</select></div>
-      <div class="champ"><label>Page (prochaine leçon)</label><input name="page" type="number" min="1" max="604" value="${pr.page}"></div>
-      <div class="champ"><label>Ligne</label><input name="ligne" type="number" min="1" max="15" value="${pr.ligne}"></div>
+      <div class="champ pe-mem"><label>Aller à la sourate (début de la prochaine leçon)</label><select id="pe-s"><option value="">—</option>${optionsSourates('')}</select><input type="hidden" name="depart" value=""></div>
+      <div class="champ pe-mem"><label>Page (prochaine leçon)</label><input name="page" type="number" min="1" max="604" value="${pr.page}"></div>
+      <div class="champ pe-mem"><label>Ligne</label><input name="ligne" type="number" min="1" max="15" value="${pr.ligne}"></div>
     </div>
+    <p class="aide pe-mem">Les leçons suivent les sourates : quand l'élève finit une sourate, la leçon suivante commence au début de la sourate suivante (sens choisi).</p>
     ${verrou ? `<div class="verrou">🔒 Jours programmés le ${dateFr(pr.verrouilleLe)} par ${esc(pr.verrouillePar || '')}.${estFondateur() ? ' Vous êtes fondateur : vous pouvez les modifier.' : ' Seul le fondateur peut les modifier.'}</div>` : '<div class="alerte info">Les jours seront verrouillés dès l’enregistrement.</div>'}
     <div class="champ"><label>Jours d'apprentissage</label>${joursHTML('joursApp', pr.joursApp, '', !modifJours)}</div>
     <div class="champ"><label>Jours de restitution</label>${joursHTML('joursRes', pr.joursRes, 'res', !modifJours)}</div>
     ${estFondateur() && verrou ? `<label class="flex"><input type="checkbox" name="deverrouiller"> Déverrouiller (l'élève ou l'enseignant pourra programmer à nouveau)</label>` : ''}
-    ${estFondateur() ? `<label class="flex mt item" style="cursor:pointer"><input type="checkbox" name="chaqueJour" ${pr.chaqueJour ? 'checked' : ''}> <span>📅 <b>Une nouvelle leçon chaque jour d'apprentissage</b><br><span class="aide">Sans attendre la correction ; les jours de restitution, l'élève récite toutes les leçons reçues depuis sa dernière restitution.</span></span></label>` : pr.chaqueJour ? `<div class="alerte info mt">📅 Mode « une nouvelle leçon chaque jour » activé par le fondateur.</div>` : ''}
+    ${estFondateur() ? `<label class="flex mt item pe-mem" style="cursor:pointer"><input type="checkbox" name="chaqueJour" ${pr.chaqueJour ? 'checked' : ''}> <span>📅 <b>Une nouvelle leçon chaque jour d'apprentissage</b><br><span class="aide">Sans attendre la correction ; les jours de restitution, l'élève récite toutes les leçons reçues depuis sa dernière restitution.</span></span></label>` : pr.chaqueJour ? `<div class="alerte info mt">📅 Mode « une nouvelle leçon chaque jour » activé par le fondateur.</div>` : ''}
     <button class="btn plein mt" id="pe-ok">Enregistrer le programme</button></div>`);
-  brancherJours(z);
-  $('#pe-s', z).onchange = async ev => { const s = +ev.target.value; if (!s) return; const pg = DEBUT_SOURATE[s - 1]; $('[name=page]', z).value = pg; $('[name=ligne]', z).value = 1; try { const d = await QURAN.page(pg); for (const n of QURAN.lignesTexte(d)) if (d.lignes[n].some(w => w.k === s + ':1')) { $('[name=ligne]', z).value = n; break; } } catch (er) { } };
+  brancherJours(z); brancherChampsMuraja(z);
+  $('#pe-s', z).onchange = async ev => { const s = +ev.target.value; if (!s) return; const pg = DEBUT_SOURATE[s - 1]; $('[name=page]', z).value = pg; $('[name=ligne]', z).value = 1; $('[name=depart]', z).value = s; try { const d = await QURAN.page(pg); for (const n of QURAN.lignesTexte(d)) if (d.lignes[n].some(w => w.k === s + ':1')) { $('[name=ligne]', z).value = n; break; } } catch (er) { } };
   $('#pe-ok', z).onclick = async () => {
     const f = valeursForm($('#pe', z)), page = parseInt(f.page), ligne = parseInt(f.ligne), maintenant = new Date().toISOString();
     if (!(page >= 1 && page <= 604 && ligne >= 1 && ligne <= 15)) return toast('Page (1–604) et ligne (1–15) invalides.', 'err');
     const np = Object.assign({}, e.prog || {}, { lignesParJour: parseInt(f.lignesParJour), recitateur: f.recitateur, sens: f.sens, page, ligne, termine: false });
-    const actions = [];
+    if (+f.depart) np.depart = +f.depart;                      // sourate de départ choisie par le fondateur
+    const actions = estFondateur() ? appliquerFormMuraja(np, pr, f) : [];
+    const enMuraja = np.mode === 'muraja';
     if (pr.page !== page || pr.ligne !== ligne || pr.sens !== f.sens) actions.push(`position page ${page}, ligne ${ligne}`);
     if (+pr.lignesParJour !== np.lignesParJour) actions.push(`rythme ${np.lignesParJour} ligne(s)/jour`);
     if (modifJours) {
       const ja = (f.joursApp || []).map(Number), jr = (f.joursRes || []).map(Number);
-      if (!ja.length || !jr.length) return toast("Choisissez au moins un jour d'apprentissage et un jour de restitution.", 'err');
+      if (enMuraja && !jr.length) return toast('Choisissez au moins un jour de restitution (jours de murâjaʿa).', 'err');
+      if (!enMuraja && (!ja.length || !jr.length)) return toast("Choisissez au moins un jour d'apprentissage et un jour de restitution.", 'err');
       const change = JSON.stringify(joursDe(e, 'app').slice().sort()) !== JSON.stringify(ja.slice().sort()) || JSON.stringify(joursDe(e, 'res').slice().sort()) !== JSON.stringify(jr.slice().sort());
       if (change || !verrou) { Object.assign(np, { joursApp: ja, joursRes: jr, verrouille: true, verrouillePar: S.u.nom, verrouilleLe: maintenant }); actions.push('jours : apprentissage ' + ja.map(j => JOURS_C[j]).join(' ') + ' / restitution ' + jr.map(j => JOURS_C[j]).join(' ')); }
       if (f.deverrouiller) { np.verrouille = false; actions.push('jours déverrouillés'); }
@@ -2687,7 +2744,7 @@ async function ouvrirCorrection(eid, rid) {
       } else if (lec) {
         if (dec === 'valide') {
           maj[`lecons/${eid}/${r.leconId}/statut`] = 'validee'; maj[`lecons/${eid}/${r.leconId}/valideLe`] = maint; maj[`lecons/${eid}/${r.leconId}/note`] = n.note;
-          const pos = await positionApres(e.prog || {}, Object.assign({ id: r.leconId }, lec));
+          const pos = await positionApres(e.prog || {}, Object.assign({ id: r.leconId }, lec), eid);
           maj[`eleves/${eid}/prog/page`] = Math.max(1, Math.min(604, pos.page)); maj[`eleves/${eid}/prog/ligne`] = pos.ligne;
           if (pos.termine) maj[`eleves/${eid}/prog/termine`] = true;
         } else {
@@ -2730,13 +2787,13 @@ async function donnerLeconSuivante(e, maj) {
   const eid = e.id, prog = Object.assign({}, e.prog || {});
   if (maj[`eleves/${eid}/prog/page`]) Object.assign(prog, { page: maj[`eleves/${eid}/prog/page`], ligne: maj[`eleves/${eid}/prog/ligne`] });
   if (!programmeDefini(Object.assign({}, e, { prog })) || prog.termine) return '';
-  const calc = await calculerLecon(prog); if (calc.fin) return '';
+  const calc = await calculerLecon(prog, eid); if (calc.fin) return '';
   const lid = uid('l'), maint = new Date().toISOString(), quot = chaqueJour(e);
   const l = { page: calc.page, lignes: calc.lignes, sourates: calc.sourates, de: calc.de, a: calc.a, statut: 'en_cours', tentatives: 0, creeLe: maint, lignesParJour: prog.lignesParJour, sens: prog.sens, apresValidation: true, donneePar: S.u.nom };
   const m = { [`lecons/${eid}/${lid}`]: l, [`signaux/${eid}`]: { type: 'lecon', id: lid, de: S.u.nom, titre: 'Nouvelle leçon : ' + libLecon(l), coran: true, at: Date.now() } };
   if (quot) {   // mode « une leçon chaque jour » : la position avance à la création de la leçon
     l.quotidienne = true;
-    const pos = await positionApres(prog, Object.assign({ id: lid }, l));
+    const pos = await positionApres(prog, Object.assign({ id: lid }, l), eid);
     m[`eleves/${eid}/prog/page`] = Math.max(1, Math.min(604, pos.page)); m[`eleves/${eid}/prog/ligne`] = pos.ligne; if (pos.termine) m[`eleves/${eid}/prog/termine`] = true;
   }
   await DB.update(chemin(''), m);
@@ -3485,16 +3542,16 @@ async function leconsAJouer(e) {
     if (chaqueJour(e)) {                 // mode « une leçon chaque jour » : leçon du jour, sinon celle qui arrivera
       const der = leconsDe(e.id).slice(-1)[0];
       if (der && memeJour(der.creeLe)) { r.actuelle = { lecon: der, versets: await vers(der) }; return r; }
-      const calc = await calculerLecon(e.prog); if (!calc.fin) r.actuelle = { lecon: calc, versets: await vers(calc), nouvelle: true };
+      const calc = await calculerLecon(e.prog, e.id); if (!calc.fin) r.actuelle = { lecon: calc, versets: await vers(calc), nouvelle: true };
       return r;
     }
     const c = leconCourante(e.id);
     if (c) {
       r.lid = c.id; r.actuelle = { lecon: c, versets: await vers(c) };
-      const pos = await positionApres(e.prog, c);
-      if (!pos.termine) { const calc = await calculerLecon(Object.assign({}, e.prog, { page: pos.page, ligne: pos.ligne })); if (!calc.fin) r.apres = { lecon: calc, versets: await vers(calc) }; }
+      const pos = await positionApres(e.prog, c, e.id);
+      if (!pos.termine) { const calc = await calculerLecon(Object.assign({}, e.prog, { page: pos.page, ligne: pos.ligne }), e.id); if (!calc.fin) r.apres = { lecon: calc, versets: await vers(calc) }; }
     } else {
-      const calc = await calculerLecon(e.prog);
+      const calc = await calculerLecon(e.prog, e.id);
       if (!calc.fin) r.actuelle = { lecon: calc, versets: await vers(calc), nouvelle: true };
     }
   } catch (er) { }
@@ -5413,14 +5470,14 @@ async function leconPourVoix(e) {
   if (cur && (!chaqueJour(e) || memeJour(cur.creeLe))) return { lecon: cur, existante: true };
   if (!programmeDefini(e)) return { raison: "son programme n'est pas encore défini" };
   if (e.prog.termine) return { raison: 'il a terminé son programme' };
-  const calc = await calculerLecon(e.prog);
+  const calc = await calculerLecon(e.prog, e.id);
   if (calc.fin) return { raison: 'il a terminé son programme' };
   const lid = uid('l'), maint = new Date().toISOString();
   const l = { page: calc.page, lignes: calc.lignes, sourates: calc.sourates, de: calc.de, a: calc.a, statut: 'en_cours', tentatives: 0, creeLe: maint, lignesParJour: e.prog.lignesParJour, sens: e.prog.sens, donneePar: S.u.nom };
   const maj = { [`lecons/${e.id}/${lid}`]: l };
   if (chaqueJour(e)) {          // mode « une leçon chaque jour » : la position du programme avance aussitôt
     l.quotidienne = true;
-    const pos = await positionApres(e.prog, Object.assign({ id: lid }, l));
+    const pos = await positionApres(e.prog, Object.assign({ id: lid }, l), e.id);
     maj[`eleves/${e.id}/prog/page`] = Math.max(1, Math.min(604, pos.page)); maj[`eleves/${e.id}/prog/ligne`] = pos.ligne;
     if (pos.termine) maj[`eleves/${e.id}/prog/termine`] = true;
   }
@@ -7363,6 +7420,7 @@ function poDiwan(c, cleVue) {
   const pct = Math.min(100, Math.round(100 * st.versSemaine / Math.max(1, ob.semaine)));
   c.innerHTML = `${moi_ ? '' : `<div class="carte"><button class="btn petit blanc" id="dw-ret">← Tous les dîwâns</button><h3 class="mt">Dîwân de ${esc(nomCle(cle))}</h3></div>`}
     <div class="stats"><div class="stat or"><div class="v">${st.versJour} / ${ob.aujourdhui || '—'}</div><div class="l">Vers aujourd'hui</div></div><div class="stat"><div class="v">${st.versSemaine} / ${ob.semaine}</div><div class="l">Vers cette semaine</div></div><div class="stat"><div class="v">${st.serie} j</div><div class="l">Jours de suite</div></div><div class="stat"><div class="v">${st.mois}</div><div class="l">Poèmes ce mois</div></div><div class="stat"><div class="v">${st.annee}</div><div class="l">Cette année</div></div></div>
+    ${htmlAmorce(cle, moi_)}
     <div class="carte">${tjr.pour !== 'semaine' ? `<div class="entre"><h3 class="mb0">Thèmes d'aujourd'hui (${esc(jourNom.toLowerCase())})</h3><span class="badge or">donnés par le fondateur</span></div>
       <div class="cm-themes mt">${tjr.liste.map((t, i) => `<button type="button" class="cm-th" data-dw-th="${i}"><span class="ar">${esc(t.ar || t.fr)}</span><small>${esc(t.ar ? t.fr : '')}</small></button>`).join('')}</div>
       <p class="aide">${moi_ ? 'Touchez un thème : IQRA vous propose des poèmes modèles pour écrire vos vers.' : ''}</p>` : `<div class="entre"><h3 class="mb0">Thème de la semaine</h3><span class="badge ${th.par === 'fondateur' ? 'or' : ''}">${th.par === 'fondateur' ? 'donné par le fondateur' : th.par === 'soi' ? 'mon choix' : 'proposé par IQRA'}</span></div>
@@ -7379,8 +7437,9 @@ function poDiwan(c, cleVue) {
           <div class="flex mt" style="flex-wrap:wrap;gap:6px"><button class="btn petit" data-dw-voir="${p.id}">📖 Lire et corrections</button><button class="btn petit blanc" data-dw-lire="${p.id}">🔊 Écouter</button>${moi_ ? `<button class="btn petit blanc" data-dw-mod="${p.id}">✏️ Modifier</button><button class="btn petit blanc" data-dw-sup="${p.id}">🗑 Supprimer</button>` : ''}</div></div>`; }).join('') || '<div class="vide">Aucun poème pour cette période.</div>'}</div></div>`;
   if ($('#dw-ret', c)) $('#dw-ret', c).onclick = () => { S._dwCle = null; rendreVue(true); };
   if ($('#dw-nouv', c)) $('#dw-nouv', c).onclick = () => { S._dwEdit = 'nouveau'; S._dwTheme = tjr.liste[0]; rendreVue(true); };
-  if ($('#dw-compo', c)) $('#dw-compo', c).onclick = () => { S._dwEdit = 'compo'; S._dwTheme = tjr.liste[0]; S._cm = null; rendreVue(true); };
-  if (moi_) $$('[data-dw-th]', c).forEach(b => b.onclick = () => { S._dwEdit = 'compo'; S._dwTheme = tjr.liste[+b.dataset.dwTh]; S._cm = null; rendreVue(true); });
+  if ($('#dw-compo', c)) $('#dw-compo', c).onclick = () => { S._dwEdit = 'compo'; S._dwTheme = tjr.liste[0]; S._cm = null; S._cmAmorce = null; rendreVue(true); };
+  brancherAmorce(c, cle, moi_);   // si l'élève n'écrit pas : IQRA commence un poème pour lui
+  if (moi_) $$('[data-dw-th]', c).forEach(b => b.onclick = () => { S._dwEdit = 'compo'; S._dwTheme = tjr.liste[+b.dataset.dwTh]; S._cm = null; S._cmAmorce = null; rendreVue(true); });
   $$('[data-dw-sup]', c).forEach(b => b.onclick = async () => { if (await supprimerPoeme(cle, b.dataset.dwSup)) rendreVue(true); });
   if ($('#dw-obj', c)) $('#dw-obj', c).onclick = () => monObjectif(cle);
   $('#dw-f', c).onchange = ev => { S._dwFiltre = ev.target.value; rendreVue(true); };
@@ -7395,7 +7454,7 @@ function voirPoeme(cle, id) {
   const lignes = versDuPoeme(p), an = analyserPoeme(lignes, p.bahr), rq = Object.entries(p.remarques || {}).map(([k, r]) => Object.assign({ k }, r)).sort((a, b) => String(a.le).localeCompare(String(b.le)));
   const peutRq = !estEleve() && cle !== maCleDiwan();
   const zz = ouvrirModale(esc(p.titre || 'Poème'), `<div class="aide">${dateFr(p.ecritLe)} · ${esc(nomCle(cle))} · ${esc((p.theme && p.theme.ar) || '')} ${esc((p.theme && p.theme.fr) ? '(' + p.theme.fr + ')' : '')}</div>
-    ${p.modele ? htmlModeleCourt(p.modele) : ''}
+    ${p.modele ? htmlModeleCourt(p.modele, p) : ''}
     <button class="btn petit blanc mt" id="vp-lire">🔊 Écouter le poème</button>
     <div id="vp-c" class="mt">${htmlCorrections(lignes, an, true)}</div>
     ${rq.length ? `<h4>Remarques de l'enseignant</h4>${rq.map(r => `<div class="alerte info"><b>${esc(r.par || '')}</b> · ${dateFr(r.le)}<br>${esc(r.texte)}</div>`).join('')}` : ''}
@@ -8766,7 +8825,7 @@ function leconsDuContenu(p, eid) {
   if (c.sorte === 'lecons') { const ids = (c.lecons || {})[eid] || []; return L.filter(l => ids.includes(l.id)); }
   return val;
 }
-const libLecons = L => !L.length ? '—' : L.length <= 3 ? L.map(x => `p. ${x.page} l. ${x.de}–${x.a}`).join(' ; ') : `${L.length} leçons, de la page ${L[0].page} à la page ${L[L.length - 1].page}`;
+const libLecons = L => !L.length ? '—' : L.every(x => x.entiere) ? (L.length === 1 ? `page ${L[0].page}` : `pages ${L[0].page} à ${L[L.length - 1].page}`) : L.length <= 3 ? L.map(x => `p. ${x.page} l. ${x.de}–${x.a}`).join(' ; ') : `${L.length} leçons, de la page ${L[0].page} à la page ${L[L.length - 1].page}`;
 
 /* ---------- ② l'ancienne leçon : blocs de leçons validées, à tour de rôle ---------- */
 function ancienneLecon(e, decalage = 0) {
@@ -9754,7 +9813,12 @@ function htmlProgrammeThemes() {
       <div class="mt">${l.length ? htmlPuces(l) : '<span class="aide">Thème de la semaine</span>'}</div><button type="button" class="btn petit blanc mt" data-ptj="${k}">✏️ Choisir les thèmes du ${n.toLowerCase()}</button></div>`; }).join('')}</div>
     <h4 class="mt">📌 Jours précis</h4><p class="aide">Un jour précis (fête, Ramadan, examen…) remplace le programme de ce jour de la semaine.</p>
     <div class="liste">${dates.map(([d, v]) => `<div class="item" style="display:block"><div class="entre"><b>${dateFr(d)}</b><button type="button" class="btn petit blanc" data-ptd-sup="${d}">🗑</button></div><div class="mt">${htmlPuces(listeThemes(v))}</div><button type="button" class="btn petit blanc mt" data-ptd="${d}">✏️ Changer</button></div>`).join('') || '<div class="vide">Aucun jour précis programmé.</div>'}</div>
-    <button type="button" class="btn blanc mt" id="ptd-nouv">➕ Programmer un jour précis</button></div>`;
+    <button type="button" class="btn blanc mt" id="ptd-nouv">➕ Programmer un jour précis</button>
+    <h4 class="mt">✍️ Si l'élève n'écrit pas</h4>
+    <label class="flex item" style="cursor:pointer"><input type="checkbox" id="am-a" ${cfgAmorce().actif ? 'checked' : ''}> <span>IQRA commence un poème pour lui : il écrit le ou les vers d'ouverture (d'un grand poète, sur un thème du jour), l'élève doit écrire la suite. Pour un dîwân encore vide, IQRA le commence tout de suite.</span></label>
+    <div class="grille"><div class="champ"><label>Après</label><select id="am-j">${[1, 2, 3, 5, 7].map(n => `<option value="${n}" ${+cfgAmorce().jours === n ? 'selected' : ''}>${n} jour${n > 1 ? 's' : ''} de programme sans écrire</option>`).join('')}</select></div>
+      <div class="champ"><label>Vers donnés par IQRA</label><select id="am-v">${[1, 2].map(n => `<option value="${n}" ${+cfgAmorce().vers === n ? 'selected' : ''}>${n} vers</option>`).join('')}</select></div></div>
+    <button type="button" class="btn blanc" id="am-ok">Enregistrer</button></div>`;
 }
 function brancherProgrammeThemes(c) {
   const R = () => PREG();
@@ -9773,6 +9837,11 @@ function brancherProgrammeThemes(c) {
     try { await DB.set(chemin(`poesieRegles/themesDates/${d}`), objetThemes(l)); toast('Jour programmé.', 'ok'); rendreVue(true); } catch (e) { toast('Enregistrement impossible.', 'err'); }
   };
   if ($('#ptd-nouv', c)) $('#ptd-nouv', c).onclick = () => jourPrecis(null);
+  if ($('#am-ok', c)) $('#am-ok', c).onclick = async () => {
+    if (!exigerEnLigne()) return;
+    const v = { actif: $('#am-a', c).checked, jours: +$('#am-j', c).value || 1, vers: +$('#am-v', c).value || 1, par: S.u.nom, le: new Date().toISOString() };
+    try { await DB.set(chemin('poesieRegles/amorce'), v); (S.c.poesieRegles = S.c.poesieRegles || {}).amorce = v; toast(v.actif ? 'Enregistré : IQRA commencera un poème pour ceux qui n’écrivent pas.' : 'Enregistré : IQRA ne commence plus de poème.', 'ok'); } catch (e) { toast('Enregistrement impossible.', 'err'); }
+  };
   $$('[data-ptd]', c).forEach(b => b.onclick = () => jourPrecis(b.dataset.ptd));
   $$('[data-ptd-sup]', c).forEach(b => b.onclick = async () => {
     if (!(await confirmer(`Retirer le programme du ${dateFr(b.dataset.ptdSup)} ?`, 'Jour précis', 'Retirer'))) return; if (!exigerEnLigne()) return;
@@ -9901,7 +9970,9 @@ async function supprimerPoeme(cle, id) {
 /* ---------- écrire sur un modèle ---------- */
 function poComposer(c, id) {
   const cle = maCleDiwan(), p = id ? poemesDe(cle).find(x => x.id === id) : null, R = PREG(), tj = themesDuJour(cle), libre = tj.par !== 'fondateur' && R.choixLibre !== false;
-  const pour = id || 'nouveau';
+  const am = !id && S._cmAmorce ? amorcesDe(cle).find(a => a.id === S._cmAmorce && a.etat === 'ouvert') : null;
+  const pour = id || (am ? 'am_' + am.id : 'nouveau');
+  if (am && (!S._cm || S._cm.pour !== pour)) S._cm = { pour, theme: am.theme || tj.liste[0], metre: '', pos: -1, pageM: 0, pageR: 0, texte: am.vers + '\n', titre: '', amorce: am };
   if (!S._cm || S._cm.pour !== pour) S._cm = { pour, theme: p ? ((p.modele && p.modele.theme) || p.theme || tj.liste[0]) : (S._dwTheme || tj.liste[0]), metre: '', pos: p && p.modele ? -1 : 0, pageM: 0, pageR: 0, texte: p ? p.texte : (S._cmBrouillon || ''), titre: p ? (p.titre || '') : '' };
   const st = S._cm;
   c.innerHTML = '<div class="carte"><p class="aide">Chargement des poèmes modèles…</p></div>';
@@ -9912,7 +9983,8 @@ function poComposer(c, id) {
     S._cmOrdre = S._cmOrdre || {};
     if (!S._cmOrdre[k]) { const l = window.IQRA_EXEMPLES ? exemplesPour(st.theme, st.metre) : modelesSecours(st.metre), g = graineDe(auj() + '|' + k); S._cmOrdre[k] = melanger(l.filter(x => !x.proche), g).concat(melanger(l.filter(x => x.proche), g + 1)); }
     liste = S._cmOrdre[k];
-    if (st.pos === -1 && p && p.modele) mod = modeleDuPoeme(p.modele);
+    if (st.pos === -1 && st.amorce) mod = modeleDuPoeme(st.amorce.modele);   // le vers d'ouverture fixe le mètre et la rime
+    else if (st.pos === -1 && p && p.modele) mod = modeleDuPoeme(p.modele);
     else { if (st.pos < 0) st.pos = 0; mod = liste.length ? liste[st.pos % liste.length] : null; }
   }
   function dessiner() {
@@ -9920,10 +9992,11 @@ function poComposer(c, id) {
     const ob = objectifDe(cle), deja = statsDiwan(cle).versJour;
     const choix = tj.liste, estTh = t => st.theme && ((t.ar && t.ar === st.theme.ar) || (!t.ar && t.fr === st.theme.fr));
     c.innerHTML = `<div class="carte"><button class="btn petit blanc" id="cm-ret">← Mon dîwân</button>
-        <h3 class="mt">📜 ${p ? 'Modifier mon poème écrit sur un modèle' : 'Écrire mes vers sur un modèle'}</h3>
+        <h3 class="mt">📜 ${st.amorce ? 'Continuer le poème commencé par IQRA' : p ? 'Modifier mon poème écrit sur un modèle' : 'Écrire mes vers sur un modèle'}</h3>
+        ${st.amorce ? `<div class="alerte info">IQRA a écrit ${nbDonnes(st.amorce)} vers d’ouverture (de <b class="ar">${esc(st.amorce.modele.poete || '')}</b>). Écrivez la suite <b>avec vos propres vers</b>, sur le même mètre et la même rime : ils sont vérifiés pendant que vous écrivez.</div>` : ''}
         <p class="aide">1. Choisissez le thème. 2. Lisez le poème modèle (🔄 pour en voir un autre). 3. Écrivez vos propres vers sur <b>le même mètre</b>, <b>le même rawî</b> et <b>la même voyelle de rime</b> : IQRA vérifie chaque vers aussitôt.</p>
-        <div class="cm-themes">${choix.map((t, i) => `<button type="button" class="cm-th ${estTh(t) ? 'actif' : ''}" data-cm-th="${i}"><span class="ar">${esc(t.ar || t.fr)}</span><small>${esc(t.ar ? t.fr : '')}</small></button>`).join('')}</div>
-        ${libre ? `<div class="champ mt"><label>Ou un autre thème</label><select id="cm-autre"><option value="">—</option>${THEMES_POESIE.map(([a, f]) => `<option value="${esc(a)}|${esc(f)}" ${st.theme && st.theme.ar === a && !choix.some(estTh) ? 'selected' : ''}>${a} — ${f}</option>`).join('')}</select></div>` : `<p class="aide mt">${tj.par === 'fondateur' ? 'Thèmes du jour donnés par le fondateur.' : ''}</p>`}
+        <div class="cm-themes ${st.amorce ? 'hidden' : ''}">${choix.map((t, i) => `<button type="button" class="cm-th ${estTh(t) ? 'actif' : ''}" data-cm-th="${i}"><span class="ar">${esc(t.ar || t.fr)}</span><small>${esc(t.ar ? t.fr : '')}</small></button>`).join('')}</div>
+        ${libre && !st.amorce ? `<div class="champ mt"><label>Ou un autre thème</label><select id="cm-autre"><option value="">—</option>${THEMES_POESIE.map(([a, f]) => `<option value="${esc(a)}|${esc(f)}" ${st.theme && st.theme.ar === a && !choix.some(estTh) ? 'selected' : ''}>${a} — ${f}</option>`).join('')}</select></div>` : `<p class="aide mt">${tj.par === 'fondateur' ? 'Thèmes du jour donnés par le fondateur.' : ''}</p>`}
         <div class="alerte info mt">Thème : <b class="ar">${esc((st.theme && st.theme.ar) || '')}</b> ${esc((st.theme && st.theme.fr) || '')} · Objectif d’aujourd’hui : <b>${ob.aujourdhui ? ob.aujourdhui + ' vers' : 'repos'}</b>${deja ? ` (déjà écrits : ${deja})` : ''}</div></div>
       <div id="cm-haut"></div>
       <div class="carte"><h3>✍️ Mes vers</h3>
@@ -9936,7 +10009,7 @@ function poComposer(c, id) {
     poBrancherClavier(c, t); Clavier.equiper(c); if (typeof Dictee !== 'undefined') Dictee.brancher(c, t);
     t.oninput = () => { st.texte = t.value; if (!p) S._cmBrouillon = t.value; clearTimeout(S._cmT); S._cmT = setTimeout(() => { if (t.isConnected && lignes().length) verifier(false); }, 600); };
     $('#cm-t', c).oninput = ev => { st.titre = ev.target.value; };
-    $('#cm-ret', c).onclick = () => { S._dwEdit = null; S._cm = null; Lecture.arreter(); rendreVue(true); };
+    $('#cm-ret', c).onclick = () => { S._dwEdit = null; S._cm = null; S._cmAmorce = null; Lecture.arreter(); rendreVue(true); };
     $$('[data-cm-th]', c).forEach(b => b.onclick = () => { st.theme = choix[+b.dataset.cmTh]; st.pos = 0; st.pageM = 0; st.pageR = 0; dessiner(); });
     if ($('#cm-autre', c)) $('#cm-autre', c).onchange = ev => { if (!ev.target.value) return; const [a, f] = ev.target.value.split('|'); st.theme = { ar: a, fr: f }; st.pos = 0; st.pageM = 0; dessiner(); };
     $('#cm-v', c).onclick = () => { if (verifier(true)) $('#cm-res', c).scrollIntoView({ behavior: 'smooth', block: 'start' }); };
@@ -9957,10 +10030,10 @@ function poComposer(c, id) {
     const mots = motsDuJour(st.theme, cle), nM = 10, pageM = st.pageM % Math.max(1, Math.ceil(mots.length / nM)), vusM = mots.slice(pageM * nM, pageM * nM + nM);
     const embellir = melanger(LEXIQUE_GENERAL, graineDe(auj() + cle)).slice((st.pageM * 6) % LEXIQUE_GENERAL.length).concat(LEXIQUE_GENERAL).slice(0, 6);
     const rimes = motsRime(mod, (st.theme && st.theme.ar) || ''), nR = 12, pageR = st.pageR % Math.max(1, Math.ceil(rimes.length / nR)), vusR = rimes.slice(pageR * nR, pageR * nR + nR);
-    z.innerHTML = `<div class="carte cm-modele"><div class="entre"><h3 class="mb0">📜 Le poème modèle</h3><span class="badge">${mod.garde ? 'modèle de ce poème' : (st.pos % Math.max(1, liste.length)) + 1 + ' / ' + liste.length}</span></div>
+    z.innerHTML = `<div class="carte cm-modele"><div class="entre"><h3 class="mb0">📜 Le poème modèle</h3><span class="badge">${st.amorce ? 'vers d’ouverture : poème complet' : mod.garde ? 'modèle de ce poème' : (st.pos % Math.max(1, liste.length)) + 1 + ' / ' + liste.length}</span></div>
         <div class="aide mt"><b class="ar">${esc(po.ar)}</b>${po.fr ? ' · ' + esc(po.fr) : ''}${mod.proche && mod.theme ? ` — thème proche : <bdi>${esc(mod.theme)}</bdi>` : ''}</div>
         <div class="mt">${mod.v.map(([s, a]) => poBayt(s, a || '')).join('')}</div>
-        <div class="flex mt" style="flex-wrap:wrap;gap:6px">${mod.garde ? '<button class="btn" id="cm-nouv">🔄 Voir d’autres modèles</button>' : `<button class="btn blanc" id="cm-prec" ${st.pos > 0 ? '' : 'disabled'}>◀</button><button class="btn" id="cm-suiv">🔄 Un autre exemple</button>`}<button class="btn blanc" id="cm-ecout">🔊 Écouter le modèle</button></div>
+        <div class="flex mt" style="flex-wrap:wrap;gap:6px">${mod.garde ? (st.amorce ? '' : '<button class="btn" id="cm-nouv">🔄 Voir d’autres modèles</button>') : `<button class="btn blanc" id="cm-prec" ${st.pos > 0 ? '' : 'disabled'}>◀</button><button class="btn" id="cm-suiv">🔄 Un autre exemple</button>`}<button class="btn blanc" id="cm-ecout">🔊 Écouter le modèle</button></div>
         ${mod.garde ? '' : `<div class="champ mt"><label>Mètre des modèles</label><select id="cm-m"><option value="">Tous les mètres (${(window.IQRA_EXEMPLES ? exemplesPour(st.theme, '') : liste).length} modèles)</option>${A.METERS.filter(m => metresDispo.includes(m.id)).map(m => `<option value="${m.id}" ${st.metre === m.id ? 'selected' : ''}>${esc(m.ar)} · ${esc(m.fr)}</option>`).join('')}</select></div>`}</div>
       <div class="carte cm-contrat"><h3>🎯 Mes vers doivent suivre le modèle</h3>
         <div class="cm-regle"><span>البحر · Mètre</span><div><b class="ar">${esc(met.ar)}</b> ${esc(met.fr || '')}${met.key && met.key[1] ? `<div class="ar aide" dir="rtl">${esc(met.key[1])}</div>` : ''}</div></div>
@@ -10025,28 +10098,99 @@ function poComposer(c, id) {
   }
   async function enregistrer() {
     const l = lignes(), ob = objectifDe(cle); if (!l.length) return toast('Écrivez d’abord vos vers.', 'err');
+    const donnes = versDonnesDans(l, st.amorce ? st.amorce.vers : (p && p.versIqra)), siens = l.length - donnes;
+    if ((st.amorce || (p && p.versIqra)) && siens < 1) return toast('Écrivez au moins un vers à vous après le vers d’ouverture.', 'err');
     verifier(false);
     const res = mod ? l.map(x => verifierSurModele(x, mod)) : [], nOk = res.filter(x => x.tout).length;
     if (mod && nOk < l.length && !(await confirmer(`${l.length - nOk} vers sur ${l.length} ne suivent pas encore le modèle (mètre, rawî ou voyelle de rime).\nEnregistrer quand même ? Vous pourrez le corriger plus tard.`, 'Mon dîwân', 'Enregistrer'))) return;
-    const deja = p ? 0 : statsDiwan(cle).versJour, manque = ob.aujourdhui - deja - l.length;
-    if (!p && manque > 0 && !(await confirmer(`Votre objectif d'aujourd'hui est de ${ob.aujourdhui} vers ; avec ce poème vous en aurez écrit ${deja + l.length}.\nL'enregistrer quand même ?`, 'Mon dîwân', 'Enregistrer'))) return;
+    const deja = p ? 0 : statsDiwan(cle).versJour, manque = ob.aujourdhui - deja - siens;
+    if (!p && manque > 0 && !(await confirmer(`Votre objectif d'aujourd'hui est de ${ob.aujourdhui} vers ; avec ce poème vous en aurez écrit ${deja + siens}.\nL'enregistrer quand même ?`, 'Mon dîwân', 'Enregistrer'))) return;
     if (!exigerEnLigne('Enregistrer le poème')) return;
     const an = analyserPoeme(l, mod ? mod.m : ''), maint = new Date().toISOString(), nid = id || uid('dw'), po = mod ? poeteDe(mod) : { ar: '', fr: '' }, th = st.theme || {};
-    const rec = nettoyer({ titre: ($('#cm-t', c).value || '').trim() || l[0].split('*')[0].trim().slice(0, 40), theme: { ar: th.ar || '', fr: th.fr || '' }, semaine: p ? p.semaine : lundiDe(), bahr: mod ? mod.m : '', texte: l.join('\n'), ecritLe: p ? p.ecritLe : auj(), creeLe: p ? p.creeLe : maint, modifieLe: p ? maint : null, bilan: Object.assign(bilanDe(an) || {}, mod ? { surModele: nOk } : {}), par: S.u.nom, aideIqra: (p && p.aideIqra) || null,
+    const rec = nettoyer({ titre: ($('#cm-t', c).value || '').trim() || l[0].split('*')[0].trim().slice(0, 40), theme: { ar: th.ar || '', fr: th.fr || '' }, semaine: p ? p.semaine : lundiDe(), bahr: mod ? mod.m : '', texte: l.join('\n'), ecritLe: p ? p.ecritLe : auj(), creeLe: p ? p.creeLe : maint, modifieLe: p ? maint : null, bilan: Object.assign(bilanDe(an) || {}, mod ? { surModele: nOk } : {}, donnes ? { n: siens, justes: Math.max(0, ((an && an.correct) || 0) - donnes), donnes } : {}), par: S.u.nom, aideIqra: donnes || (p && p.aideIqra) || null,
+      versIqra: st.amorce ? st.amorce.vers : (p && p.versIqra) || null, amorce: st.amorce ? st.amorce.id : (p && p.amorce) || null,
       modele: mod ? { theme: { ar: th.ar || '', fr: th.fr || '' }, bahr: mod.m, rime: mod.k, poete: po.ar, poeteFr: po.fr || '', vers: mod.v.map(x => x.join(' * ')).join('\n') } : null });
     try {
-      await DB.update(chemin(`diwan/${cle}/${nid}`), rec);
-      S._dwEdit = null; S._cm = null; S._cmBrouillon = ''; Lecture.arreter();
+      const majT = { [`diwan/${cle}/${nid}`]: rec };
+      if (st.amorce) Object.assign(majT, { [`diwanAmorces/${cle}/${st.amorce.id}/etat`]: 'termine', [`diwanAmorces/${cle}/${st.amorce.id}/poemeId`]: nid, [`diwanAmorces/${cle}/${st.amorce.id}/termineLe`]: maint });
+      await DB.update(chemin(''), majT);
+      if (st.amorce && S.c.diwanAmorces && S.c.diwanAmorces[cle] && S.c.diwanAmorces[cle][st.amorce.id]) Object.assign(S.c.diwanAmorces[cle][st.amorce.id], { etat: 'termine', poemeId: nid });
+      S._dwEdit = null; S._cm = null; S._cmBrouillon = ''; S._cmAmorce = null; Lecture.arreter();
       toast(mod && nOk === l.length ? 'Poème enregistré : tous vos vers suivent le modèle, bravo !' : 'Poème enregistré dans votre dîwân.', 'ok'); rendreVue(true);
     } catch (er) { toast('Enregistrement impossible. Vérifiez la connexion.', 'err'); }
   }
 }
+/* ---------- si l'élève n'écrit pas : IQRA commence un poème pour lui ----------
+   Données : diwanAmorces/<clé>/am_<AAAAMMJJ> = { cree, pour, raison ('debut' | 'absence'), jours, theme, objectif,
+             vers (vers d'ouverture donnés), modele, etat ('ouvert' | 'termine'), poemeId }  (nouveau nœud)
+   Le poème terminé garde versIqra (les vers donnés) : ils ne comptent pas dans les vers de l'élève. */
+const cfgAmorce = () => Object.assign({ actif: true, jours: 1, vers: 1 }, PREG().amorce || {});
+const amorcesDe = cle => Object.entries(((S.c && S.c.diwanAmorces) || {})[cle] || {}).filter(([, a]) => a && typeof a === 'object' && a.vers).map(([id, a]) => Object.assign({ id, cle }, a)).sort((x, y) => String(y.cree).localeCompare(String(x.cree)));
+const amorceOuverte = cle => amorcesDe(cle).find(a => a.etat === 'ouvert') || null;
+const nbDonnes = am => String((am && am.vers) || '').split('\n').filter(x => x.trim()).length;
+function versDonnesDans(lignes, versIqra) {   // combien de vers d'ouverture (donnés par IQRA) sont encore dans le poème
+  if (!versIqra) return 0; const d = new Set(String(versIqra).split('\n').map(normMot).filter(Boolean));
+  return lignes.filter(x => d.has(normMot(x))).length;
+}
+function raisonAmorce(cle) {
+  const C = cfgAmorce(); if (!C.actif || amorceOuverte(cle)) return null;
+  const l = poemesDe(cle), j = auj(), ams = amorcesDe(cle);
+  if (ams.some(a => String(a.pour || a.cree).slice(0, 10) === j)) return null;          // une par jour au plus
+  if (!l.length) return ams.length ? null : { raison: 'debut' };                       // dîwân vide : IQRA le commence
+  const ob = objectifDe(cle), ecrits = new Set(l.map(p => String(p.ecritLe || '').slice(0, 10)));
+  const depuis = [String(l[0].ecritLe || '').slice(0, 10)].concat(ams.map(a => String(a.termineLe || a.pour || '').slice(0, 10))).sort().pop();
+  let manques = 0;
+  for (let k = 1; k <= 21 && manques < (+C.jours || 1); k++) {
+    const d = new Date(); d.setDate(d.getDate() - k); const iso = dateIsoLocale(d);
+    if (iso <= depuis || ecrits.has(iso)) break;
+    if (+((ob.jours || {})[jourSem(d)]) > 0) manques++;
+  }
+  return manques >= (+C.jours || 1) ? { raison: 'absence', jours: manques } : null;
+}
+async function creerAmorce(cle, rz) {
+  await chargerExemples().catch(() => null);
+  const tj = themesDuJour(cle), th = tj.liste[graineDe(auj() + cle) % Math.max(1, tj.liste.length)] || { ar: 'الحكمة', fr: 'La sagesse' };
+  const l = window.IQRA_EXEMPLES ? exemplesPour(th, '') : modelesSecours(''); if (!l.length) return null;
+  const propres = l.filter(x => !x.proche), src = propres.length ? propres : l, mod = src[graineDe(auj() + '|amorce|' + cle) % src.length];
+  const nv = Math.max(1, Math.min(+cfgAmorce().vers || 1, mod.v.length)), po = poeteDe(mod), id = 'am_' + auj().replace(/-/g, '');
+  const rec = nettoyer({ cree: new Date().toISOString(), pour: auj(), raison: rz.raison, jours: rz.jours || 0, theme: { ar: th.ar || '', fr: th.fr || '' }, objectif: objectifDe(cle).aujourdhui || 0,
+    vers: mod.v.slice(0, nv).map(x => x.join(' * ')).join('\n'), modele: { theme: { ar: th.ar || '', fr: th.fr || '' }, bahr: mod.m, rime: mod.k, poete: po.ar, poeteFr: po.fr || '', vers: mod.v.map(x => x.join(' * ')).join('\n') }, etat: 'ouvert', par: 'IQRA' });
+  await DB.set(chemin(`diwanAmorces/${cle}/${id}`), rec);
+  S.c.diwanAmorces = S.c.diwanAmorces || {}; (S.c.diwanAmorces[cle] = S.c.diwanAmorces[cle] || {})[id] = rec;
+  return Object.assign({ id, cle }, rec);
+}
+/* vérifie une personne (son appareil) ou toutes les personnes autorisées (appareil du fondateur) */
+async function verifierAmorce(cle) {
+  S._amEssai = S._amEssai || {}; if (S._amEssai[cle] === auj() || S.horsLigne || !enLigne()) return null;
+  const rz = raisonAmorce(cle); if (!rz) return null;
+  S._amEssai[cle] = auj();
+  try { return await creerAmorce(cle, rz); } catch (e) { return null; }
+}
+async function verifierAmorces() {
+  if (!S.c || !estFondateur() || !cfgAmorce().actif) return;
+  for (const cle of Object.keys(PREG().acces || {})) { if (cle.startsWith('e_') && eleve(cle.slice(2))) await verifierAmorce(cle); }
+}
+function htmlAmorce(cle, moi_) {
+  const am = amorceOuverte(cle); if (!am) return '';
+  const vs = String(am.vers).split('\n').filter(Boolean).map(x => x.split(/\s*\*\s*/));
+  return `<div class="carte" style="border:2px solid var(--or)"><h3>✍️ ${moi_ ? 'IQRA a commencé un poème pour vous' : 'IQRA a commencé un poème pour ' + esc(nomCle(cle))}</h3>
+    <p class="aide">${am.raison === 'debut' ? 'Pour commencer ' + (moi_ ? 'votre' : 'son') + ' dîwân' : `${moi_ ? 'Vous n’avez' : 'Rien n’a été'} écrit depuis ${am.jours || 1} jour${(am.jours || 1) > 1 ? 's' : ''} de programme`} : ${moi_ ? 'continuez' : 'il doit continuer'} ce poème avec ${moi_ ? 'vos' : 'ses'} propres vers, sur le même mètre et la même rime. Thème : <b class="ar">${esc((am.theme && am.theme.ar) || '')}</b> ${esc((am.theme && am.theme.fr) || '')}</p>
+    ${vs.map(([s, a]) => poBayt(s, a || '')).join('')}
+    <p class="aide">Vers d’ouverture de <b class="ar">${esc(am.modele.poete || '')}</b>${am.modele.poeteFr ? ' · ' + esc(am.modele.poeteFr) : ''}</p>
+    ${moi_ ? '<button class="btn or" id="dw-am">✍️ Continuer ce poème</button>' : `<span class="badge or">commencé le ${dateFr(am.pour)} — en attente</span>`}</div>`;
+}
+function brancherAmorce(c, cle, moi_) {
+  const b = $('#dw-am', c), am = amorceOuverte(cle);
+  if (b && am) b.onclick = () => { S._dwEdit = 'compo'; S._cmAmorce = am.id; S._cm = null; rendreVue(true); };
+  if (moi_ && !am) verifierAmorce(cle).then(r => { if (r && c.isConnected && !S._dwEdit) rendreVue(true); });
+}
 /* le modèle d'un poème, pour l'enseignant et dans le PDF */
-function htmlModeleCourt(m) {
+function htmlModeleCourt(m, p) {
   if (!m || !m.rime) return '';
+  const don = p && p.versIqra ? `<div class="mt">✍️ Poème commencé par IQRA : ${versDonnesDans(versDuPoeme(p), p.versIqra)} vers d’ouverture donnés, la suite est de l’élève.</div>` : '';
   const A = window.Aroud, met = A && A.METERS.find(x => x.id === m.bahr), [rawi, voy] = String(m.rime).split('|');
   return `<div class="alerte info mt">📜 Écrit sur le modèle de <b class="ar">${esc(m.poete || '')}</b>${m.poeteFr ? ' · ' + esc(m.poeteFr) : ''} — mètre <b class="ar">${esc(met ? met.ar : m.bahr || '')}</b>, rawî « <bdi>${esc(rawi + (MARQUE_VOY[voy] || ''))}</bdi> »
-    <div class="ar mt" dir="rtl" style="font-size:16px">${String(m.vers || '').split('\n').map(x => esc(x).replace(/\s*\*\s*/, ' ✦ ')).join('<br>')}</div></div>`;
+    <div class="ar mt" dir="rtl" style="font-size:16px">${String(m.vers || '').split('\n').map(x => esc(x).replace(/\s*\*\s*/, ' ✦ ')).join('<br>')}</div>${don}</div>`;
 }
 /* styles de l'écriture sur un modèle */
 (function () {
@@ -10057,6 +10201,182 @@ function htmlModeleCourt(m) {
 .cm-pastilles{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.cm-p{display:inline-block;padding:2px 9px;border-radius:12px;font-size:12px}.cm-p.ok{background:#e3f3ec;color:#0f6b4f}.cm-p.ko{background:#fdeaea;color:#b3261e}.cm-aidev{margin-top:8px;padding:8px;border-radius:10px;background:#f7f9f8}`;
   document.head.appendChild(s);
 })();
+
+/* ============================ MURÂJAʿA : RÉVISION DU CORAN DÉJÀ MÉMORISÉ ============================
+   Le fondateur met un élève en mode « Murâjaʿa » (Programme → Programmer) : il ne reçoit plus de nouvelles leçons ;
+   à chaque programme (les jours de restitution), il récite une portion : plusieurs pages, un ou plusieurs hizb,
+   un ou plusieurs juz, dans le sens choisi. Quand toute la portion est récitée, la suivante arrive ; à la fin
+   du Coran, un nouveau tour (khatma) recommence.
+   Récitation : par enregistrement envoyé dans IQRA (portion découpée en parties de 5 pages au plus, pour que
+   chaque envoi reste léger), ou au centre / par appel (le professeur la note avec « ✅ Murâjaʿa faite »).
+   Données : eleves/<id>/prog.mode = 'muraja' ; eleves/<id>/prog.muraja = { unite, nb, idx, sens, resti, tours, depuis }
+             restitutions/<id>/<rid> de type 'muraja' (champ muraja = { cle, tour, partie, parties }) — nouveaux champs seulement.
+   ======================================================================================================== */
+const DEBUT_HIZB = [1, 11, 22, 32, 42, 51, 62, 72, 82, 92, 102, 112, 121, 132, 142, 151, 162, 173, 182, 192, 201, 212, 222, 231, 242, 252, 262, 272, 282, 292, 302, 312, 322, 332, 342, 352, 362, 371, 382, 392, 402, 413, 422, 431, 442, 451, 462, 472, 482, 491, 502, 513, 522, 531, 542, 553, 562, 572, 582, 591];
+const MAX_UNITE = { juz: 30, hizb: 60, pages: 604 };
+const NOM_UNITE = { juz: ['juz', 'juz'], hizb: ['hizb', 'hizb'], pages: ['page', 'pages'] };
+const PAGES_PAR_PARTIE = 5;
+const murajaActif = e => !!(e && e.prog && e.prog.mode === 'muraja');
+const cfgMuraja = e => Object.assign({ unite: 'juz', nb: 1, sens: 'asc', resti: 'vocal', tours: 0 }, (e && e.prog && e.prog.muraja) || {});
+const debutUnite = (u, i) => u === 'juz' ? DEBUT_JUZ[i - 1] : u === 'hizb' ? DEBUT_HIZB[i - 1] : i;
+const finUnite = (u, i) => i >= MAX_UNITE[u] ? 604 : debutUnite(u, i + 1) - 1;
+function libUnites(u, a, b) {
+  if (u === 'pages') return a === b ? `Page ${a}` : `Pages ${a} à ${b}`;
+  const n = u === 'juz' ? 'Juz' : 'Hizb'; return a === b ? `${n} ${a}` : `${n} ${a} à ${b}`;
+}
+/* la portion à réciter (idx = première unité en sens Al-Fâtiha → An-Nâs, dernière en sens inverse) */
+function portionMuraja(m, idx) {
+  const u = MAX_UNITE[m.unite] ? m.unite : 'juz', max = MAX_UNITE[u], nb = Math.max(1, Math.min(max, +m.nb || 1));
+  let i = +(idx != null ? idx : m.idx); if (!(i >= 1 && i <= max)) i = m.sens === 'desc' ? max : 1;
+  let a, b; if (m.sens === 'desc') { b = i; a = Math.max(1, i - nb + 1); } else { a = i; b = Math.min(max, i + nb - 1); }
+  const p1 = debutUnite(u, a), p2 = finUnite(u, b), pages = []; for (let p = p1; p <= p2; p++) pages.push(p);
+  const parties = []; for (let k = 0; k < pages.length; k += PAGES_PAR_PARTIE) parties.push(pages.slice(k, k + PAGES_PAR_PARTIE));
+  const suivant = m.sens === 'desc' ? (a > 1 ? a - 1 : max) : (b < max ? b + 1 : 1), boucle = m.sens === 'desc' ? a === 1 : b === max;
+  return { u, a, b, p1, p2, pages, parties, suivant, boucle, cle: `${u}:${a}-${b}`, lib: libUnites(u, a, b), libPages: p1 === p2 ? `page ${p1}` : `pages ${p1} à ${p2}` };
+}
+const libProgMuraja = m => `${m.nb || 1} ${NOM_UNITE[m.unite || 'juz'][(+m.nb || 1) > 1 ? 1 : 0]} à chaque programme · ${m.sens === 'desc' ? 'An-Nâs → Al-Fâtiha' : 'Al-Fâtiha → An-Nâs'} · ${m.resti === 'presentiel' ? 'au centre / par appel' : 'par enregistrement'}`;
+const restiMuraja = eid => restitutionsDe(eid).filter(r => r.type === 'muraja' && r.muraja);
+/* état d'une partie : la dernière restitution envoyée pour (portion, tour, partie) */
+function etatPartie(eid, cle, tour, k) { return restiMuraja(eid).filter(r => r.muraja.cle === cle && +r.muraja.tour === +tour && +r.muraja.partie === k).sort((x, y) => String(y.envoyeLe).localeCompare(String(x.envoyeLe)))[0] || null; }
+const estAReprendre = r => r && r.statut === 'corrigee' && r.correction && r.correction.decision !== 'valide';
+/* parties à reprendre des portions précédentes (le professeur a demandé de recommencer) */
+function aReprendreMuraja(eid) {
+  const vus = new Set(), out = [];
+  restiMuraja(eid).sort((x, y) => String(y.envoyeLe).localeCompare(String(x.envoyeLe))).forEach(r => { const k = `${r.muraja.cle}|${r.muraja.tour}|${r.muraja.partie}`; if (vus.has(k)) return; vus.add(k); if (estAReprendre(r)) out.push(r); });
+  return out;
+}
+const leconsPages = pages => pages.map(p => ({ page: p, entiere: 1 }));
+const badgeEtat = r => !r ? '' : r.statut === 'en_attente' ? '<span class="badge or">Envoyée — en attente</span>' : r.correction && r.correction.decision === 'valide' ? `<span class="badge">Validée${r.correction.note != null ? ` · ${r.correction.note}/${r.correction.noteMax || P().noteMax || 20}` : ''}</span>` : '<span class="badge rouge">À reprendre</span>';
+
+/* ---------- l'élève : « Ma murâjaʿa » ---------- */
+function htmlMurajaEleve(e) {
+  const m = cfgMuraja(e), po = portionMuraja(m), tour = +m.tours || 0, jr = joursDe(e, 'res'), aujR = jr.includes(jourAuj()), reps = aReprendreMuraja(e.id);
+  const parts = po.parties.map((pg, k) => ({ pg, k: k + 1, r: etatPartie(e.id, po.cle, tour, k + 1) }));
+  const vocal = m.resti !== 'presentiel';
+  const hist = restiMuraja(e.id).sort((x, y) => String(y.envoyeLe).localeCompare(String(x.envoyeLe))).slice(0, 6);
+  return `<div class="carte"><h3>🔁 Ma murâjaʿa — révision du Coran</h3>
+    <p class="aide">${esc(libProgMuraja(m))}${tour ? ` · ${tour} tour${tour > 1 ? 's' : ''} du Coran terminé${tour > 1 ? 's' : ''}` : ''}</p>
+    <div class="alerte ${aujR ? 'ok' : 'info'}">${aujR ? 'À réciter aujourd’hui' : `Prochain jour de murâjaʿa : ${esc(prochainJour(e, 'res') || '—')}`} : <b>${esc(po.lib)}</b> (${esc(po.libPages)})</div>
+    ${vocal ? `<div class="liste mt">${parts.map(x => `<div class="item" style="display:block"><div class="entre"><b>${po.parties.length > 1 ? `Partie ${x.k}/${po.parties.length} · ` : ''}pages ${x.pg[0]}${x.pg.length > 1 ? ' à ' + x.pg[x.pg.length - 1] : ''}</b>${badgeEtat(x.r)}</div>
+        <div class="flex mt" style="gap:6px;flex-wrap:wrap">${!x.r || estAReprendre(x.r) ? `<button class="btn petit or" data-mj-rec="${x.k}">🎙️ ${estAReprendre(x.r) ? 'Réciter à nouveau' : 'Réciter et envoyer'}</button>` : ''}<button class="btn petit blanc" data-mj-lire="${x.k}">📖 Lire et écouter</button></div></div>`).join('')}</div>
+      <p class="aide mt">Chaque partie s’envoie séparément. Quand toutes les parties sont envoyées, la portion suivante arrive.</p>`
+    : `<div class="alerte info mt">🏫 Cette portion se récite au centre ou par appel avec votre professeur : il la note dans IQRA, puis la portion suivante arrive.</div><button class="btn blanc mt" data-mj-lire="0">📖 Lire et écouter la portion</button>`}
+    ${reps.length ? `<h4 class="mt">À reprendre</h4><div class="liste">${reps.map(r => `<div class="item" style="display:block"><div class="entre"><b>${esc(r.titre || '')}</b>${badgeEtat(r)}</div>${vocal ? `<button class="btn petit or mt" data-mj-rep="${r.id}">🎙️ Réciter à nouveau</button>` : ''}</div>`).join('')}</div>` : ''}
+    ${hist.length ? `<details class="mt"><summary style="cursor:pointer"><b>🕘 Mes dernières murâjaʿa</b></summary><div class="liste mt">${hist.map(r => carteRestitution(r, true)).join('')}</div></details>` : ''}</div>`;
+}
+function brancherMurajaEleve(z, e) {
+  const m = cfgMuraja(e), po = portionMuraja(m), tour = +m.tours || 0;
+  const titre = k => `🔁 Murâjaʿa — ${po.lib}${po.parties.length > 1 ? ` (partie ${k}/${po.parties.length} : pages ${po.parties[k - 1][0]}–${po.parties[k - 1].slice(-1)[0]})` : ''}`;
+  $$('[data-mj-rec]', z).forEach(b => b.onclick = () => { const k = +b.dataset.mjRec; reciterRevision(e, leconsPages(po.parties[k - 1]), { type: 'muraja', titre: titre(k), muraja: { cle: po.cle, tour, partie: k, parties: po.parties.length, a: po.a, b: po.b, unite: po.u } }); });
+  $$('[data-mj-lire]', z).forEach(b => b.onclick = () => { const k = +b.dataset.mjLire; lireMuraja(e, leconsPages(k ? po.parties[k - 1] : po.pages), k ? titre(k) : '🔁 Murâjaʿa — ' + po.lib); });
+  $$('[data-mj-rep]', z).forEach(b => b.onclick = () => { const r = restiMuraja(e.id).find(x => x.id === b.dataset.mjRep); if (r) reciterRevision(e, r.lecons || [], { type: 'muraja', titre: r.titre, muraja: r.muraja }); });
+}
+/* lire et écouter une portion (sans enregistrer) */
+function lireMuraja(e, lecons, titre) {
+  const zz = ouvrirModale(esc(titre), `<p class="aide">${esc(libLecons(lecons))}</p><div id="mj-lect"></div><div id="mj-texte" class="mt"><p class="aide">Chargement des pages…</p></div>`, { large: true, surFermeture: () => Lecteur.arreter() });
+  pagesDeRestitution({ lecons }).then(g => { if (!zz.isConnected) return; insererPages($('#mj-texte', zz), g, { seulementLecon: true }); Lecteur.charger(versetsDeGroupes(g), (e.prog && e.prog.recitateur) || P().recitateur, $('#mj-lect', zz), $('#mj-texte', zz)); })
+    .catch(er => { const t = $('#mj-texte', zz); if (t) t.innerHTML = `<div class="alerte err">${esc(er.message)}</div>`; });
+}
+/* envoi d'une partie de murâjaʿa ; la portion avance quand toutes ses parties sont envoyées */
+async function envoyerMuraja(e, lecons, res, btn, o) {
+  try {
+    if (S.horsLigne || (!MODE_LOCAL && !DB.connecte)) throw new Error("Pas de connexion Internet : l'enregistrement n'a pas été envoyé. Réessayez dès que le réseau revient.");
+    btn.disabled = true; btn.textContent = 'Envoi en cours…';
+    const data = await blobEnDataURL(res.blob);
+    if (data.length > 9.5e6) throw new Error('Enregistrement trop long pour être envoyé : récitez cette partie en deux fois ou demandez une portion plus petite.');
+    const aid = uid('a'), rid = uid('r'), maint = new Date().toISOString(), L = lecons.map(x => nettoyer({ page: x.page, entiere: 1 }));
+    const prec = restiMuraja(e.id).filter(r => r.muraja.cle === o.muraja.cle && +r.muraja.tour === +o.muraja.tour && +r.muraja.partie === +o.muraja.partie).length;
+    await DB.setConfirme(`iqra_audio/${S.cid}/${aid}`, { data, mime: res.mime, duree: res.duree, cree: maint, eleveId: e.id });
+    const rest = nettoyer({ type: 'muraja', titre: o.titre, page: L[0].page, de: 1, a: 15, lecons: L, muraja: o.muraja, tentative: prec + 1, envoyeLe: maint, audioId: aid, duree: res.duree, statut: 'en_attente', enseignantId: e.enseignantId || '' });
+    const maj = { [`restitutions/${e.id}/${rid}`]: rest };
+    const R = S.c.restitutions[e.id] = S.c.restitutions[e.id] || {}; R[rid] = rest;
+    // toutes les parties de la portion en cours envoyées → portion suivante
+    const m = cfgMuraja(e), po = portionMuraja(m), tour = +m.tours || 0;
+    if (o.muraja.cle === po.cle && +o.muraja.tour === tour && po.parties.every((_, k) => etatPartie(e.id, po.cle, tour, k + 1))) Object.assign(maj, avanceeMuraja(e, po));
+    await DB.update(chemin(''), maj);
+    appliquerAvancee(e, maj);
+    fermerToutes(); toast(maj[`eleves/${e.id}/prog/muraja/idx`] != null ? 'Portion envoyée en entier. La portion suivante est prête. Barakallahou fik !' : 'Partie envoyée au professeur. Barakallahou fik !', 'ok'); rendreVue(true);
+  } catch (er) { toast(er.message, 'err'); btn.disabled = false; btn.textContent = '📤 Envoyer au professeur'; }
+}
+function avanceeMuraja(e, po) {
+  const m = cfgMuraja(e), maj = { [`eleves/${e.id}/prog/muraja/idx`]: po.suivant };
+  if (po.boucle) maj[`eleves/${e.id}/prog/muraja/tours`] = (+m.tours || 0) + 1;
+  return maj;
+}
+function appliquerAvancee(e, maj) {
+  const k = `eleves/${e.id}/prog/muraja/`; if (maj[k + 'idx'] == null) return;
+  e.prog.muraja = Object.assign({}, e.prog.muraja || {}, { idx: maj[k + 'idx'] }, maj[k + 'tours'] != null ? { tours: maj[k + 'tours'] } : {});
+}
+envoyerRevision = (function (orig) { return function (e, lecons, res, btn, o) { return o && o.type === 'muraja' ? envoyerMuraja(e, lecons, res, btn, o) : orig(e, lecons, res, btn, o); }; })(envoyerRevision);
+
+/* ---------- le professeur : murâjaʿa faite au centre ou par appel ---------- */
+function murajaFaite(eid) {
+  const e = eleve(eid); if (!e || !murajaActif(e)) return;
+  const m = cfgMuraja(e), po = portionMuraja(m), max = P().noteMax || 20;
+  const zz = ouvrirModale('✅ Murâjaʿa faite — ' + esc(nomEleve(e)), `<p><b>${esc(po.lib)}</b> <span class="aide">(${esc(po.libPages)})</span></p>
+    <div class="grille"><div class="champ"><label>Note / ${max}</label><input type="number" id="mf-n" min="0" max="${max}" step="0.5"></div>
+    <div class="champ"><label>Décision</label><select id="mf-d"><option value="valide">✅ Validée : portion suivante</option><option value="reprendre">🔁 À reprendre (même portion)</option></select></div></div>
+    <div class="champ"><label>Commentaire</label><input id="mf-c" placeholder="facultatif"></div><button class="btn plein" id="mf-ok">Enregistrer</button>`);
+  $('#mf-ok', zz).onclick = async () => {
+    if (!exigerEnLigne()) return;
+    const n = $('#mf-n', zz).value === '' ? null : Math.max(0, Math.min(max, +$('#mf-n', zz).value)), dec = $('#mf-d', zz).value, maint = new Date().toISOString(), rid = uid('r');
+    const rest = nettoyer({ type: 'muraja', titre: `🔁 Murâjaʿa — ${po.lib}`, page: po.p1, de: 1, a: 15, lecons: leconsPages(po.pages), muraja: { cle: po.cle, tour: +m.tours || 0, partie: 1, parties: 1, a: po.a, b: po.b, unite: po.u, presentiel: true }, tentative: 1, envoyeLe: maint, statut: 'corrigee', enseignantId: e.enseignantId || '',
+      correction: { decision: dec === 'valide' ? 'valide' : 'reprendre', note: n, noteMax: max, commentaire: $('#mf-c', zz).value.trim(), corrigeLe: maint, par: S.u.nom } });
+    const maj = { [`restitutions/${eid}/${rid}`]: rest, ['journal/' + uid('j')]: { date: maint, par: S.u.nom, eleveId: eid, action: `Murâjaʿa ${po.lib} : ${dec === 'valide' ? 'validée' : 'à reprendre'}${n != null ? ` (${n}/${max})` : ''}` } };
+    if (dec === 'valide') Object.assign(maj, avanceeMuraja(e, po));
+    try { await DB.update(chemin(''), maj); appliquerAvancee(e, maj); toast(dec === 'valide' ? 'Murâjaʿa validée : la portion suivante est prête.' : 'Murâjaʿa à reprendre.', 'ok'); fermerModale(); rendreVue(true); }
+    catch (er) { toast('Enregistrement impossible.', 'err'); }
+  };
+}
+
+/* ---------- champs du formulaire « Programme » (fondateur) ---------- */
+function optionsIdxMuraja(u, sel) { const max = MAX_UNITE[u] || 30; return Array.from({ length: max }, (_, i) => `<option value="${i + 1}" ${+sel === i + 1 ? 'selected' : ''}>${u === 'pages' ? 'Page ' + (i + 1) : (u === 'juz' ? 'Juz ' : 'Hizb ') + (i + 1) + ' (page ' + debutUnite(u, i + 1) + ')'}</option>`).join(''); }
+function optionsNbMuraja(u, sel) { const l = u === 'pages' ? [1, 2, 3, 4, 5, 6, 8, 10, 15, 20] : u === 'hizb' ? [1, 2, 3, 4, 6, 8, 10] : [1, 2, 3, 4, 5, 10]; return l.map(n => `<option value="${n}" ${+sel === n ? 'selected' : ''}>${n}</option>`).join(''); }
+function htmlChampsMuraja(pr) {
+  const m = Object.assign({ unite: 'juz', nb: 1, resti: 'vocal' }, pr.muraja || {}), po = portionMuraja(Object.assign({}, m, { sens: pr.sens }));
+  return `<div id="pe-mur" class="${pr.mode === 'muraja' ? '' : 'hidden'}"><div class="alerte info">🔁 <b>Murâjaʿa</b> : pour les élèves qui ont fini de mémoriser le Coran. Pas de nouvelle leçon : à chaque jour de restitution, l'élève récite une portion ; quand elle est récitée en entier, la suivante arrive (sens choisi plus haut).</div>
+    <div class="grille"><div class="champ"><label>Portion à chaque programme</label><select name="mNb">${optionsNbMuraja(m.unite, m.nb)}</select></div>
+      <div class="champ"><label>Unité</label><select name="mUnite"><option value="pages" ${m.unite === 'pages' ? 'selected' : ''}>page(s)</option><option value="hizb" ${m.unite === 'hizb' ? 'selected' : ''}>hizb</option><option value="juz" ${m.unite === 'juz' ? 'selected' : ''}>juz (djouzou)</option></select></div>
+      <div class="champ"><label>Portion suivante à partir de</label><select name="mIdx">${optionsIdxMuraja(m.unite, po.u === 'pages' ? (pr.sens === 'desc' ? po.b : po.a) : (pr.sens === 'desc' ? po.b : po.a))}</select></div>
+      <div class="champ"><label>Récitation</label><select name="mResti"><option value="vocal" ${m.resti !== 'presentiel' ? 'selected' : ''}>🎙️ Enregistrement envoyé dans IQRA</option><option value="presentiel" ${m.resti === 'presentiel' ? 'selected' : ''}>🏫 Au centre ou par appel (noté par le professeur)</option></select></div></div></div>`;
+}
+function brancherChampsMuraja(z) {
+  const mode = $('[name=mode]', z); if (!mode) return;
+  const maj = () => { const mu = mode.value === 'muraja'; $('#pe-mur', z).classList.toggle('hidden', !mu); $$('.pe-mem', z).forEach(x => x.classList.toggle('hidden', mu)); };
+  mode.onchange = maj; maj();
+  const u = $('[name=mUnite]', z); if (u) u.onchange = () => { $('[name=mNb]', z).innerHTML = optionsNbMuraja(u.value, 1); $('[name=mIdx]', z).innerHTML = optionsIdxMuraja(u.value, $('[name=sens]', z).value === 'desc' ? MAX_UNITE[u.value] : 1); };
+  const s = $('[name=sens]', z); if (s) s.addEventListener('change', () => { if (mode.value !== 'muraja') return; const uu = $('[name=mUnite]', z).value; $('[name=mIdx]', z).value = s.value === 'desc' ? MAX_UNITE[uu] : 1; });
+}
+/* applique le choix du formulaire au programme ; rend les actions du journal */
+function appliquerFormMuraja(np, pr, f) {
+  const act = [];
+  if (f.mode === 'muraja') {
+    const ancien = pr.muraja || {}, m = { unite: MAX_UNITE[f.mUnite] ? f.mUnite : 'juz', nb: Math.max(1, +f.mNb || 1), idx: Math.max(1, +f.mIdx || 1), sens: f.sens === 'desc' ? 'desc' : 'asc', resti: f.mResti === 'presentiel' ? 'presentiel' : 'vocal', tours: +ancien.tours || 0, depuis: ancien.depuis || auj() };
+    if (pr.mode !== 'muraja') act.push('mode murâjaʿa activé');
+    if (pr.mode !== 'muraja' || ancien.unite !== m.unite || +ancien.nb !== m.nb || +ancien.idx !== m.idx || ancien.sens !== m.sens || ancien.resti !== m.resti) act.push(`murâjaʿa : ${libProgMuraja(m)}, portion suivante : ${portionMuraja(m).lib}`);
+    np.mode = 'muraja'; np.muraja = m;
+  } else if (pr.mode === 'muraja') { delete np.mode; act.push('retour en mémorisation (nouvelles leçons)'); }
+  return act;
+}
+/* ---------- l'élève : Ma leçon du jour et Restitution en mode murâjaʿa ---------- */
+VUES.e_lecon = (function (orig) {
+  return async z => {
+    const e = moi(); if (!murajaActif(e)) return orig(z);
+    z.innerHTML = `<div class="titre-vue"><h2>Assalamou alaykoum ${esc(e.prenom)} 👋</h2></div>${typeof htmlCartonsEleve === 'function' ? htmlCartonsEleve(e.id) : ''}<div id="mj-z">${htmlMurajaEleve(e)}</div>`;
+    brancherMurajaEleve(z, e); S._sigVue = typeof signatureEleve === 'function' ? signatureEleve() : S._sigVue;
+  };
+})(VUES.e_lecon);
+VUES.e_restitution = (function (orig) {
+  return async z => {
+    const e = moi(); if (!murajaActif(e)) return orig(z);
+    z.innerHTML = `<div class="titre-vue"><h2>Restitution</h2></div><div id="mj-z">${htmlMurajaEleve(e)}</div><div id="rs-plan"></div>`;
+    brancherMurajaEleve(z, e);
+    try { planRestitutionEleve($('#rs-plan', z), e); const it = $('#rs-plan .item', z); if (it && /Nouvelle leçon/.test(it.textContent)) it.remove(); } catch (er) { }
+    S._sigVue = typeof signatureEleve === 'function' ? signatureEleve() : S._sigVue;
+  };
+})(VUES.e_restitution);
+/* pas de carton pour un élève en murâjaʿa (les cartons suivent les nouvelles leçons) */
+retardRestitution = (function (orig) { return e => murajaActif(e) ? null : orig(e); })(retardRestitution);
 
 /* ============================ MENSUALITÉS ============================ */
 function paiementsDe(eid) { return Object.entries((S.c.paiements && S.c.paiements[eid]) || {}).map(([id, p]) => Object.assign({ id, eleveId: eid }, p)).sort((a, b) => (b.date || '').localeCompare(a.date || '')); }
