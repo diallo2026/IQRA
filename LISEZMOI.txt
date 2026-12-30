@@ -1,4 +1,4 @@
-IQRA — Apprendre le Coran en Ligne (version 2026.12.28-1)
+IQRA — Apprendre le Coran en Ligne (version 2026.12.30-1)
 ==========================================================
 
 Base de données : Firebase Realtime Database, projet « iqra-f7c12 »
@@ -597,6 +597,44 @@ SERVICE « RAPPELS IQRA » (Cloudflare) — MISE À JOUR OBLIGATOIRE
    remplacer par le nouveau iqra-rappels.js → « Déployer ». La nouvelle table se crée seule.
    Contrôle : ouvrir l'adresse du service dans le navigateur : il doit afficher "version":"2026.12.20-2".
 
+
+NOUVEAUTÉS DE LA VERSION 2026.12.30-1
+-------------------------------------
+1. Nouvelles leçons, réglées par le fondateur pour chaque élève (Programme → Programmer →
+   « Nouvelles leçons de cet élève ») :
+   - une nouvelle leçon chaque jour, dès que sa restitution est validée ;
+   - seulement ses jours d'apprentissage, même s'il a déjà restitué ;
+   - une leçon chaque jour d'apprentissage même sans restitution : elles se regroupent
+     jusqu'à son jour de restitution.
+   Dès que le fondateur ou le professeur valide une correction, la nouvelle leçon arrive
+   aussitôt chez l'élève s'il y a droit ce jour-là ; sinon elle attend son jour de nouvelles
+   leçons (l'élève en est prévenu). Sans réglage, chaque élève garde son fonctionnement actuel.
+2. La sourate restituée est affichée partout chez le fondateur et le professeur : liste des
+   corrections, fenêtre de correction, programme des élèves (leçon en cours, prochaine leçon,
+   ancienne leçon).
+3. Coran : le mot touché est lu exactement. IQRA découpe ce mot dans la récitation du verset
+   (minutage mot par mot de quran.com, Mishary Alafasy) au lieu des fichiers « mot par mot »,
+   dont certains lisent le mot voisin. Si le minutage d'un mot manque ou le réunit à un autre,
+   IQRA joue le fichier de ce mot seul.
+4. Ancienne et nouvelle leçon (Programme de restitution → ② Ancienne leçon, réglage par défaut
+   « la leçon de la veille ») : la leçon de lundi est l'ancienne leçon de mardi, celle de mardi
+   l'ancienne de mercredi… ; le dimanche (jour réglable), l'élève restitue toutes les leçons de
+   la semaine. L'élève voit dans « Ma leçon du jour » sa nouvelle leçon, son ancienne leçon (à
+   revoir, écouter et réciter) et la liste de toutes ses leçons. L'ancien fonctionnement (leçons
+   validées par blocs, à tour de rôle) reste disponible dans ce réglage.
+5. Semaine de murâjaʿa (restitution du mois) : Programme des élèves → « 📅 Semaine de
+   murâjaʿa ». Le fondateur l'active élève par élève ; après 3 semaines de cours (réglable),
+   l'élève restitue tout ce qu'il a appris dans le mois. Le fondateur fixe le jour et l'heure de
+   chaque élève (ou « ⚡ Répartir automatiquement ») ; l'élève les voit dans « Restitution » et
+   « Mon emploi du temps » et il est prévenu. Pas de nouvelle leçon pendant cette semaine
+   (réglable). IQRA avertit le fondateur quand des élèves arrivent à cette semaine.
+6. Atelier de poésie : dès que les deux hémistiches d'un vers sont écrits, IQRA vérifie le wazn
+   (sans attendre le bouton). Pour un vers faux, il montre le bon wazn du mètre et propose des
+   vers corrigés, vérifiés par le moteur (mot plus riche, forme du mot, mot en trop, ordre des
+   mots) ; « ✔ Utiliser ce vers » le remplace. Aussi dans « Écrire sur un modèle ».
+   Données : nouveaux champs prog.rythme ; nouveaux nœuds programmeRestitution/mensuelle et
+   mensuelleDefaut ; restitutions de type « hebdo » et restitutions programmées « mensuelle ».
+   Rien d'existant n'est modifié.
 
 NOUVEAUTÉS DE LA VERSION 2026.12.28-1
 -------------------------------------

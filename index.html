@@ -459,7 +459,7 @@ img.kore{vertical-align:middle;margin:0 1px}
    Application HTML mono-fichier · Firebase Realtime Database
    ===================================================================== */
 'use strict';
-const IQRA_VERSION = '2026.12.28-1';
+const IQRA_VERSION = '2026.12.30-1';
 
 /* ---------------------------------------------------------------------
    CONFIGURATION FIREBASE — projet « iqra-f7c12 » (Realtime Database, Europe-ouest)
@@ -930,7 +930,7 @@ function htmlPage(d, opt = {}) {
         if (w.f) h += `<span class="fin" data-k="${w.k}">${esc(w.t)}</span>`;
         else {
           const e = opt.erreurs && opt.erreurs[cm];
-          h += `<span class="w ${e ? 'err ' + (e === 'leger' ? 'leger' : '') : ''}" data-k="${w.k}" data-m="${cm}" data-a="${esc(w.a)}">${esc(w.t)}</span>`;
+          h += `<span class="w ${e ? 'err ' + (e === 'leger' ? 'leger' : '') : ''}" data-k="${w.k}" data-p="${w.ps || ''}" data-m="${cm}" data-a="${esc(w.a)}">${esc(w.t)}</span>`;
         }
       });
       h += `</div>`;
@@ -958,7 +958,21 @@ function ajusterUnMushaf(m) {
 }
 /* Sourates d'une leçon : enregistrées à sa création, sinon déduites de la page */
 const souratesLecon = l => (l && l.sourates && l.sourates.length) ? l.sourates : souratesDePage(l.page);
-const libLecon = l => !l ? '' : l.type ? `${esc(l.titre || (l.type === 'ancienne' ? '🔁 Ancienne leçon' : '🗓️ Restitution programmée'))} — ${libLecons(l.lecons || [l])}` : l.lecons && l.lecons.length > 1 ? `${l.lecons.length} leçons : ` + l.lecons.map(x => `p. ${x.page} l. ${x.de}–${x.a}`).join(' ; ') : `Page ${l.page} · lignes ${l.de} à ${l.a}`;
+/* sourates d'une leçon ou d'une restitution (une ou plusieurs leçons) : celles enregistrées avec les leçons, sinon celles de la page */
+function souratesDeLib(l) {
+  const out = [], ajout = arr => (arr || []).forEach(x => { x = +x; if (x && !out.includes(x)) out.push(x); });
+  const trouver = id => { if (!id || !S.c || !S.c.lecons) return null; for (const k in S.c.lecons) { const x = (S.c.lecons[k] || {})[id]; if (x) return x; } return null; };
+  const de = (x, page) => { const lx = x && x.sourates && x.sourates.length ? x : trouver(x && (x.id || x.leconId)); ajout(lx && lx.sourates && lx.sourates.length ? lx.sourates : souratesDePage(page)); };
+  if (!l) return out;
+  if (l.sourates && l.sourates.length) ajout(l.sourates);
+  else if (l.lecons && l.lecons.length) l.lecons.forEach(x => de(x, x.page));
+  else if (l.leconId) de({ id: l.leconId }, l.page);
+  else if (l.page) ajout(souratesDePage(l.page));
+  return out;
+}
+const libSourates = l => { const n = souratesDeLib(l).map(nomSourate).filter(Boolean); return n.length > 4 ? `${n[0]} … ${n[n.length - 1]}` : n.join(', '); };
+const libLecon = l => !l ? '' : (libLeconSeul(l) + (libSourates(l) ? ' · ' + esc(libSourates(l)) : ''));
+const libLeconSeul = l => !l ? '' : l.type ? `${esc(l.titre || (l.type === 'ancienne' ? '🔁 Ancienne leçon' : '🗓️ Restitution programmée'))} — ${libLecons(l.lecons || [l])}` : l.lecons && l.lecons.length > 1 ? `${l.lecons.length} leçons : ` + l.lecons.map(x => `p. ${x.page} l. ${x.de}–${x.a}`).join(' ; ') : `Page ${l.page} · lignes ${l.de} à ${l.a}`;
 /* pages d'une restitution (une ou plusieurs leçons), regroupées par page dans l'ordre des leçons */
 async function pagesDeRestitution(r) {
   const src = r.lecons && r.lecons.length ? r.lecons : [{ page: r.page, lignes: r.lignes }], g = [];
@@ -1905,6 +1919,7 @@ VUES.inscription = (z, idModif) => {
   brancherJours(z);
   let photo = e ? e.photo || '' : '';
   $('#ins-photo', z).onchange = async ev => { try { photo = await lireImage(ev.target.files[0]); $('#ins-photo-v', z).innerHTML = avatar(photo, '', '', 84); } catch (er) { toast(er.message, 'err'); } };
+  ['page', 'ligne'].forEach(n => { const i = $(`[name=${n}]`, z); if (i) i.addEventListener('input', () => { if (!z._depart) z._depart = 'position'; }); });   // position choisie à la main
   $('#ins-sourate', z).onchange = async ev => {
     const s = +ev.target.value; if (!s) return;
     const pg = DEBUT_SOURATE[s - 1]; $('[name=page]', z).value = pg; $('[name=ligne]', z).value = 1; z._depart = s;   // sourate de départ choisie
@@ -2079,7 +2094,18 @@ function prochainJour(e, t) {
   for (let i = 1; i <= 7; i++) { const d = new Date(); d.setDate(d.getDate() + i); if (l.includes(d.getDay())) return JOURS[d.getDay()] + ' ' + dateFr(d.toISOString().slice(0, 10)); }
   return null;
 }
-const chaqueJour = e => !!(e && e.prog && e.prog.chaqueJour);   // mode « une nouvelle leçon chaque jour d'apprentissage »
+/* Rythme des nouvelles leçons, réglé par le fondateur pour chaque élève (prog.rythme) :
+   'apres'  : une nouvelle leçon chaque jour, dès que la restitution précédente est validée (tous les jours) ;
+   'jours'  : seulement les jours d'apprentissage, même s'il a déjà restitué (au plus une par jour d'apprentissage) ;
+   'cumul'  : chaque jour d'apprentissage, même sans restitution ; les leçons s'accumulent jusqu'au jour de restitution.
+   Sans réglage : comme avant (« une leçon chaque jour » coché → 'cumul' ; sinon le réglage du centre). */
+const RYTHMES = { apres: '✅ Une nouvelle leçon chaque jour, dès que sa restitution est validée', jours: '📅 Seulement ses jours d’apprentissage, même s’il a déjà restitué', cumul: '📚 Une leçon chaque jour d’apprentissage, même sans restitution (regroupées jusqu’à son jour de restitution)' };
+const RYTHMES_COURT = { apres: 'nouvelle leçon chaque jour après validation', jours: 'nouvelle leçon seulement ses jours d’apprentissage', cumul: 'nouvelle leçon chaque jour, regroupées jusqu’à la restitution' };
+function rythmeDe(e) {
+  const p = (e && e.prog) || {}; if (RYTHMES[p.rythme]) return p.rythme;
+  return p.chaqueJour ? 'cumul' : (typeof P === 'function' && P().leconApresValidation === false ? 'jours' : 'apres');
+}
+const chaqueJour = e => !!(e && e.prog) && rythmeDe(e) === 'cumul';   // mode « une nouvelle leçon chaque jour d'apprentissage »
 const memeJour = (iso, d = new Date()) => !!iso && new Date(iso).toDateString() === d.toDateString();
 const programmeDefini = e => e && e.prog && joursDe(e, 'app').length && joursDe(e, 'res').length;
 function leconCourante(eid) { const l = leconsDe(eid).filter(x => ['en_cours', 'soumise', 'a_reprendre'].includes(x.statut)); return l.length ? l[l.length - 1] : null; }
@@ -2107,7 +2133,7 @@ const souratesApprises = eid => new Set(eid && typeof leconsDe === 'function' ? 
    qui n'a pas encore été apprise passe d'abord (élèves qui avaient avancé page par page avec l'ancien ordre) */
 function sourateApres(prog, s, appris, surPage) {
   if (prog.sens === 'asc') return s < 114 ? s + 1 : 0;
-  const trou = (surPage || []).filter(t => t > s && !appris.has(t)).sort((a, b) => b - a)[0]; if (trou) return trou;
+  const trou = prog.depart ? 0 : (surPage || []).filter(t => t > s && !appris.has(t)).sort((a, b) => b - a)[0]; if (trou) return trou;   // départ choisi par le fondateur : on ne revient pas en arrière
   for (let t = s - 1; t >= 1; t--) if (!appris.has(t)) return t;
   return 0;
 }
@@ -2167,7 +2193,9 @@ async function obtenirLecon(e, creer = true) {
   if (e.prog.termine) return { raison: 'termine' };
   if (S.horsLigne) return { raison: 'horsligne' };
   if (cartonRouge(e.id)) return { raison: 'carton' };          // une semaine sans restitution : les nouvelles leçons s'arrêtent
-  if (!estJour(e, 'app')) return { raison: 'jour' };
+  if (typeof pauseMensuelle === 'function' && pauseMensuelle(e)) return { raison: 'mensuelle' };   // semaine de murâjaʿa : pas de nouvelle leçon
+  const rythme = rythmeDe(e), dejaAuj = leconsDe(e.id).some(x => memeJour(x.creeLe));
+  if (rythme === 'jours' && (!estJour(e, 'app') || dejaAuj)) return { raison: 'jour' };       // seulement ses jours d'apprentissage
   if (!creer) return { raison: 'aucune' };
   const calc = await calculerLecon(e.prog, e.id);
   if (calc.fin) return { raison: 'termine' };
@@ -2189,6 +2217,7 @@ async function obtenirLeconQuotidienne(e, creer) {
   if (e.prog.termine) return garder('termine');
   if (S.horsLigne) return garder('horsligne');
   if (cartonRouge(e.id)) return garder('carton');
+  if (typeof pauseMensuelle === 'function' && pauseMensuelle(e)) return garder('mensuelle');
   if (!estJour(e, 'app')) return garder('jour');
   if (!creer) return garder('aucune');
   const calc = await calculerLecon(e.prog, e.id);
@@ -2400,7 +2429,7 @@ VUES.e_lecon = async z => {
   if (S.vue !== 'e_lecon') return;
   S._sigVue = signatureEleve();
   if (!r.lecon) {
-    const msg = { carton: `🟥 <b>Carton rouge</b> : vous n'avez pas restitué votre leçon depuis une semaine, les nouvelles leçons sont arrêtées. Restituez votre leçon dans l'onglet Restitution : dès votre restitution, la nouvelle leçon revient. <button class="btn petit or" onclick="aller('e_restitution')">🎙️ Restituer</button>`, horsligne: `Vous êtes hors connexion : une <b>nouvelle leçon</b> ne s'obtient qu'avec Internet. Vous pouvez réviser vos leçons déjà téléchargées. <button class="btn petit" onclick="aller('e_revision')">🔁 Réviser mes leçons</button>`, programme: `Votre programme n'est pas encore défini. <button class="btn petit" onclick="aller('e_programme')">Définir mon programme</button>`, termine: 'Machâ Allah ! Vous avez terminé tout le parcours prévu. Votre enseignant fixera la suite.', jour: `Pas de nouvelle leçon aujourd'hui. Prochain jour d'apprentissage : <b>${esc(prochainJour(e, 'app') || '—')}</b>.` }[r.raison] || '';
+    const msg = { carton: `🟥 <b>Carton rouge</b> : vous n'avez pas restitué votre leçon depuis une semaine, les nouvelles leçons sont arrêtées. Restituez votre leçon dans l'onglet Restitution : dès votre restitution, la nouvelle leçon revient. <button class="btn petit or" onclick="aller('e_restitution')">🎙️ Restituer</button>`, horsligne: `Vous êtes hors connexion : une <b>nouvelle leçon</b> ne s'obtient qu'avec Internet. Vous pouvez réviser vos leçons déjà téléchargées. <button class="btn petit" onclick="aller('e_revision')">🔁 Réviser mes leçons</button>`, mensuelle: `📅 <b>Semaine de murâjaʿa</b> : cette semaine, vous révisez tout ce que vous avez appris dans le mois. Pas de nouvelle leçon : votre jour et votre heure de restitution sont dans « Restitution » et « Mon emploi du temps ». <button class="btn petit or" onclick="aller('e_restitution')">🎙️ Voir ma restitution</button>`, programme: `Votre programme n'est pas encore défini. <button class="btn petit" onclick="aller('e_programme')">Définir mon programme</button>`, termine: 'Machâ Allah ! Vous avez terminé tout le parcours prévu. Votre enseignant fixera la suite.', jour: `Pas de nouvelle leçon aujourd'hui. Prochain jour d'apprentissage : <b>${esc(prochainJour(e, 'app') || '—')}</b>.` }[r.raison] || '';
     const dv = derniereValidee(e.id);
     const vx0 = htmlVoixEleve(e.id, null);
     zz.innerHTML = vx0.autres + `<div class="carte"><p>${msg}</p></div>${dv ? `<div class="carte"><h3>Révision : dernière leçon validée</h3><p class="aide">${libLecon(dv)}</p><div id="lc-texte"></div><div id="lc-lecteur"></div></div>` : ''}`;
@@ -2503,8 +2532,8 @@ async function envoyerRestitution(e, l, res, btn, remplace, plusieurs) {
     const aid = uid('a'), rid = uid('r'), maintenant = new Date().toISOString();
     await DB.setConfirme(`iqra_audio/${S.cid}/${aid}`, { data, mime: res.mime, duree: res.duree, cree: maintenant, eleveId: e.id });
     const groupe = plusieurs || null;   // mode « une leçon chaque jour » : toutes les leçons de la période
-    const rest = { leconId: l.id, page: l.page, lignes: l.lignes, de: l.de, a: l.a, tentative: Math.max(...(groupe || [l]).map(x => x.tentatives || 0)) + 1, envoyeLe: maintenant, audioId: aid, duree: res.duree, statut: 'en_attente', enseignantId: e.enseignantId || '' };
-    if (groupe) rest.lecons = groupe.map(x => ({ id: x.id, page: x.page, lignes: x.lignes, de: x.de, a: x.a }));
+    const rest = { leconId: l.id, page: l.page, lignes: l.lignes, de: l.de, a: l.a, sourates: souratesDeLib({ lecons: (plusieurs || [l]) }), tentative: Math.max(...(groupe || [l]).map(x => x.tentatives || 0)) + 1, envoyeLe: maintenant, audioId: aid, duree: res.duree, statut: 'en_attente', enseignantId: e.enseignantId || '' };
+    if (groupe) rest.lecons = groupe.map(x => ({ id: x.id, page: x.page, lignes: x.lignes, de: x.de, a: x.a, sourates: souratesLecon(x) }));
     const maj = {}; maj[`restitutions/${e.id}/${rid}`] = rest;
     for (const x of (groupe || [l])) { maj[`lecons/${e.id}/${x.id}/statut`] = 'soumise'; maj[`lecons/${e.id}/${x.id}/derniereRestitution`] = rid; }
     if (remplace) { maj[`restitutions/${e.id}/${remplace.id}`] = null; }
@@ -2552,11 +2581,11 @@ function htmlProgression(e, court = false) {
 /* ============================ PROGRAMMATION (personnel) ============================ */
 VUES.programmation = (z, idOuvrir) => {
   const l = elevesVisibles().filter(e => e.statut !== 'sorti');
-  z.innerHTML = `<div class="titre-vue"><h2>Programmation des élèves</h2><div class="flex" style="gap:6px;flex-wrap:wrap">${estFondateur() ? `<button class="btn sec" onclick="programmationGroupee()">Programmation groupée</button>` : ''}<button class="btn blanc" onclick="reglerRestitution(null)">📋 Programme de restitution</button><button class="btn blanc" onclick="programmerRestitution({ type: 'globale' })">📚 Restitution globale</button></div></div>${htmlAlerteDeuxSemaines()}
+  z.innerHTML = `<div class="titre-vue"><h2>Programmation des élèves</h2><div class="flex" style="gap:6px;flex-wrap:wrap">${estFondateur() ? `<button class="btn sec" onclick="programmationGroupee()">Programmation groupée</button>` : ''}<button class="btn blanc" onclick="reglerRestitution(null)">📋 Programme de restitution</button><button class="btn blanc" onclick="programmerRestitution({ type: 'globale' })">📚 Restitution globale</button><button class="btn blanc" onclick="vueSemaineMuraja(null)">📅 Semaine de murâjaʿa</button></div></div>${htmlAlerteDeuxSemaines()}${htmlAlerteMensuelle()}
     <div class="alerte info">Le rythme (lignes par jour) et le récitateur se règlent librement. Les <b>jours d'apprentissage et de restitution</b> sont verrouillés dès qu'ils sont programmés : seul le fondateur peut ensuite les modifier.</div>
     <input class="recherche" placeholder="Rechercher un élève…" oninput="$$('#pr-l .item').forEach(i=>i.style.display=i.textContent.toLowerCase().includes(this.value.toLowerCase())?'':'none')">
     <div class="liste mt" id="pr-l">${l.map(e => `<div class="item">${avatar(e.photo, e.nom, e.prenom)}<div class="corps"><div class="nom">${esc(nomEleve(e))} ${e.prog && e.prog.verrouille ? '🔒' : '<span class="badge orange">Jours non programmés</span>'}</div>
-      <div class="sous">${murajaActif(e) ? `🔁 Murâjaʿa : ${esc(libProgMuraja(cfgMuraja(e)))} · prochaine portion : ${esc(portionMuraja(cfgMuraja(e)).lib)} · Rest. ${joursDe(e, 'res').map(j => JOURS_C[j]).join(' ') || '—'}` : e.prog ? `${e.prog.lignesParJour} ligne(s)/jour · page ${e.prog.page}, ligne ${e.prog.ligne} · App. ${joursDe(e, 'app').map(j => JOURS_C[j]).join(' ') || '—'} · Rest. ${joursDe(e, 'res').map(j => JOURS_C[j]).join(' ') || '—'}` : 'Aucun programme'}</div>
+      <div class="sous">${murajaActif(e) ? `🔁 Murâjaʿa : ${esc(libProgMuraja(cfgMuraja(e)))} · prochaine portion : ${esc(portionMuraja(cfgMuraja(e)).lib)} · Rest. ${joursDe(e, 'res').map(j => JOURS_C[j]).join(' ') || '—'}` : e.prog ? `${e.prog.lignesParJour} ligne(s)/jour · page ${e.prog.page}, ligne ${e.prog.ligne} · App. ${joursDe(e, 'app').map(j => JOURS_C[j]).join(' ') || '—'} · Rest. ${joursDe(e, 'res').map(j => JOURS_C[j]).join(' ') || '—'} · ${esc(RYTHMES_COURT[rythmeDe(e)])}` : 'Aucun programme'}</div>
       ${htmlOuEnEst(e)}<div class="flex mt" style="gap:6px;flex-wrap:wrap"><button class="btn petit" onclick="programmerEleve('${e.id}')">Programmer</button><button class="btn petit blanc" onclick="reglerRestitution('${e.id}')">📋 Restitution</button><button class="btn petit blanc" onclick="programmerRestitution({ eleves: ['${e.id}'] })">🗓️ Programmer une restitution</button>${murajaActif(e) ? `<button class="btn petit sec" onclick="murajaFaite('${e.id}')">✅ Murâjaʿa faite</button>` : !leconCourante(e.id) || chaqueJour(e) ? `<button class="btn petit sec" onclick="donnerLeconMaintenant('${e.id}')">📖 Donner la nouvelle leçon</button>` : ''}</div></div></div>`).join('') || '<div class="vide">Aucun élève.</div>'}</div>`;
   if (idOuvrir) { S.param = null; setTimeout(() => programmerEleve(idOuvrir), 50); }
 };
@@ -2582,15 +2611,16 @@ function programmerEleve(id) {
     <div class="champ"><label>Jours d'apprentissage</label>${joursHTML('joursApp', pr.joursApp, '', !modifJours)}</div>
     <div class="champ"><label>Jours de restitution</label>${joursHTML('joursRes', pr.joursRes, 'res', !modifJours)}</div>
     ${estFondateur() && verrou ? `<label class="flex"><input type="checkbox" name="deverrouiller"> Déverrouiller (l'élève ou l'enseignant pourra programmer à nouveau)</label>` : ''}
-    ${estFondateur() ? `<label class="flex mt item pe-mem" style="cursor:pointer"><input type="checkbox" name="chaqueJour" ${pr.chaqueJour ? 'checked' : ''}> <span>📅 <b>Une nouvelle leçon chaque jour d'apprentissage</b><br><span class="aide">Sans attendre la correction ; les jours de restitution, l'élève récite toutes les leçons reçues depuis sa dernière restitution.</span></span></label>` : pr.chaqueJour ? `<div class="alerte info mt">📅 Mode « une nouvelle leçon chaque jour » activé par le fondateur.</div>` : ''}
+    ${estFondateur() ? `<div class="champ mt pe-mem"><label>📅 Nouvelles leçons de cet élève</label><select name="rythme">${Object.entries(RYTHMES).map(([k, v]) => `<option value="${k}" ${rythmeDe(e) === k ? 'selected' : ''}>${v}</option>`).join('')}</select><p class="aide">Après chaque validation, la nouvelle leçon arrive aussitôt chez l’élève s’il y a droit ce jour-là ; sinon elle attend son jour de nouvelles leçons.</p></div>` : `<p class="aide pe-mem">📅 Nouvelles leçons : ${esc(RYTHMES[rythmeDe(e)])} (réglé par le fondateur).</p>`}
     <button class="btn plein mt" id="pe-ok">Enregistrer le programme</button></div>`);
   brancherJours(z); brancherChampsMuraja(z);
+  ['page', 'ligne'].forEach(n => $(`[name=${n}]`, z).addEventListener('input', () => { if (!$('[name=depart]', z).value) $('[name=depart]', z).value = 'position'; }));   // position choisie à la main : respectée telle quelle
   $('#pe-s', z).onchange = async ev => { const s = +ev.target.value; if (!s) return; const pg = DEBUT_SOURATE[s - 1]; $('[name=page]', z).value = pg; $('[name=ligne]', z).value = 1; $('[name=depart]', z).value = s; try { const d = await QURAN.page(pg); for (const n of QURAN.lignesTexte(d)) if (d.lignes[n].some(w => w.k === s + ':1')) { $('[name=ligne]', z).value = n; break; } } catch (er) { } };
   $('#pe-ok', z).onclick = async () => {
     const f = valeursForm($('#pe', z)), page = parseInt(f.page), ligne = parseInt(f.ligne), maintenant = new Date().toISOString();
     if (!(page >= 1 && page <= 604 && ligne >= 1 && ligne <= 15)) return toast('Page (1–604) et ligne (1–15) invalides.', 'err');
     const np = Object.assign({}, e.prog || {}, { lignesParJour: parseInt(f.lignesParJour), recitateur: f.recitateur, sens: f.sens, page, ligne, termine: false });
-    if (+f.depart) np.depart = +f.depart;                      // sourate de départ choisie par le fondateur
+    if (+f.depart) np.depart = +f.depart; else if (f.depart === 'position') np.depart = 'position';   // départ choisi par le fondateur
     const actions = estFondateur() ? appliquerFormMuraja(np, pr, f) : [];
     const enMuraja = np.mode === 'muraja';
     if (pr.page !== page || pr.ligne !== ligne || pr.sens !== f.sens) actions.push(`position page ${page}, ligne ${ligne}`);
@@ -2603,7 +2633,7 @@ function programmerEleve(id) {
       if (change || !verrou) { Object.assign(np, { joursApp: ja, joursRes: jr, verrouille: true, verrouillePar: S.u.nom, verrouilleLe: maintenant }); actions.push('jours : apprentissage ' + ja.map(j => JOURS_C[j]).join(' ') + ' / restitution ' + jr.map(j => JOURS_C[j]).join(' ')); }
       if (f.deverrouiller) { np.verrouille = false; actions.push('jours déverrouillés'); }
     }
-    if (estFondateur() && !!f.chaqueJour !== !!pr.chaqueJour) { np.chaqueJour = !!f.chaqueJour; actions.push(np.chaqueJour ? 'une nouvelle leçon chaque jour : activé' : 'une nouvelle leçon chaque jour : désactivé'); }
+    if (estFondateur() && RYTHMES[f.rythme] && (f.rythme !== rythmeDe(e) || !pr.rythme)) { np.rythme = f.rythme; np.chaqueJour = f.rythme === 'cumul'; if (f.rythme !== rythmeDe(e)) actions.push('nouvelles leçons : ' + RYTHMES[f.rythme].replace(/^\S+\s/, '').toLowerCase()); }
     let soumis = false;
     if (!estFondateur() && np.lignesParJour > (+pr.lignesParJour || 0)) {          // augmentation : approbation du fondateur
       const demande = demandeAugmentationPersonnel(e, np.lignesParJour, maintenant);
@@ -2644,7 +2674,7 @@ function carteRestitution(r, vueEleve = false) {
   const nonLu = vueEleve && r.statut === 'corrigee' && !r.lu ? ' <span class="badge bleu">Nouveau</span>' : '';
   const action = vueEleve ? (r.statut === 'corrigee' ? `<button class="btn petit" onclick="voirCorrection('${r.eleveId}','${r.id}')">Voir</button>` : '') : (r.statut === 'en_attente' ? `<button class="btn petit" onclick="ouvrirCorrection('${r.eleveId}','${r.id}')">Corriger</button>` : `<button class="btn petit blanc" onclick="voirCorrection('${r.eleveId}','${r.id}')">Voir</button>`);
   return `<div class="item">${vueEleve ? '<div class="avatar">🎙️</div>' : avatar(e && e.photo, e && e.nom, e && e.prenom)}<div class="corps"><div class="nom">${vueEleve ? libLecon(r) : esc(nomEleve(e))}${nonLu}</div>
-    <div class="sous">${vueEleve ? '' : libLecon(r) + ' · '}tentative ${r.tentative || 1} · envoyée le ${dateHeure(r.envoyeLe)} · ${fmtDuree(r.duree || 0)}</div><div>${etat}</div></div><div class="actions">${action}</div></div>`;
+    ${vueEleve ? '' : `<div class="sous">📖 Sourate${souratesDeLib(r).length > 1 ? 's' : ''} : <b>${esc(libSourates(r) || '—')}</b></div>`}<div class="sous">${vueEleve ? '' : libLeconSeul(r) + ' · '}tentative ${r.tentative || 1} · envoyée le ${dateHeure(r.envoyeLe)} · ${fmtDuree(r.duree || 0)}</div><div>${etat}</div></div><div class="actions">${action}</div></div>`;
 }
 VUES.corrections = z => {
   const ong = S._ongCorr || 'attente';
@@ -2675,7 +2705,7 @@ async function ouvrirCorrection(eid, rid) {
   if (!e || !r) return toast('Restitution introuvable.', 'err');
   if (r.statut !== 'en_attente') return voirCorrection(eid, rid);
   const erreurs = [];
-  const z = ouvrirModale('Correction — ' + esc(nomEleve(e)), `<div class="flex">${avatar(e.photo, e.nom, e.prenom, 52)}<div><b>${esc(nomEleve(e))}</b> · ${esc(e.matricule)}<div class="aide">${libLecon(r)} · tentative ${r.tentative || 1} · envoyée le ${dateHeure(r.envoyeLe)}</div></div></div>${r.type ? '<div class="alerte info mt">🔁 Révision : la note est gardée dans le suivi de l’élève ; elle ne change ni ses leçons ni la position de son programme.</div>' : ''}
+  const z = ouvrirModale('Correction — ' + esc(nomEleve(e)), `<div class="flex">${avatar(e.photo, e.nom, e.prenom, 52)}<div><b>${esc(nomEleve(e))}</b> · ${esc(e.matricule)}<div class="aide">📖 Sourate${souratesDeLib(r).length > 1 ? 's' : ''} : <b>${esc(libSourates(r) || '—')}</b> · ${libLeconSeul(r)} · tentative ${r.tentative || 1} · envoyée le ${dateHeure(r.envoyeLe)}</div></div></div>${r.type ? '<div class="alerte info mt">🔁 Révision : la note est gardée dans le suivi de l’élève ; elle ne change ni ses leçons ni la position de son programme.</div>' : ''}
     <div class="carte mt"><h3>1. Récitation de l'élève</h3><div id="co-audio"><p class="aide">Chargement de l'enregistrement…</p></div></div>
     <div class="carte"><h3>2. Texte — touchez un mot pour signaler une erreur</h3><div class="entre"><button class="btn petit sec" id="co-gen">+ Erreur générale (sans mot précis)</button>${reglageTaille()}</div><div id="co-texte" class="mt"><p class="aide">Chargement du texte…</p></div><details class="mt"><summary class="aide" style="cursor:pointer">Écouter la lecture de référence</summary><div id="co-ref"></div></details></div>
     <div class="carte"><h3>3. Erreurs relevées</h3><div id="co-err" class="err-liste"></div></div>
@@ -2753,7 +2783,8 @@ async function ouvrirCorrection(eid, rid) {
       }
       await DB.update(chemin(''), maj);
       let suivante = '';
-      if (!r.type && dec === 'valide' && !maj[`eleves/${eid}/prog/termine`] && P().leconApresValidation !== false) suivante = await donnerLeconSuivante(e, maj).catch(() => '');
+      if (!r.type && dec === 'valide' && !maj[`eleves/${eid}/prog/termine`] && leconAussitot(e, r)) suivante = await donnerLeconSuivante(e, maj).catch(() => '');
+      else if (!r.type && dec === 'valide' && !maj[`eleves/${eid}/prog/termine`] && !chaqueJour(e)) DB.update(chemin(''), { [`signaux/${eid}`]: { type: 'message', de: S.u.nom, titre: 'Restitution validée', texte: `Votre nouvelle leçon arrivera ${prochainJour(e, 'app') ? 'le ' + prochainJour(e, 'app') : 'à votre prochain jour d’apprentissage'}.`, at: Date.now() } }).catch(() => { });
       Lecteur.arreter(); fermerToutes();
       const cp = contactParent(e);
       const msg = `Assalamou alaykoum. ${S.c.info.nom} : restitution de ${nomEleve(e)} (${libLecon(r)}) corrigée le ${dateFr(maint)}. Note ${n.note}/${n.noteMax} — ${dec === 'valide' ? 'leçon validée, passage à la leçon suivante. Barakallahou fihi !' : 'leçon à reprendre.'}${corr.commentaire ? ' Commentaire : ' + corr.commentaire : ''}`;
@@ -7399,7 +7430,7 @@ function htmlCorrections(lignes, an, details) {
     <div class="dw-vers">${an.verses.map((r, i) => { const ok = r.diagnosis && r.diagnosis.code === 'sahih', rup = (an.rawiBreaks || []).includes(i), [s, a] = String(lignes[i]).split(/\s*\*\s*/);
       const sug = (r.suggestions || [])[0], err = (r.errorGroups || [])[0];
       return `<div class="dw-v ${ok ? 'ok' : 'ko'}" data-vl="${i}"><div class="flex" style="gap:6px;align-items:flex-start"><span class="dw-n">${ok && !rup ? '✓' : '✗'} ${i + 1}</span><div style="flex:1">${poBayt(s, a)}</div></div>
-        ${!ok ? `<div class="dw-c">${err ? `<div>${poRiche(err.fr, true)}</div>` : ''}${sug ? `<div class="mt"><b>Correction proposée :</b> ${poRiche(sug.fr, true)}<div class="ar" dir="rtl">${poRiche(sug.ar)}</div></div>` : ''}</div>` : ''}
+        ${!ok ? `<div class="dw-c">${err ? `<div>${poRiche(err.fr, true)}</div>` : ''}${sug ? `<div class="mt"><b>Correction proposée :</b> ${poRiche(sug.fr, true)}<div class="ar" dir="rtl">${poRiche(sug.ar)}</div></div>` : ''}</div><div data-rp-z="${i}"><p class="aide">✨ Recherche de vers corrigés…</p></div>` : ''}
         ${rup ? `<div class="dw-c">La rime de ce vers ne suit pas celle du poème.</div>` : ''}
         ${details ? `<button type="button" class="btn petit blanc" data-dw-det="${i}">🔍 Tout le تقطيع</button>` : ''}</div>`; }).join('')}</div>`;
 }
@@ -7482,11 +7513,22 @@ function poEditeur(c, id) {
   if ($('#pe-sup', c)) $('#pe-sup', c).onclick = async () => { if (await supprimerPoeme(cle, p.id)) { S._dwEdit = null; Lecture.arreter(); rendreVue(true); } };
   const t = $('#pe-x', c), zr = $('#pe-res', c);
   poBrancherClavier(c, t); Clavier.equiper(c); Dictee.brancher(c, t);
-  t.oninput = () => { if (!p) S._dwBrouillon = t.value; };
+  t.oninput = () => { if (!p) S._dwBrouillon = t.value; clearTimeout(S._peT); S._peT = setTimeout(() => { if (t.isConnected && lignes().some(ReparVers.complet)) verifier(true); }, 900); };
   let aides = (p && p.aideIqra) || 0;
   $('#pe-aide', c).onclick = () => aideEcriture(t, { bahr: $('#pe-b', c).value, theme: th, aide: () => { aides++; } });
   const lignes = () => t.value.split('\n').map(x => x.trim()).filter(Boolean);
-  const verifier = () => { const l = lignes(); if (!l.length) { toast('Écrivez d’abord votre poème.', 'err'); return null; } const an = analyserPoeme(l, $('#pe-b', c).value); zr.hidden = false; zr.innerHTML = `<h3>Correction du moteur</h3>${htmlCorrections(l, an, true)}`; $$('[data-dw-det]', zr).forEach(b => b.onclick = () => ouvrirModale(`Vers ${+b.dataset.dwDet + 1} — تقطيع`, poResultat(an.verses[+b.dataset.dwDet]), { large: true })); return an; };
+  /* vérification : des vers terminés (les deux hémistiches écrits) pendant l'écriture, de tout le poème sur demande ;
+     pour chaque vers faux, IQRA propose le bon wazn et des vers corrigés */
+  const verifier = (pendant) => {
+    const tout = lignes(); if (!tout.length) { if (!pendant) toast('Écrivez d’abord votre poème.', 'err'); return null; }
+    const idx = tout.map((x, i) => i).filter(i => !pendant || ReparVers.complet(tout[i])), l = idx.map(i => tout[i]); if (!l.length) return null;
+    const an = analyserPoeme(l, $('#pe-b', c).value); zr.hidden = false;
+    zr.innerHTML = `<h3>${pendant ? '✍️ Vérification pendant l’écriture' : 'Correction du moteur'}</h3>${pendant && l.length < tout.length ? `<p class="aide">${tout.length - l.length} vers en cours : il sera vérifié dès que ses deux hémistiches seront écrits (séparés par *).</p>` : ''}${htmlCorrections(l, an, true)}`;
+    $$('[data-dw-det]', zr).forEach(b => b.onclick = () => ouvrirModale(`Vers ${idx[+b.dataset.dwDet] + 1} — تقطيع`, poResultat(an.verses[+b.dataset.dwDet]), { large: true }));
+    const mDe = i => $('#pe-b', c).value || (an.meter && an.meter.id) || ((an.verses[i] || {}).meter || {}).id || '';
+    remplirReparations(zr, l, mDe, (i, txt) => { remplacerLigne(t, idx[i], txt); clearTimeout(S._peT); verifier(pendant); toast('Vers remplacé : il suit le mètre.', 'ok'); }, { lexique: LEXIQUE_POESIE[th.ar] || LEXIQUE_GENERAL, rawi: an.rawi ? String(an.rawi).split('|')[0] : '' });
+    return an;
+  };
   $('#pe-ret', c).onclick = () => { S._dwEdit = null; Lecture.arreter(); rendreVue(true); };
   $('#pe-v', c).onclick = () => { const an = verifier(); if (an) zr.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   $('#pe-l', c).onclick = () => { const l = lignes(); if (!l.length) return; if (zr.hidden) verifier(); Lecture.lire('Mon poème', morceauxVers(l, zr)); };
@@ -8797,11 +8839,12 @@ window.VoixPartout = VoixPartout;
    Données : programmeRestitution = { defaut: {…}, eleves: { <élève>: {…} } }
              restitutionsProgrammees/<id> = { titre, type, eleves: { <élève>: nom }, gid, ensemble, date, heure, mode,
                contenu: { sorte: tout | periode | plage | lecons, jours, de, a, lecons }, consigne, par, le, etat, faits: { <élève>: {…} } }
-             restitutions/<élève>/<id> : type 'ancienne' ou 'programmee' (révision : ne change pas les leçons)
+             restitutions/<élève>/<id> : type 'ancienne', 'hebdo' ou 'programmee' (révision : ne change pas les leçons)
+   (rythme des nouvelles leçons, semaine de murâjaʿa mensuelle : voir 07z7_rythme_revision.js)
    ======================================================================================================== */
-const CFG_RESTI = { ancienne: { actif: true, taille: 3, jours: [] }, modeNouvelle: 'vocal', modeAncienne: 'vocal', consigne: '', deuxSemaines: { actif: true, jours: 14 } };
+const CFG_RESTI = { ancienne: { actif: true, sorte: 'veille', taille: 3, jours: [] }, hebdo: { actif: true, jour: 0 }, modeNouvelle: 'vocal', modeAncienne: 'vocal', consigne: '', deuxSemaines: { actif: true, jours: 14 } };
 const MODES_RESTI = { vocal: '🎙️ Enregistrement envoyé dans IQRA', appel_audio: '📞 Appel audio avec le professeur', appel_video: '🎥 Appel vidéo avec le professeur', presentiel: '🏫 Au centre, devant le professeur' };
-const TYPES_RESTI = { ancienne: '🔁 Ancienne leçon', revision2s: '⏰ Révision des 2 semaines', globale: '📚 Restitution globale', autre: '🗓️ Restitution programmée' };
+const TYPES_RESTI = { ancienne: '🔁 Ancienne leçon', hebdo: '📚 Leçons de la semaine', mensuelle: '📅 Semaine de murâjaʿa (révision du mois)', revision2s: '⏰ Révision des 2 semaines', globale: '📚 Restitution globale', autre: '🗓️ Restitution programmée' };
 const isoJ = d => { const x = new Date(d); return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()); };
 const PRR = () => (S.c && S.c.programmeRestitution) || {};
 function cfgRestitution(eid) {
@@ -8809,10 +8852,11 @@ function cfgRestitution(eid) {
   const r = Object.assign({}, CFG_RESTI, d, p);
   r.ancienne = Object.assign({}, CFG_RESTI.ancienne, d.ancienne || {}, p.ancienne || {});
   r.deuxSemaines = Object.assign({}, CFG_RESTI.deuxSemaines, d.deuxSemaines || {}, p.deuxSemaines || {});
+  r.hebdo = Object.assign({}, CFG_RESTI.hebdo, d.hebdo || {}, p.hebdo || {}); r.hebdo.jour = +r.hebdo.jour || 0;
   r.ancienne.jours = (r.ancienne.jours || []).map(Number);
   return r;
 }
-const joursAncienne = e => { const c = cfgRestitution(e.id); return c.ancienne.jours.length ? c.ancienne.jours : joursDe(e, 'res'); };
+const joursAncienne = e => { const c = cfgRestitution(e.id); return c.ancienne.jours.length ? c.ancienne.jours : c.ancienne.sorte !== 'tour' ? Array.from(new Set(joursDe(e, 'app').concat(joursDe(e, 'res')))) : joursDe(e, 'res'); };
 const restiProgs = () => Object.entries((S.c && S.c.restitutionsProgrammees) || {}).filter(([, p]) => p && typeof p === 'object').map(([id, p]) => Object.assign({ id }, p)).sort((a, b) => (a.date + (a.heure || '')).localeCompare(b.date + (b.heure || '')));
 const restiProgDe = eid => restiProgs().filter(p => p.eleves && p.eleves[eid] && p.etat !== 'annulee');
 const faitProg = (p, eid) => (p.faits || {})[eid] || null;
@@ -8828,8 +8872,31 @@ function leconsDuContenu(p, eid) {
 const libLecons = L => !L.length ? '—' : L.every(x => x.entiere) ? (L.length === 1 ? `page ${L[0].page}` : `pages ${L[0].page} à ${L[L.length - 1].page}`) : L.length <= 3 ? L.map(x => `p. ${x.page} l. ${x.de}–${x.a}`).join(' ; ') : `${L.length} leçons, de la page ${L[0].page} à la page ${L[L.length - 1].page}`;
 
 /* ---------- ② l'ancienne leçon : blocs de leçons validées, à tour de rôle ---------- */
+/* Ancienne leçon, sorte « veille » (réglage par défaut) : la leçon apprise lundi est la 1re leçon ; mardi, l'ancienne
+   leçon est celle de lundi ; mercredi, celle de mardi… ; le jour de la semaine choisi (dimanche), l'élève restitue
+   toutes les leçons apprises depuis la semaine précédente. Sorte « tour » : les leçons validées reviennent par blocs. */
+const debutJour = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+function leconsDeLaSemaine(e, d = new Date()) {   // leçons reçues depuis le dernier jour de restitution de la semaine (exclu), jusqu'à la veille
+  const c = cfgRestitution(e.id), jr = c.hebdo.jour, fin = debutJour(d);
+  let deb = new Date(fin); do { deb.setDate(deb.getDate() - 1); } while (deb.getDay() !== jr && fin - deb < 7 * 864e5);
+  if (deb.getDay() === jr) deb.setDate(deb.getDate() + 1);
+  return leconsDe(e.id).filter(l => { const t = new Date(l.creeLe); return t >= deb && t < fin; });
+}
+function leconDeLaVeille(e, d = new Date()) {   // les leçons du dernier jour où l'élève a reçu une leçon, avant aujourd'hui
+  const fin = debutJour(d), lc = leconCourante(e.id), avant = leconsDe(e.id).filter(l => new Date(l.creeLe) < fin && (!lc || l.id !== lc.id || chaqueJour(e)));
+  if (!avant.length) return [];
+  const j = new Date(avant[avant.length - 1].creeLe).toDateString();
+  return avant.filter(l => new Date(l.creeLe).toDateString() === j);
+}
 function ancienneLecon(e, decalage = 0) {
   const c = cfgRestitution(e.id); if (!c.ancienne.actif) return null;
+  if (c.ancienne.sorte !== 'tour') {
+    if (decalage) return null;
+    const hebdo = c.hebdo.actif && jourAuj() === c.hebdo.jour;
+    const bloc = hebdo ? leconsDeLaSemaine(e) : leconDeLaVeille(e); if (!bloc.length) return null;
+    const type = hebdo ? 'hebdo' : 'ancienne', fait = restitutionsDe(e.id).find(r => r.type === type && memeJour(r.envoyeLe)) || null;
+    return { bloc: fait ? (fait.lecons || []).map(x => leconsDe(e.id).find(l => l.id === x.id) || x) : bloc, fait, hebdo, type, titre: hebdo ? '📚 Leçons de la semaine' : '🔁 Ancienne leçon (leçon de la veille)', sorte: 'veille' };
+  }
   const val = leconsValidees(e.id); if (!val.length) return null;
   const t = Math.max(1, Math.min(20, +c.ancienne.taille || 3)), blocs = [];
   for (let i = 0; i < val.length; i += t) blocs.push(val.slice(i, i + t));
@@ -8837,17 +8904,21 @@ function ancienneLecon(e, decalage = 0) {
   const auj = restitutionsDe(e.id).find(r => r.type === 'ancienne' && memeJour(r.envoyeLe));
   if (auj && !decalage) return { bloc: (auj.lecons || []).map(x => leconsDe(e.id).find(l => l.id === x.id) || x), fait: auj, n: blocs.length };
   const idx = (faites.length - (auj ? 1 : 0) + decalage) % blocs.length;
-  return { bloc: blocs[idx], fait: null, n: blocs.length, idx };
+  return { bloc: blocs[idx], fait: null, n: blocs.length, idx, type: 'ancienne', titre: '🔁 Ancienne leçon', sorte: 'tour' };
 }
 /* le plan des 7 prochains jours */
 function planSemaine(e) {
   const ja = joursDe(e, 'app'), jr = joursDe(e, 'res'), jan = joursAncienne(e), c = cfgRestitution(e.id), progs = restiProgDe(e.id), l = [];
-  const a0 = ancienneLecon(e); let dec = a0 && (a0.fait || jan.includes(jourAuj())) ? 1 : 0;
+  const a0 = ancienneLecon(e); let dec = a0 && (a0.fait || jan.includes(jourAuj())) ? 1 : 0; const veille = c.ancienne.sorte !== 'tour';
   for (let k = 0; k < 7; k++) {
     const d = new Date(); d.setDate(d.getDate() + k); const j = d.getDay(), iso = isoJ(d), x = [];
     if (ja.includes(j)) x.push('📖 nouvelle leçon (apprendre)');
     if (jr.includes(j)) x.push('🎙️ restituer la nouvelle leçon');
-    if (c.ancienne.actif && jan.includes(j)) { const a = k === 0 ? a0 : ancienneLecon(e, dec++); if (a) x.push('🔁 ancienne leçon : ' + libLecons(a.bloc)); }
+    if (c.ancienne.actif && veille) {
+      if (c.hebdo.actif && j === c.hebdo.jour) x.push('📚 restituer toutes les leçons de la semaine' + (k === 0 && a0 && a0.hebdo ? ' : ' + libLecons(a0.bloc) : ''));
+      else if (jan.includes(j)) x.push('🔁 ancienne leçon : ' + (k === 0 && a0 ? libLecons(a0.bloc) : 'la leçon de la veille'));
+    } else if (c.ancienne.actif && jan.includes(j)) { const a = k === 0 ? a0 : ancienneLecon(e, dec++); if (a) x.push('🔁 ancienne leçon : ' + libLecons(a.bloc)); }
+    if (typeof planMensuelDuJour === 'function') { const m = planMensuelDuJour(e, iso); if (m) x.push(m); }
     progs.filter(p => p.date === iso).forEach(p => x.push(`${TYPES_RESTI[p.type] || TYPES_RESTI.autre}${p.heure ? ' à ' + p.heure : ''} (${MODES_RESTI[p.mode] ? MODES_RESTI[p.mode].replace(/^\S+\s/, '').toLowerCase() : ''})`));
     l.push({ d, iso, j, x });
   }
@@ -8857,7 +8928,7 @@ function planSemaine(e) {
 /* ---------- l'élève : « Mon programme de restitution » (en haut de l'onglet Restitution) ---------- */
 function planRestitutionEleve(z, e) {
   if (!z || !e) return;
-  const c = cfgRestitution(e.id), lc = leconCourante(e.id), a = ancienneLecon(e), jr = jourAuj(), anJour = joursAncienne(e).includes(jr);
+  const c = cfgRestitution(e.id), lc = leconCourante(e.id), a = ancienneLecon(e), jr = jourAuj(), anJour = joursAncienne(e).includes(jr) || !!(a && a.hebdo);
   const progs = restiProgDe(e.id), aFaire = progs.filter(p => !faitProg(p, e.id) && p.date <= isoJ(new Date())), avenir = progs.filter(p => !faitProg(p, e.id) && p.date > isoJ(new Date()));
   const ds = deuxSemainesDe(e), hist = restitutionsDe(e.id).filter(r => r.type).slice(0, 8);
   const modeAn = c.modeAncienne === 'presentiel' ? 'presentiel' : 'vocal';
@@ -8865,17 +8936,18 @@ function planRestitutionEleve(z, e) {
     <div class="carte"><h3>📋 Mon programme de restitution</h3>${c.consigne ? `<div class="alerte info">${esc(c.consigne)}</div>` : ''}
       <div class="item" style="display:block"><b>① Nouvelle leçon</b><div class="sous">${lc ? `${libLecon(lc)} ${libEtatLecon(lc)}` : 'Pas de leçon en cours : elle arrive dans « Ma leçon du jour » un jour d’apprentissage.'}</div>
         <div class="sous">Se restitue : ${c.modeNouvelle === 'presentiel' ? '🏫 au centre, devant le professeur' : '🎙️ par enregistrement (ci-dessous)'} · jours : ${joursDe(e, 'res').map(j => JOURS[j]).join(', ') || '—'}</div></div>
-      <div class="item mt" style="display:block"><b>② Ancienne leçon</b>${!c.ancienne.actif ? '<div class="sous">Pas d’ancienne leçon dans votre programme.</div>' : !a ? '<div class="sous">Elle commencera dès que votre première leçon sera validée.</div>' : `
-        <div class="sous">${a.fait ? '✅ Récitée aujourd’hui : ' : anJour ? 'À réciter aujourd’hui : ' : 'Prochaine : '}<b>${esc(libLecons(a.bloc))}</b></div>
-        <div class="sous">Jours : ${joursAncienne(e).map(j => JOURS[j]).join(', ') || '—'} · ${modeAn === 'presentiel' ? '🏫 au centre, devant le professeur' : '🎙️ par enregistrement'}</div>
-        ${a.fait ? `<div class="sous">${a.fait.statut === 'en_attente' ? '<span class="badge or">En attente de correction</span>' : a.fait.correction && a.fait.correction.decision === 'valide' ? `<span class="badge">Validée · ${a.fait.correction.note}/${a.fait.correction.noteMax}</span>` : '<span class="badge rouge">À reprendre</span>'}</div>` : modeAn === 'vocal' ? `<div class="flex mt" style="gap:6px;flex-wrap:wrap"><button class="btn petit ${anJour ? 'or' : 'blanc'}" id="rp-an">🎙️ Réciter mon ancienne leçon</button></div>` : ''}`}</div>
+      <div class="item mt" style="display:block"><b>② ${a && a.hebdo ? 'Leçons de la semaine' : 'Ancienne leçon'}</b>${!c.ancienne.actif ? '<div class="sous">Pas d’ancienne leçon dans votre programme.</div>' : !a ? `<div class="sous">${c.ancienne.sorte !== 'tour' ? 'Demain, la leçon d’aujourd’hui sera votre ancienne leçon.' : 'Elle commencera dès que votre première leçon sera validée.'}</div>` : `
+        <div class="sous">${a.fait ? '✅ Récitée aujourd’hui : ' : anJour ? 'À réciter aujourd’hui : ' : 'Prochaine : '}<b>${esc(libLecons(a.bloc))}</b>${libSourates({ lecons: a.bloc }) ? ' · ' + esc(libSourates({ lecons: a.bloc })) : ''}</div>
+        <div class="sous">${c.ancienne.sorte !== 'tour' ? `Chaque jour : la leçon de la veille${c.hebdo.actif ? ` · le ${JOURS[c.hebdo.jour].toLowerCase()} : toutes les leçons de la semaine` : ''}` : `Jours : ${joursAncienne(e).map(j => JOURS[j]).join(', ') || '—'}`} · ${modeAn === 'presentiel' ? '🏫 au centre, devant le professeur' : '🎙️ par enregistrement'}</div>
+        ${a.fait ? `<div class="sous">${a.fait.statut === 'en_attente' ? '<span class="badge or">En attente de correction</span>' : a.fait.correction && a.fait.correction.decision === 'valide' ? `<span class="badge">Validée · ${a.fait.correction.note}/${a.fait.correction.noteMax}</span>` : '<span class="badge rouge">À reprendre</span>'}</div>` : modeAn === 'vocal' ? `<div class="flex mt" style="gap:6px;flex-wrap:wrap"><button class="btn petit ${anJour ? 'or' : 'blanc'}" id="rp-an">🎙️ Réciter ${a.hebdo ? 'les leçons de la semaine' : 'mon ancienne leçon'}</button></div>` : ''}`}</div>
+      ${typeof htmlMensuelEleve === 'function' ? htmlMensuelEleve(e) : ''}
       ${aFaire.map(p => htmlProgEleve(p, e, true)).join('')}
       ${ds ? `<div class="alerte info mt">⏰ Vous avez <b>2 semaines de cours</b> depuis votre dernière révision : votre professeur va programmer votre révision.</div>` : ''}
       <details class="mt"><summary style="cursor:pointer"><b>🗓️ Ma semaine de restitution</b></summary><div class="liste mt">${planSemaine(e).map(x => `<div class="item" style="display:block"><b>${JOURS[x.j]}${x.iso === isoJ(new Date()) ? ' · aujourd’hui' : ''}</b> <span class="aide">${dateFr(x.iso)}</span><div class="sous">${x.x.map(esc).join('<br>') || 'Repos : révision libre.'}</div></div>`).join('')}</div></details>
       ${avenir.length ? `<details class="mt" open><summary style="cursor:pointer"><b>📅 Restitutions programmées par le centre (${avenir.length})</b></summary>${avenir.map(p => htmlProgEleve(p, e, false)).join('')}</details>` : ''}
       ${hist.length ? `<details class="mt"><summary style="cursor:pointer"><b>🕘 Mes restitutions passées (révisions)</b></summary><div class="liste mt">${hist.map(r => carteRestitution(r, true)).join('')}</div></details>` : ''}
     </div>`;
-  const b = $('#rp-an', z); if (b) b.onclick = () => reciterRevision(e, a.bloc, { type: 'ancienne', titre: '🔁 Ancienne leçon' });
+  const b = $('#rp-an', z); if (b) b.onclick = () => reciterRevision(e, a.bloc, { type: a.type || 'ancienne', titre: a.titre || '🔁 Ancienne leçon' });
   $$('[data-rp-rec]', z).forEach(x => x.onclick = () => { const p = progs.find(q => q.id === x.dataset.rpRec); if (p) reciterRevision(e, leconsDuContenu(p, e.id), { type: 'programmee', prog: p, titre: p.titre || TYPES_RESTI[p.type] }); });
 }
 function htmlProgEleve(p, e, maintenant) {
@@ -8938,8 +9010,8 @@ function htmlAlerteDeuxSemaines() {
 /* ---------- le fondateur et les professeurs : où en est chaque élève ---------- */
 function htmlOuEnEst(e) {
   const lc = leconCourante(e.id), a = ancienneLecon(e), pr = e.prog || {};
-  return `<div class="sous">📖 <b>Nouvelle leçon :</b> ${lc ? `${libLecon(lc)} ${libEtatLecon(lc)} <span class="aide">reçue le ${dateFr(lc.creeLe)}</span>` : pr.page ? `aucune en cours · prochaine à partir de la page ${pr.page}, ligne ${pr.ligne || 1} (${pr.lignesParJour || '—'} ligne(s))` : 'programme non défini'}</div>
-    ${a ? `<div class="sous">🔁 <b>Ancienne leçon :</b> ${esc(libLecons(a.bloc))}${a.fait ? (a.fait.statut === 'en_attente' ? ' <span class="badge or">envoyée</span>' : ' <span class="badge">faite</span>') : ''}</div>` : ''}
+  return `<div class="sous">📖 <b>Nouvelle leçon :</b> ${lc ? `${libLecon(lc)} ${libEtatLecon(lc)} <span class="aide">reçue le ${dateFr(lc.creeLe)}</span>` : pr.page ? `aucune en cours · prochaine à partir de la page ${pr.page}, ligne ${pr.ligne || 1}${sourateDePosition(pr, e.id) ? ' · <b>' + esc(sourateDePosition(pr, e.id)) + '</b>' : ''} (${pr.lignesParJour || '—'} ligne(s))` : 'programme non défini'}</div>
+    ${a ? `<div class="sous">🔁 <b>${a.hebdo ? 'Leçons de la semaine' : 'Ancienne leçon'} :</b> ${esc(libLecons(a.bloc))}${libSourates({ lecons: a.bloc }) ? ' · ' + esc(libSourates({ lecons: a.bloc })) : ''}${a.fait ? (a.fait.statut === 'en_attente' ? ' <span class="badge or">envoyée</span>' : ' <span class="badge">faite</span>') : ''}</div>` : ''}
     ${typeof htmlCartonsCourt === 'function' ? htmlCartonsCourt(e.id) : ''}${deuxSemainesDe(e) ? '<div class="sous"><span class="badge orange">⏰ 2 semaines de cours atteintes</span></div>' : ''}`;
 }
 async function donnerLeconMaintenant(eid) {
@@ -8957,19 +9029,23 @@ function reglerRestitution(eid) {
     ${e ? `<label class="flex item"><input type="checkbox" id="rr-def" ${propre ? '' : 'checked'}> Suivre le réglage du centre</label>` : '<p class="aide">Réglage du centre : il s’applique à chaque élève qui n’a pas de réglage personnel.</p>'}
     <div id="rr-c">
     <div class="carte"><h4>① Nouvelle leçon</h4><div class="champ"><label>Comment se restitue-t-elle ?</label><select id="rr-mn"><option value="vocal" ${c.modeNouvelle !== 'presentiel' ? 'selected' : ''}>🎙️ Enregistrement envoyé dans IQRA</option><option value="presentiel" ${c.modeNouvelle === 'presentiel' ? 'selected' : ''}>🏫 Au centre, devant le professeur</option></select></div><p class="aide">Les jours d’apprentissage et de restitution se règlent dans « Programmer ».</p></div>
-    <div class="carte"><h4>② Ancienne leçon</h4><label class="flex"><input type="checkbox" id="rr-aa" ${c.ancienne.actif ? 'checked' : ''}> L’élève restitue aussi une ancienne leçon</label>
-      <div class="champ mt"><label>Taille : leçons déjà validées reprises chaque fois</label><select id="rr-at">${[1, 2, 3, 4, 5, 6, 8, 10, 15, 20].map(n => `<option value="${n}" ${+c.ancienne.taille === n ? 'selected' : ''}>${n} leçon${n > 1 ? 's' : ''}</option>`).join('')}</select></div>
+    <div class="carte"><h4>② Ancienne leçon</h4><label class="flex"><input type="checkbox" id="rr-aa" ${c.ancienne.actif ? 'checked' : ''}> L’élève restitue aussi une ancienne leçon (avec la nouvelle)</label>
+      <div class="champ mt"><label>Quelle ancienne leçon ?</label><select id="rr-as"><option value="veille" ${c.ancienne.sorte !== 'tour' ? 'selected' : ''}>La leçon de la veille (lundi → mardi, mardi → mercredi…)</option><option value="tour" ${c.ancienne.sorte === 'tour' ? 'selected' : ''}>Les leçons validées, à tour de rôle (par blocs)</option></select></div>
+      <label class="flex mt"><input type="checkbox" id="rr-ha" ${c.hebdo.actif ? 'checked' : ''}> Le</label> <select id="rr-hj" style="width:auto">${ORDRE_SEMAINE.map(j => `<option value="${j}" ${c.hebdo.jour === j ? 'selected' : ''}>${JOURS[j].toLowerCase()}</option>`).join('')}</select> <span class="aide">: toutes les leçons apprises dans la semaine sont restituées (leçon de la veille).</span>
+      <div class="champ mt"><label>Taille (à tour de rôle) : leçons déjà validées reprises chaque fois</label><select id="rr-at">${[1, 2, 3, 4, 5, 6, 8, 10, 15, 20].map(n => `<option value="${n}" ${+c.ancienne.taille === n ? 'selected' : ''}>${n} leçon${n > 1 ? 's' : ''}</option>`).join('')}</select></div>
       <label>Jours de l’ancienne leçon <span class="aide">(rien coché = les jours de restitution)</span></label><div class="dw-jours">${ORDRE_SEMAINE.map(j => `<label class="flex"><input type="checkbox" data-rrj="${j}" ${c.ancienne.jours.includes(j) ? 'checked' : ''}> ${JOURS[j].slice(0, 3)}</label>`).join('')}</div>
       <div class="champ mt"><label>Comment se restitue-t-elle ?</label><select id="rr-ma"><option value="vocal" ${c.modeAncienne !== 'presentiel' ? 'selected' : ''}>🎙️ Enregistrement envoyé dans IQRA</option><option value="presentiel" ${c.modeAncienne === 'presentiel' ? 'selected' : ''}>🏫 Au centre, devant le professeur</option></select></div></div>
+    <div class="carte"><h4>④ Semaine de murâjaʿa (restitution mensuelle)</h4><p class="aide">Après 3 semaines de cours, l’élève restitue tout ce qu’il a appris dans le mois, au jour et à l’heure que vous fixez pour lui.</p><button type="button" class="btn blanc" id="rr-mens">📅 Régler la semaine de murâjaʿa${e ? ' de cet élève' : ' des élèves'}</button></div>
     <div class="carte"><h4>⏰ Révision des 2 semaines</h4><label class="flex"><input type="checkbox" id="rr-2a" ${c.deuxSemaines.actif ? 'checked' : ''}> M’avertir quand l’élève a</label><select id="rr-2j" style="width:auto">${[7, 10, 14, 21, 30].map(n => `<option value="${n}" ${+c.deuxSemaines.jours === n ? 'selected' : ''}>${n} jours</option>`).join('')}</select> <span class="aide">de cours depuis sa dernière révision.</span></div>
     <div class="champ"><label>Consigne pour l’élève (facultatif)</label><textarea id="rr-co" rows="2" maxlength="300">${esc(c.consigne || '')}</textarea></div></div>
     <button class="btn plein" id="rr-ok">Enregistrer</button>`);
   const maj = () => { const b = $('#rr-def', zz); $('#rr-c', zz).style.opacity = b && b.checked ? .45 : 1; };
   if ($('#rr-def', zz)) $('#rr-def', zz).onchange = maj; maj();
+  $('#rr-mens', zz).onclick = () => { fermerModale(); vueSemaineMuraja(eid || null); };
   $('#rr-ok', zz).onclick = async () => {
     if (!exigerEnLigne()) return;
     const ch = eid ? `programmeRestitution/eleves/${eid}` : 'programmeRestitution/defaut';
-    const v = $('#rr-def', zz) && $('#rr-def', zz).checked ? null : { modeNouvelle: $('#rr-mn', zz).value, modeAncienne: $('#rr-ma', zz).value, consigne: $('#rr-co', zz).value.trim(), ancienne: { actif: $('#rr-aa', zz).checked, taille: +$('#rr-at', zz).value, jours: $$('[data-rrj]', zz).filter(x => x.checked).map(x => +x.dataset.rrj) }, deuxSemaines: { actif: $('#rr-2a', zz).checked, jours: +$('#rr-2j', zz).value }, par: S.u.nom, le: new Date().toISOString() };
+    const v = $('#rr-def', zz) && $('#rr-def', zz).checked ? null : { modeNouvelle: $('#rr-mn', zz).value, modeAncienne: $('#rr-ma', zz).value, consigne: $('#rr-co', zz).value.trim(), ancienne: { actif: $('#rr-aa', zz).checked, sorte: $('#rr-as', zz).value === 'tour' ? 'tour' : 'veille', taille: +$('#rr-at', zz).value, jours: $$('[data-rrj]', zz).filter(x => x.checked).map(x => +x.dataset.rrj) }, hebdo: { actif: $('#rr-ha', zz).checked, jour: +$('#rr-hj', zz).value }, deuxSemaines: { actif: $('#rr-2a', zz).checked, jours: +$('#rr-2j', zz).value }, par: S.u.nom, le: new Date().toISOString() };
     try { await DB.set(chemin(ch), v); fermerModale(); toast('Programme de restitution enregistré.', 'ok'); }
     catch (er) { toast('Enregistrement impossible.', 'err'); }
   };
@@ -9896,7 +9972,7 @@ const poeteDe = mod => mod.pi >= 0 && typeof DIWAN_ARAB !== 'undefined' && DIWAN
 function verifierSurModele(ligne, mod) {
   const A = window.Aroud, [rawi, voy, typ] = String(mod.k || '').split('|'); let r = null;
   try { r = A.analyzeVerse(ligne, { meter: mod.m }); } catch (e) { }
-  const q = (r && r.qafiya) || {}, deux = /\*/.test(ligne);
+  const q = (r && r.qafiya) || {}, deux = typeof ReparVers !== 'undefined' ? ReparVers.complet(ligne) : /\*/.test(ligne);
   const metreOk = !!(r && r.ok && r.diagnosis && r.diagnosis.code === 'sahih');
   const rawiOk = !!q.rawi && q.rawi === rawi, voyOk = rawiOk && (q.vowel || '0') === voy, typOk = rawiOk && (q.type === 'مقيدة' ? 'q' : 'm') === typ;
   return { r, q, deux, metreOk, rawiOk, voyOk, typOk, tout: deux && metreOk && rawiOk && voyOk && typOk };
@@ -10062,19 +10138,20 @@ function poComposer(c, id) {
     const l = lignes(), zr = $('#cm-res', c); if (!zr) return false;
     if (!l.length) { if (avecMsg) toast('Écrivez d’abord vos vers.', 'err'); return false; }
     if (!mod) { zr.hidden = false; zr.innerHTML = `<h3>Vérification</h3>${htmlCorrections(l, analyserPoeme(l, ''), true)}`; return true; }
-    const A = window.Aroud, met = A.METERS.find(m => m.id === mod.m) || { ar: mod.m }, [rawi, voy] = String(mod.k).split('|'), res = l.map(x => verifierSurModele(x, mod)), nOk = res.filter(x => x.tout).length;
+    const A = window.Aroud, met = A.METERS.find(m => m.id === mod.m) || { ar: mod.m }, [rawi, voy] = String(mod.k).split('|'), res = l.map(x => verifierSurModele(x, mod)), nOk = res.filter(x => x.tout).length, nFinis = res.filter(x => x.deux).length;
     const pas = (ok, lib) => `<span class="cm-p ${ok ? 'ok' : 'ko'}">${ok ? '✓' : '✗'} ${lib}</span>`;
     zr.hidden = false;
-    zr.innerHTML = `<h3>Vérification sur le modèle</h3><div class="alerte ${nOk === l.length ? 'ok' : 'att'}"><b>${nOk} / ${l.length}</b> vers suivent le modèle : mètre <b class="ar">${esc(met.ar)}</b>, rawî « <bdi>${esc(rawi)}</bdi> » avec ${esc((NOM_VOYELLE[voy] || ['', ''])[1])}.</div>
+    zr.innerHTML = `<h3>Vérification sur le modèle</h3><div class="alerte ${nOk === nFinis && nFinis ? 'ok' : 'att'}"><b>${nOk} / ${nFinis}</b> vers terminés suivent le modèle${nFinis < l.length ? ` (${l.length - nFinis} en cours)` : ''} : mètre <b class="ar">${esc(met.ar)}</b>, rawî « <bdi>${esc(rawi)}</bdi> » avec ${esc((NOM_VOYELLE[voy] || ['', ''])[1])}.</div>
       <div class="dw-vers">${res.map((x, i) => { const [s, a] = l[i].split(/\s*\*\s*/), err = x.r && (x.r.errorGroups || [])[0], sug = x.r && (x.r.suggestions || [])[0];
-        return `<div class="dw-v ${x.tout ? 'ok' : 'ko'}" data-vl="${i}"><div class="flex" style="gap:6px;align-items:flex-start"><span class="dw-n">${x.tout ? '✓' : '✗'} ${i + 1}</span><div style="flex:1">${poBayt(s, a || '')}</div></div>
-          <div class="cm-pastilles">${pas(x.metreOk, 'Mètre')}${pas(x.rawiOk, 'Rawî « ' + esc(rawi) + ' »')}${pas(x.voyOk, 'Voyelle')}${pas(x.typOk, 'Qâfiya')}</div>
-          ${!x.deux ? '<div class="dw-c">Séparez les deux hémistiches de ce vers par * (bouton « séparateur * »).</div>' : ''}
-          ${x.deux && !x.metreOk ? `<div class="dw-c">${err ? `<div>${poRiche(err.fr, true)}</div>` : 'Le vers ne suit pas encore le mètre du modèle.'}${sug ? `<div class="mt"><b>Correction proposée :</b> ${poRiche(sug.fr, true)}<div class="ar" dir="rtl">${poRiche(sug.ar)}</div></div>` : ''}</div>` : ''}
+        return `<div class="dw-v ${x.tout ? 'ok' : x.deux ? 'ko' : ''}" data-vl="${i}"><div class="flex" style="gap:6px;align-items:flex-start"><span class="dw-n">${x.tout ? '✓' : x.deux ? '✗' : '✍️'} ${i + 1}</span><div style="flex:1">${poBayt(s, a || '')}</div></div>
+          <div class="cm-pastilles ${x.deux ? '' : 'hidden'}">${pas(x.metreOk, 'Mètre')}${pas(x.rawiOk, 'Rawî « ' + esc(rawi) + ' »')}${pas(x.voyOk, 'Voyelle')}${pas(x.typOk, 'Qâfiya')}</div>
+          ${!x.deux ? '<div class="aide">✍️ Vers en cours : il sera vérifié dès que ses deux hémistiches seront écrits, séparés par * (bouton « séparateur * »).</div>' : ''}
+          ${x.deux && !x.metreOk ? `<div class="dw-c">${err ? `<div>${poRiche(err.fr, true)}</div>` : 'Le vers ne suit pas encore le mètre du modèle.'}${sug ? `<div class="mt"><b>Correction proposée :</b> ${poRiche(sug.fr, true)}<div class="ar" dir="rtl">${poRiche(sug.ar)}</div></div>` : ''}</div><div data-rp-z="${i}"><p class="aide">✨ Recherche de vers corrigés sur le mètre du modèle…</p></div>` : ''}
           ${x.deux && !x.rawiOk ? `<div class="dw-c">Ce vers rime en « <bdi>${esc(x.q.rawi || '?')}</bdi> » : le modèle demande « <bdi>${esc(rawi)}</bdi> ». Changez le dernier mot (💡 Mots pour ce vers).</div>` : x.deux && !x.voyOk ? `<div class="dw-c">La voyelle de rime n’est pas celle du modèle : il faut « <bdi>${esc(rawi + (MARQUE_VOY[voy] || ''))}</bdi> » (${esc((NOM_VOYELLE[voy] || ['', ''])[1])}).</div>` : x.deux && !x.typOk ? '<div class="dw-c">Le type de qâfiya (libre / restreinte) n’est pas celui du modèle.</div>' : ''}
           <div class="flex mt" style="gap:6px;flex-wrap:wrap"><button type="button" class="btn petit" data-cm-av="${i}">💡 Mots pour ce vers</button>${x.r && x.r.ok ? `<button type="button" class="btn petit blanc" data-cm-det="${i}">🔍 Tout le تقطيع</button>` : ''}</div><div class="cm-aidev" data-cm-avz="${i}" hidden></div></div>`; }).join('')}</div>`;
     $$('[data-cm-det]', zr).forEach(b => b.onclick = () => ouvrirModale(`Vers ${+b.dataset.cmDet + 1} — تقطيع`, poResultat(res[+b.dataset.cmDet].r), { large: true }));
     $$('[data-cm-av]', zr).forEach(b => b.onclick = () => aideVers(+b.dataset.cmAv, $(`[data-cm-avz="${b.dataset.cmAv}"]`, zr)));
+    remplirReparations(zr, l, () => mod.m, (i, txt) => { remplacerLigne($('#cm-x', c), i, txt); clearTimeout(S._cmT); verifier(false); toast('Vers remplacé : il suit le mètre du modèle.', 'ok'); }, { lexique: LEXIQUE_POESIE[(st.theme && st.theme.ar) || ''] || LEXIQUE_GENERAL, rawi });
     return true;
   }
   /* 💡 pour un vers : mots plus riches (remplacement), mots de rime (fin du vers), mots du thème */
@@ -10377,6 +10454,346 @@ VUES.e_restitution = (function (orig) {
 })(VUES.e_restitution);
 /* pas de carton pour un élève en murâjaʿa (les cartons suivent les nouvelles leçons) */
 retardRestitution = (function (orig) { return e => murajaActif(e) ? null : orig(e); })(retardRestitution);
+
+/* ============================ RYTHME DES LEÇONS, ANCIENNES LEÇONS, SEMAINE DE MURÂJAʿA ============================
+   1. Rythme des nouvelles leçons, pour chaque élève (Programmer → « Nouvelles leçons de cet élève », fondateur) :
+      'apres' : une leçon chaque jour dès que sa restitution est validée ; 'jours' : seulement ses jours d'apprentissage ;
+      'cumul' : chaque jour d'apprentissage même sans restitution, regroupées jusqu'à son jour de restitution.
+      Dès que le professeur valide, la nouvelle leçon arrive aussitôt chez l'élève s'il y a droit ce jour-là.
+   2. Ancienne leçon (07z1) : la leçon de la veille ; le jour choisi (dimanche), toutes les leçons de la semaine.
+      L'élève voit, dans « Ma leçon du jour », sa nouvelle leçon, son ancienne leçon et toutes ses leçons.
+   3. Semaine de murâjaʿa (restitution mensuelle) : après 3 semaines de cours, l'élève restitue tout ce qu'il a appris
+      dans le mois, au jour et à l'heure fixés pour lui par le fondateur ; il les voit dans son programme et son emploi
+      du temps. Le fondateur l'active élève par élève.
+   Données (nouveaux nœuds / champs) : eleves/<id>/prog.rythme ;
+             programmeRestitution/mensuelle/<élève> = { actif, depuis, par, le } ; programmeRestitution/mensuelleDefaut = { semaines, pause, mode, duree }
+             restitutionsProgrammees/<id> de type 'mensuelle' (cycle = début de la semaine de murâjaʿa)
+   ==================================================================================================================== */
+
+/* ---------- 1. après une validation : la nouvelle leçon aussitôt, si l'élève y a droit aujourd'hui ---------- */
+function leconAussitot(e, r) {
+  if (!e || (typeof murajaActif === 'function' && murajaActif(e)) || pauseMensuelle(e)) return false;
+  const ry = rythmeDe(e);
+  if (ry === 'cumul') return false;
+  if (ry === 'apres') return true;
+  return estJour(e, 'app') && !leconsDe(e.id).some(x => memeJour(x.creeLe));   // 'jours' : un jour d'apprentissage où il n'a pas encore reçu de leçon
+}
+/* sourate de la prochaine leçon (position du programme) */
+function sourateDePosition(pr, eid) {
+  if (!pr || !pr.page) return '';
+  const d = QURAN.mem.get(+pr.page);
+  if (!d) { QURAN.page(+pr.page).catch(() => { }); return souratesDePage(+pr.page).map(nomSourate).join(' / '); }
+  const n = QURAN.lignesTexte(d).find(x => x >= (+pr.ligne || 1)); if (!n) return '';
+  let s = sourateDeLigne(d, n);
+  // même règle que la première leçon (calculerLecon) : An-Nâs → Al-Fâtiha, premier départ en haut de page
+  if (pr.sens !== 'asc' && !pr.depart && eid && !leconsDe(eid).length && estDebutDeSourate(d, n, s)) { const t = souratesSurPage(d).filter(x => x > s).sort((a, b) => b - a)[0]; if (t) s = t; }
+  return nomSourate(s);
+}
+
+/* ---------- 3. semaine de murâjaʿa (restitution mensuelle) ---------- */
+const CFG_MENS = { actif: false, semaines: 3, pause: true, mode: 'presentiel', duree: 15 };
+const cfgMensuelle = eid => Object.assign({}, CFG_MENS, PRR().mensuelleDefaut || {}, ((PRR().mensuelle || {})[eid]) || {});
+const jourIso = d => isoJ(d), plusJours = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+/* le cycle : 3 semaines de cours, puis la semaine de murâjaʿa ; un nouveau cycle recommence ensuite */
+function cycleMensuel(e, d = new Date()) {
+  const c = cfgMensuelle(e.id); if (!c.actif) return null;
+  const L = leconsDe(e.id), d0 = c.depuis || (L[0] && isoJ(L[0].creeLe)) || isoJ(new Date());
+  const sem = Math.max(1, Math.min(6, +c.semaines || 3)), long = (sem + 1) * 7, t0 = new Date(d0 + 'T00:00:00'), auj = new Date(isoJ(d) + 'T00:00:00');
+  const ecoule = Math.max(0, Math.round((auj - t0) / 864e5)), n = Math.floor(ecoule / long), debut = plusJours(t0, n * long), semDebut = plusJours(debut, sem * 7), semFin = plusJours(semDebut, 6);
+  return { n, sem, debut: jourIso(debut), semDebut: jourIso(semDebut), semFin: jourIso(semFin), enSemaine: auj >= semDebut, joursAvant: Math.round((semDebut - auj) / 864e5) };
+}
+const leconsDuMois = (e, cy) => leconsDe(e.id).filter(l => { const j = isoJ(l.creeLe); return j >= cy.debut && j < cy.semDebut; });
+function pauseMensuelle(e) { if (!e) return false; const c = cfgMensuelle(e.id); if (!c.actif || !c.pause) return false; const cy = cycleMensuel(e); return !!(cy && cy.enSemaine); }
+const creneauMensuel = (e, cy) => cy ? restiProgDe(e.id).find(p => p.type === 'mensuelle' && p.date >= cy.semDebut && p.date <= cy.semFin) || null : null;
+const libCreneau = p => `${JOURS[new Date(p.date + 'T12:00:00').getDay()]} ${dateFr(p.date)}${p.heure ? ' à ' + p.heure : ''} — ${(MODES_RESTI[p.mode] || '').replace(/^\S+\s/, '').toLowerCase()}`;
+/* élèves qui entrent dans leur semaine de murâjaʿa sans jour ni heure fixés */
+function mensuellesAFixer() {
+  if (!S.c || estEleve()) return [];
+  return elevesVisibles().filter(e => e.statut !== 'sorti' && e.statut !== 'suspendu').map(e => [e, cycleMensuel(e)]).filter(([e, cy]) => cy && cy.joursAvant <= 7 && !creneauMensuel(e, cy) && leconsDuMois(e, cy).length);
+}
+function htmlAlerteMensuelle() {
+  const l = mensuellesAFixer(); if (!l.length) return '';
+  return `<div class="alerte or mt" style="background:var(--or2)">📅 <b>Semaine de murâjaʿa</b> : ${l.length} élève${l.length > 1 ? 's' : ''} (${l.slice(0, 4).map(([e]) => esc(nomEleve(e))).join(', ')}${l.length > 4 ? '…' : ''}) ${l.length > 1 ? 'arrivent' : 'arrive'} à la fin de ses 3 semaines de cours : fixez le jour et l’heure de sa restitution du mois. <button class="btn petit or" onclick="vueSemaineMuraja(null)">📅 Fixer</button></div>`;
+}
+/* ce que l'élève voit dans « Mon programme de restitution » */
+function htmlMensuelEleve(e) {
+  const cy = cycleMensuel(e); if (!cy) return '';
+  const p = creneauMensuel(e, cy), n = leconsDuMois(e, cy).length, f = p && faitProg(p, e.id);
+  return `<div class="item mt" style="display:block;border-color:var(--or)"><b>④ Semaine de murâjaʿa (révision du mois)</b>
+    <div class="sous">${cy.enSemaine ? '📅 <b>C’est votre semaine de murâjaʿa</b>' : `Après 3 semaines de cours : du ${dateFr(cy.semDebut)} au ${dateFr(cy.semFin)}`} · vous restituez tout ce que vous avez appris dans le mois (${n} leçon${n > 1 ? 's' : ''}).${cfgMensuelle(e.id).pause ? ' Pas de nouvelle leçon pendant cette semaine.' : ''}</div>
+    <div class="sous">${p ? `🕘 <b>Votre jour et votre heure : ${esc(libCreneau(p))}</b>${f ? ' · ✅ faite' + (f.note != null ? ` (${f.note}/${f.noteMax || 20})` : '') : ''}` : 'Le fondateur va fixer votre jour et votre heure de restitution.'}</div></div>`;
+}
+function planMensuelDuJour(e, iso) {
+  const cy = cycleMensuel(e); if (!cy) return '';
+  const p = creneauMensuel(e, cy);
+  if (p && p.date === iso) return `📅 semaine de murâjaʿa : restituer tout le mois${p.heure ? ' à ' + p.heure : ''}`;
+  return iso === cy.semDebut && !p ? '📅 début de la semaine de murâjaʿa (révision du mois)' : '';
+}
+/* le fondateur : la semaine de murâjaʿa de chaque élève */
+function vueSemaineMuraja(eidSeul) {
+  const D = Object.assign({}, CFG_MENS, PRR().mensuelleDefaut || {});
+  const zz = ouvrirModale('📅 Semaine de murâjaʿa — restitution du mois', '<div id="mm-c"></div>', { large: true });
+  const dessiner = () => {
+    const l = elevesVisibles().filter(e => e.statut !== 'sorti' && (!eidSeul || e.id === eidSeul));
+    $('#mm-c', zz).innerHTML = `<p class="aide">Après <b>${D.semaines} semaines de cours</b>, l’élève restitue tout ce qu’il a appris dans le mois. Activez-la pour chaque élève, puis fixez son jour et son heure : il les voit aussitôt dans « Restitution » et « Mon emploi du temps », et son compagnon le lui rappelle.</p>
+      ${estFondateur() ? `<details class="mt"><summary style="cursor:pointer"><b>⚙️ Réglage du centre</b></summary><div class="grille mt">
+        <div class="champ"><label>Semaines de cours avant la murâjaʿa</label><select id="mm-s">${[2, 3, 4].map(n => `<option value="${n}" ${+D.semaines === n ? 'selected' : ''}>${n} semaines</option>`).join('')}</select></div>
+        <div class="champ"><label>Restitution</label><select id="mm-m">${Object.entries(MODES_RESTI).map(([k, v]) => `<option value="${k}" ${D.mode === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+        <div class="champ"><label>Durée par élève</label><select id="mm-d">${[10, 15, 20, 30, 45, 60].map(n => `<option value="${n}" ${+D.duree === n ? 'selected' : ''}>${n} min</option>`).join('')}</select></div></div>
+        <label class="flex"><input type="checkbox" id="mm-p" ${D.pause ? 'checked' : ''}> Pas de nouvelle leçon pendant la semaine de murâjaʿa</label><button class="btn petit blanc mt" id="mm-ok">Enregistrer le réglage</button></details>` : ''}
+      ${!eidSeul ? `<div class="carte mt"><h4>⚡ Répartir automatiquement</h4><p class="aide">Donne un jour et une heure à chaque élève actif dont la semaine de murâjaʿa arrive et qui n’en a pas encore.</p><div class="grille"><div class="champ"><label>De</label><input type="time" id="mm-h1" value="08:00"></div><div class="champ"><label>À</label><input type="time" id="mm-h2" value="12:00"></div></div><button class="btn" id="mm-auto">⚡ Répartir</button></div>` : ''}
+      <div class="liste mt">${l.map(e => { const c = cfgMensuelle(e.id), cy = cycleMensuel(e), p = cy && creneauMensuel(e, cy), n = cy ? leconsDuMois(e, cy) : [];
+        return `<div class="item" style="display:block"><div class="entre"><b>${esc(nomEleve(e))}</b><label class="flex"><input type="checkbox" data-mm-act="${e.id}" ${c.actif ? 'checked' : ''}> Activée</label></div>
+          ${cy ? `<div class="sous">Cours depuis le ${dateFr(cy.debut)} · semaine de murâjaʿa du <b>${dateFr(cy.semDebut)} au ${dateFr(cy.semFin)}</b> ${cy.enSemaine ? '<span class="badge or">en cours</span>' : `<span class="aide">(dans ${cy.joursAvant} j)</span>`}</div>
+            <div class="sous">À restituer : ${n.length} leçon${n.length > 1 ? 's' : ''}${n.length ? ' — ' + esc(libLecons(n)) + (libSourates({ lecons: n }) ? ' · ' + esc(libSourates({ lecons: n })) : '') : ''}</div>
+            <div class="sous">${p ? `🕘 <b>${esc(libCreneau(p))}</b>` : '<span class="badge orange">jour et heure à fixer</span>'}</div>
+            <div class="flex mt" style="gap:6px;flex-wrap:wrap"><input type="date" data-mm-j="${e.id}" min="${cy.semDebut}" max="${cy.semFin}" value="${p ? p.date : cy.semDebut}" style="width:auto"><input type="time" data-mm-h="${e.id}" value="${p ? p.heure || '' : '08:00'}" style="width:auto"><button class="btn petit" data-mm-fix="${e.id}">${p ? 'Modifier' : 'Fixer'}</button>${p ? `<button class="btn petit blanc" data-mm-x="${p.id}">Annuler</button>` : ''}</div>
+            <div class="flex mt" style="gap:6px;align-items:center"><span class="aide">Début des 3 semaines de cours :</span><input type="date" data-mm-dep="${e.id}" value="${c.depuis || cy.debut}" style="width:auto"></div>` : '<div class="sous aide">Pas de semaine de murâjaʿa pour cet élève.</div>'}</div>`; }).join('') || '<div class="vide">Aucun élève.</div>'}</div>`;
+    const ecrireEleve = async (eid, v) => { const ch = `programmeRestitution/mensuelle/${eid}`, act = Object.assign({}, ((PRR().mensuelle || {})[eid]) || {}, v, { par: S.u.nom, le: new Date().toISOString() }); await DB.set(chemin(ch), act); const R = S.c.programmeRestitution = S.c.programmeRestitution || {}; (R.mensuelle = R.mensuelle || {})[eid] = act; };
+    $$('[data-mm-act]', zz).forEach(b => b.onchange = async () => { if (!exigerEnLigne()) { b.checked = !b.checked; return; } const eid = b.dataset.mmAct, c = cfgMensuelle(eid); try { await ecrireEleve(eid, { actif: b.checked, depuis: c.depuis || auj() }); toast(b.checked ? 'Semaine de murâjaʿa activée pour ' + nomEleve(eleve(eid)) + '.' : 'Semaine de murâjaʿa désactivée.', 'ok'); dessiner(); } catch (er) { toast('Enregistrement impossible.', 'err'); } });
+    $$('[data-mm-dep]', zz).forEach(b => b.onchange = async () => { if (!b.value || !exigerEnLigne()) return; try { await ecrireEleve(b.dataset.mmDep, { depuis: b.value }); dessiner(); } catch (er) { toast('Enregistrement impossible.', 'err'); } });
+    $$('[data-mm-fix]', zz).forEach(b => b.onclick = async () => { const eid = b.dataset.mmFix, d = $(`[data-mm-j="${eid}"]`, zz).value, h = $(`[data-mm-h="${eid}"]`, zz).value; if (!d) return toast('Choisissez le jour.', 'err'); if (await fixerCreneau(eid, d, h)) dessiner(); });
+    $$('[data-mm-x]', zz).forEach(b => b.onclick = async () => { if (!exigerEnLigne()) return; try { await DB.set(chemin(`restitutionsProgrammees/${b.dataset.mmX}/etat`), 'annulee'); const p = (S.c.restitutionsProgrammees || {})[b.dataset.mmX]; if (p) p.etat = 'annulee'; toast('Créneau annulé.', 'ok'); dessiner(); } catch (er) { toast('Enregistrement impossible.', 'err'); } });
+    if ($('#mm-ok', zz)) $('#mm-ok', zz).onclick = async () => { if (!exigerEnLigne()) return; const v = { semaines: +$('#mm-s', zz).value, mode: $('#mm-m', zz).value, duree: +$('#mm-d', zz).value, pause: $('#mm-p', zz).checked }; try { await DB.set(chemin('programmeRestitution/mensuelleDefaut'), v); (S.c.programmeRestitution = S.c.programmeRestitution || {}).mensuelleDefaut = v; Object.assign(D, v); toast('Réglage enregistré.', 'ok'); dessiner(); } catch (er) { toast('Enregistrement impossible.', 'err'); } };
+    if ($('#mm-auto', zz)) $('#mm-auto', zz).onclick = async () => {
+      const a = mensuellesAFixer(), h1 = $('#mm-h1', zz).value || '08:00', h2 = $('#mm-h2', zz).value || '12:00', du = +D.duree || 15;
+      if (!a.length) return toast('Aucun élève à répartir : tous ont déjà leur jour et leur heure.', 'ok');
+      const mn = t => { const [x, y] = t.split(':').map(Number); return x * 60 + y; }, hm = m => pad(Math.floor(m / 60)) + ':' + pad(m % 60);
+      const parJour = Math.max(1, Math.floor((mn(h2) - mn(h1)) / du)), occ = {};
+      for (const [e, cy] of a) {
+        let k = 0, d = cy.semDebut; while (k < 7) { d = isoJ(plusJours(new Date(cy.semDebut + 'T12:00:00'), k)); if ((occ[d] || 0) < parJour && new Date(d + 'T12:00:00').getDay() !== 5) break; k++; }
+        const i = occ[d] = (occ[d] || 0) + 1; if (!(await fixerCreneau(e.id, d, hm(mn(h1) + (i - 1) * du), true))) return;
+      }
+      toast(`${a.length} élève${a.length > 1 ? 's' : ''} : jour et heure fixés.`, 'ok'); dessiner();
+    };
+  };
+  dessiner();
+}
+/* fixe (ou change) le jour et l'heure de la restitution du mois d'un élève : une restitution programmée de type 'mensuelle' */
+async function fixerCreneau(eid, date, heure, silencieux) {
+  const e = eleve(eid), cy = e && cycleMensuel(e); if (!cy) return false;
+  if (!exigerEnLigne()) return false;
+  const D = Object.assign({}, CFG_MENS, PRR().mensuelleDefaut || {}), L = leconsDuMois(e, cy), ancien = creneauMensuel(e, cy), id = ancien ? ancien.id : uid('rp');
+  const rec = nettoyer({ titre: `📅 Semaine de murâjaʿa — tout le mois (${L.length} leçon${L.length > 1 ? 's' : ''})`, type: 'mensuelle', date, heure: heure || null, mode: ancien ? ancien.mode : D.mode, contenu: { sorte: 'lecons', lecons: { [eid]: L.map(l => l.id) } }, cycle: cy.semDebut, consigne: 'Restituez tout ce que vous avez appris ce mois-ci.', par: S.u.nom, parId: S.u.refId || S.u.login, le: new Date().toISOString(), etat: 'programmee', eleves: { [eid]: nomEleve(e) } });
+  try {
+    await DB.set(chemin(`restitutionsProgrammees/${id}`), Object.assign({}, ancien && ancien.faits ? { faits: ancien.faits } : {}, rec));
+    (S.c.restitutionsProgrammees = S.c.restitutionsProgrammees || {})[id] = rec;
+    notifierEleves([eid], '📅 Semaine de murâjaʿa', `Votre restitution du mois : ${libCreneau(rec)}.`, 'e_restitution');
+    if (!silencieux) toast(`Jour et heure fixés pour ${nomEleve(e)} : ${libCreneau(rec)}.`, 'ok');
+    return true;
+  } catch (er) { toast('Enregistrement impossible.', 'err'); return false; }
+}
+/* restitutions programmées (onglet Corrections) : l'alerte du mois aussi */
+vueRestitutionsProgrammees = (function (orig) { return function (zz) { orig(zz); const a = htmlAlerteMensuelle(); if (zz) zz.insertAdjacentHTML('afterbegin', a + '<div class="flex mt"><button class="btn blanc" onclick="vueSemaineMuraja(null)">📅 Semaine de murâjaʿa</button></div>'); }; })(vueRestitutionsProgrammees);
+
+/* ---------- 2. l'élève : ses nouvelles et anciennes leçons dans « Ma leçon du jour » ---------- */
+function htmlDeuxLecons(e) {
+  const c = cfgRestitution(e.id), a = ancienneLecon(e), L = leconsDe(e.id).slice().reverse(), lc = leconCourante(e.id);
+  const modeAn = c.modeAncienne === 'presentiel' ? 'presentiel' : 'vocal', jourAn = joursAncienne(e).includes(jourAuj()) || !!(a && a.hebdo);
+  return `${c.ancienne.actif ? `<div class="carte" id="ld-an"><h3>${a && a.hebdo ? '📚 Les leçons de la semaine' : '🔁 Mon ancienne leçon'}</h3>
+      ${!a ? `<p class="aide">${c.ancienne.sorte !== 'tour' ? 'Demain, la leçon d’aujourd’hui sera votre ancienne leçon.' : 'Elle commencera dès que votre première leçon sera validée.'}</p>` : `
+      <p>${a.hebdo ? 'Aujourd’hui, restituez toutes les leçons apprises cette semaine' : c.ancienne.sorte !== 'tour' ? 'La leçon de la veille, à restituer avec votre nouvelle leçon' : 'Ancienne leçon à restituer'} : <b>${esc(libLecons(a.bloc))}</b>${libSourates({ lecons: a.bloc }) ? ' · ' + esc(libSourates({ lecons: a.bloc })) : ''}</p>
+      ${a.fait ? `<p>${a.fait.statut === 'en_attente' ? '<span class="badge or">Envoyée — en attente de correction</span>' : a.fait.correction && a.fait.correction.decision === 'valide' ? `<span class="badge">Validée · ${a.fait.correction.note}/${a.fait.correction.noteMax}</span>` : '<span class="badge rouge">À reprendre</span>'}</p>` : ''}
+      <div class="flex" style="gap:6px;flex-wrap:wrap"><button class="btn petit blanc" id="ld-lire">📖 Revoir et écouter</button>${!a.fait && modeAn === 'vocal' ? `<button class="btn petit ${jourAn ? 'or' : 'blanc'}" id="ld-rec">🎙️ Réciter ${a.hebdo ? 'les leçons de la semaine' : 'mon ancienne leçon'}</button>` : ''}</div>
+      ${modeAn === 'presentiel' ? '<p class="aide">Elle se récite au centre, devant le professeur.</p>' : ''}`}</div>` : ''}
+    <div class="carte"><details ${L.length && L.length <= 6 ? 'open' : ''}><summary style="cursor:pointer"><b>📚 Mes leçons : nouvelles et anciennes (${L.length})</b></summary>
+      <div class="liste mt">${L.map(l => `<div class="item"><div class="corps"><div class="nom">${lc && lc.id === l.id ? '🆕 ' : ''}${libLecon(l)}</div><div class="sous">reçue le ${dateFr(l.creeLe)}${l.valideLe ? ' · validée le ' + dateFr(l.valideLe) : ''}${l.note != null ? ' · ' + l.note + '/' + (P().noteMax || 20) : ''}</div></div><div class="actions">${libEtatLecon(l)}<button class="btn petit blanc" data-ld-voir="${l.id}">📖</button></div></div>`).join('') || '<div class="vide">Pas encore de leçon.</div>'}</div></details></div>`;
+}
+function brancherDeuxLecons(z, e) {
+  const a = ancienneLecon(e);
+  if ($('#ld-lire', z) && a) $('#ld-lire', z).onclick = () => lireMuraja(e, a.bloc, a.titre || '🔁 Ancienne leçon');
+  if ($('#ld-rec', z) && a) $('#ld-rec', z).onclick = () => reciterRevision(e, a.bloc, { type: a.type || 'ancienne', titre: a.titre || '🔁 Ancienne leçon' });
+  $$('[data-ld-voir]', z).forEach(b => b.onclick = () => { const l = leconsDe(e.id).find(x => x.id === b.dataset.ldVoir); if (l) lireMuraja(e, [l], 'Leçon — ' + libLecon(l)); });
+}
+VUES.e_lecon = (function (orig) {
+  return async z => {
+    await orig(z);
+    const e = moi(); if (!e || murajaActif(e) || S.vue !== 'e_lecon') return;
+    const zz = $('#lc-zone', z); if (!zz || $('#ld-z', zz)) return;
+    const d = document.createElement('div'); d.id = 'ld-z'; d.innerHTML = htmlDeuxLecons(e); zz.appendChild(d); brancherDeuxLecons(d, e);
+  };
+})(VUES.e_lecon);
+/* l'emploi du temps de l'élève : ses restitutions (nouvelle, ancienne, semaine, mois) */
+VUES.e_emploi = (function (orig) {
+  return z => {
+    orig(z);
+    const e = eleve(S.u.refId); if (!e || murajaActif(e)) return;
+    const c = cfgRestitution(e.id), cy = cycleMensuel(e), p = cy && creneauMensuel(e, cy), autres = restiProgDe(e.id).filter(x => !faitProg(x, e.id) && x.date >= isoJ(new Date()) && x.type !== 'mensuelle');
+    const h = `<div class="carte" id="ef-resti"><h3>🎙️ Mes restitutions</h3>
+      <p>Nouvelle leçon : <b>${joursDe(e, 'res').map(j => JOURS[j]).join(', ') || '—'}</b></p>
+      ${c.ancienne.actif ? `<p>Ancienne leçon : <b>${c.ancienne.sorte !== 'tour' ? 'la leçon de la veille, avec la nouvelle' : joursAncienne(e).map(j => JOURS[j]).join(', ')}</b>${c.hebdo.actif && c.ancienne.sorte !== 'tour' ? `<br>Toutes les leçons de la semaine : <b>${JOURS[c.hebdo.jour]}</b>` : ''}</p>` : ''}
+      ${cy ? `<p>📅 Semaine de murâjaʿa : <b>du ${dateFr(cy.semDebut)} au ${dateFr(cy.semFin)}</b><br>${p ? `Mon jour et mon heure : <b>${esc(libCreneau(p))}</b>` : '<span class="aide">Le fondateur va fixer mon jour et mon heure.</span>'}</p>` : ''}
+      ${autres.map(x => `<p>${esc(x.titre || TYPES_RESTI[x.type] || TYPES_RESTI.autre)} : <b>${esc(libCreneau(x))}</b></p>`).join('')}</div>`;
+    const t = $('.titre-vue', z); if (t) t.insertAdjacentHTML('afterend', h);
+  };
+})(VUES.e_emploi);
+
+/* ============================ MOT TOUCHÉ = MOT LU ; VERS CORRIGÉS PROPOSÉS ============================
+   1. Coran : quand on touche un mot, IQRA lit exactement ce mot. Les fichiers « mot par mot » de quran.com sont
+      faux pour certains mots (ils lisent le mot voisin) : IQRA prend donc le mot dans la récitation du verset
+      (Mishary Alafasy, minutage mot par mot de quran.com) et ne joue que la tranche de ce mot ; si le minutage
+      de ce mot manque ou réunit plusieurs mots, il joue le fichier du mot seul.
+   2. Poésie : pour chaque vers dont les deux hémistiches sont écrits, si le wazn n'est pas juste, IQRA propose
+      des vers corrigés (mot plus riche, forme du mot, mot en trop, ordre des mots), vérifiés par le moteur.
+   ======================================================================================================= */
+const MotExact = {
+  RECIT: 7, seg: new Map(), tampons: new Map(), ctx: null, src: null, el: null, raf: 0, dernier: null,
+  contexte() { try { if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)(); if (this.ctx.state === 'suspended') this.ctx.resume(); } catch (e) { this.ctx = null; } return this.ctx; },
+  urlVerset(u) { return !u ? '' : /^https?:/.test(u) ? u : u.startsWith('//') ? 'https:' + u : 'https://verses.quran.com/' + u.replace(/^\//, ''); },
+  async segments(k) {
+    if (this.seg.has(k)) return this.seg.get(k);
+    let v = null; try { v = await IDB.get('seg' + this.RECIT + '_' + k); } catch (e) { }
+    if (!v) {
+      const r = await fetch(`https://api.quran.com/api/v4/verses/by_key/${k}?audio=${this.RECIT}&words=false`); if (!r.ok) throw new Error('minutage');
+      const j = await r.json(), a = (j.verse || {}).audio || {};
+      v = { url: this.urlVerset(a.url || ''), segs: (a.segments || []).map(x => x.map(Number)) };
+      if (v.url && v.segs.length) try { IDB.set('seg' + this.RECIT + '_' + k, v); } catch (e) { }
+    }
+    this.seg.set(k, v); return v;
+  },
+  /* la tranche d'un seul mot (position ps, à partir de 1) ; null si le minutage réunit ce mot avec d'autres */
+  tranche(v, ps) {
+    for (const x of (v && v.segs) || []) {
+      if (x.length >= 4 && x[0] === ps - 1 && x[1] === ps && x[3] > x[2]) return [x[2], x[3]];
+      if (x.length === 3 && x[0] === ps && x[2] > x[1]) return [x[1], x[2]];
+    }
+    return null;
+  },
+  arreter() {
+    if (this.src) { try { this.src.stop(); } catch (e) { } this.src = null; }
+    if (this.el) { this.el.pause(); this.el = null; } cancelAnimationFrame(this.raf);
+  },
+  async jouerTranche(url, s, e) {
+    const ctx = this.ctx; let buf = this.tampons.get(url);
+    if (ctx && !buf) { try { const r = await fetch(url); if (r.ok) { const ab = await r.arrayBuffer(); buf = await new Promise((ok, ko) => ctx.decodeAudioData(ab, ok, ko)); this.tampons.set(url, buf); } } catch (er) { buf = null; } }
+    this.arreter();
+    if (ctx && buf) {   // découpe exacte, à l'échantillon près
+      const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination); src.start(0, s / 1000, Math.max(0.05, (e - s) / 1000)); this.src = src;
+      this.dernier = { mode: 'tranche', s, e, url }; return;
+    }
+    // sans Web Audio : l'élément audio, arrêté pile à la fin du mot
+    const a = this.el = new Audio(url); a.preload = 'auto';
+    await new Promise((ok, ko) => { a.addEventListener('loadedmetadata', ok, { once: true }); a.addEventListener('error', ko, { once: true }); setTimeout(ok, 4000); });
+    a.currentTime = s / 1000; await a.play();
+    const fin = e / 1000, veille = () => { if (this.el !== a) return; if (a.currentTime >= fin || a.ended) { a.pause(); return; } this.raf = requestAnimationFrame(veille); }; veille();
+    this.dernier = { mode: 'element', s, e, url };
+  },
+  async jouer(k, ps, urlMotSeul) {
+    if (!enLigne()) return toast('L’écoute mot par mot demande Internet. La voix de la leçon, elle, se réécoute hors connexion.', 'err');
+    Lecteur.pause(); Mots.arreter(); this.arreter(); this.contexte();   // contexte audio ouvert pendant le toucher (iPhone)
+    try {
+      const v = k && ps ? await this.segments(k) : null, t = v && v.url ? this.tranche(v, ps) : null;
+      if (t) return await this.jouerTranche(v.url, t[0], t[1]);
+    } catch (e) { }
+    if (urlMotSeul) { this.dernier = { mode: 'mot', url: urlMotSeul }; return Mots.jouer(urlMotSeul); }
+    toast('Audio du mot indisponible.', 'err');
+  }
+};
+Mots.arreter = (function (orig) { return function () { orig.call(Mots); if (MotExact.src || MotExact.el) MotExact.arreter(); }; })(Mots.arreter);
+brancherMots = function (zt) { $$('.w', zt).forEach(w => w.onclick = () => MotExact.jouer(w.dataset.k, +w.dataset.p || 0, urlMot(w.dataset.a))); };
+
+/* ---------- vers corrigés proposés ---------- */
+const ReparVers = {
+  analyser(t, m) { try { return window.Aroud.analyzeVerse(t, m ? { meter: m } : {}); } catch (e) { return null; } },
+  juste: r => !!(r && r.ok && r.diagnosis && r.diagnosis.code === 'sahih'),
+  complet: l => { const p = String(l || '').split(/\s*\*\s*/); return p.length === 2 && p[0].trim().split(/\s+/).length >= 1 && p[1].trim().length > 0 && p[0].trim().length > 0; },
+  variantes(w) {
+    const out = [], add = x => { if (x && x !== w && !out.includes(x)) out.push(x); }, n = normMot(w);
+    const nu = w.replace(/[\u064B-\u0652]+$/, ''), defini = /^(و|ف|ب|ل|ك)?ال/.test(n);
+    ['\u064F', '\u0650', '\u064E', '\u0652'].forEach(f => add(nu + f));                                   // voyelle finale, sukûn
+    if (!defini) { ['\u064C', '\u064D'].forEach(f => add(nu + f)); if (/ة$/.test(nu)) add(nu + '\u064B'); else if (!/[اىء]$/.test(nu)) add(nu + '\u064Bا'); }   // tanwîn
+    if (/ه[\u064F\u0650]$/.test(w)) add(w + (/\u064F$/.test(w) ? 'و' : 'ي'));                           // ishbâʿ du pronom
+    if (/^ال/.test(n) && n.length > 4) add(w.replace(/^ال/, '').replace(/^(.)\u0651/, '$1').replace(/[\u064F\u0650\u064E]$/, m => ({ '\u064F': '\u064C', '\u0650': '\u064D', '\u064E': '\u064B' })[m]));
+    else if (!defini && n.length >= 3 && !/^(في|من|على|الى|عن|ما|لا|لم|لن|قد|يا|ان|او|ثم|هل|بل|لو|اذا|حتى|كي)$/.test(n)) add('ال' + w.replace(/[\u064C\u064D\u064B]ا?$/, m => ({ '\u064C': '\u064F', '\u064D': '\u0650', '\u064B': '\u064E' })[m[0]]));
+    if (/^[وف]\u064E/.test(w) && n.length > 3) add(w.replace(/^[وف]\u064E/, ''));
+    else if (!/^[وف]/.test(n)) { add('وَ' + w); add('فَ' + w); }
+    return out;
+  },
+  synonymes(w) {
+    const out = [];
+    for (const b of basesMot(w)) { const l = SYNONYMES_FORTS[b]; if (!l) continue; l.forEach(([ar, fr]) => { if (/\s/.test(ar)) return; const x = remplacerMot(w, ar) || ar; if (!out.some(y => y.ar === x)) out.push({ ar: x, fr }); }); break; }
+    return out;
+  },
+  adapter(ar, w) { const fin = (w.match(/[\u064B-\u0652]$/) || [''])[0]; return fin ? ar.replace(/[\u064B-\u0652]+$/, '') + fin : ar; },
+  /* propositions pour une ligne « sadr * ʿajuz » : vers justes sur le mètre m, avec le minimum de changements */
+  proposer(ligne, m, o = {}) {
+    const t0 = performance.now(), budget = o.budget || 400, max = o.max || 4;
+    if (!this.complet(ligne)) return [];
+    const r0 = this.analyser(ligne, m); if (!r0 || this.juste(r0)) return [];
+    const metre = m || (r0.meter && r0.meter.id); if (!metre) return [];
+    const rawi = o.rawi || (r0.qafiya && r0.qafiya.rawi) || '';
+    const parts = ligne.split(/\s*\*\s*/), H = [parts[0].trim().split(/\s+/), parts[1].trim().split(/\s+/)], cles = ['sadr', 'ajuz'];
+    let cibles = []; const wt = r0.wordTargets || {};
+    cles.forEach((sd, si) => (wt[sd] || []).forEach(x => { if (!x.ok && H[si][x.wi] != null) cibles.push([si, x.wi]); }));
+    if (!cibles.length) H.forEach((ws, si) => ws.forEach((_, wi) => cibles.push([si, wi])));
+    const vu = new Set(cibles.map(c => c.join(':')));
+    cibles.slice().forEach(([si, wi]) => [wi - 1, wi + 1].forEach(x => { if (x >= 0 && x < H[si].length && !vu.has(si + ':' + x)) { vu.add(si + ':' + x); cibles.push([si, x]); } }));
+    const res = [], vus = new Set([ligne]), temps = () => performance.now() - t0 > budget;
+    const essayer = (H2, change, sorte, rang) => {
+      const txt = H2[0].join(' ') + ' * ' + H2[1].join(' '); if (vus.has(txt)) return; vus.add(txt);
+      const r = this.analyser(txt, metre); if (!this.juste(r)) return;
+      if (rawi && o.garderRime !== false && (!r.qafiya || r.qafiya.rawi !== rawi)) return;
+      res.push({ texte: txt, change, sorte, rang, forme: r.form || null });
+    };
+    const copie = () => [H[0].slice(), H[1].slice()];
+    for (const [si, wi] of cibles) {                                       // 1. un seul mot changé
+      if (temps() || res.length >= max * 2) break;
+      const w = H[si][wi], dernier = si === 1 && wi === H[1].length - 1;
+      const fam = x => { const f = (String(x).replace(/ا$/, '').match(/[\u064B-\u0652]$/) || [''])[0]; return { '\u064F': 'u', '\u064C': 'u', '\u0650': 'i', '\u064D': 'i', '\u064E': 'a', '\u064B': 'a', '\u0652': '0' }[f] || ''; };
+      const cands = this.synonymes(w).map(x => [x.ar, 'synonyme', 1, x.fr]).concat(this.variantes(w).map(x => [x, 'forme', fam(x) === fam(w) ? 2 : 2.5, '']));   // même cas (iʿrâb) d'abord
+      for (const [nv, sorte, rang, fr] of cands) { if (temps()) break; const H2 = copie(); H2[si][wi] = nv; essayer(H2, [{ si, wi, avant: w, apres: nv, fr }], sorte, rang); }
+      if (!temps() && H[si].length > 2 && !dernier) { const H2 = copie(); H2[si].splice(wi, 1); essayer(H2, [{ si, wi, avant: w, apres: '' }], 'suppression', 3); }
+    }
+    for (let si = 0; si < 2 && !temps(); si++) for (let wi = 0; wi < H[si].length - si && H[si].length > 2; wi++) {   // un mot en trop (n'importe où, sauf le mot de rime)
+      if (vu.has(si + ':' + wi) && cibles.some(c => c[0] === si && c[1] === wi)) continue; const H2 = copie(); H2[si].splice(wi, 1); essayer(H2, [{ si, wi, avant: H[si][wi], apres: '' }], 'suppression', 3);
+    }
+    if (res.length < max && !temps()) for (let si = 0; si < 2; si++) for (let wi = 0; wi + 1 < H[si].length - si; wi++) {   // 2. deux mots voisins inversés
+      if (temps()) break; const H2 = copie(); [H2[si][wi], H2[si][wi + 1]] = [H2[si][wi + 1], H2[si][wi]];
+      essayer(H2, [{ si, wi, avant: H[si][wi] + ' ' + H[si][wi + 1], apres: H2[si][wi] + ' ' + H2[si][wi + 1] }], 'ordre', 2);
+    }
+    if (!res.length && !temps()) {                                         // 3. deux mots ajustés
+      const C = cibles.slice(0, 4);
+      for (let a = 0; a < C.length && !temps(); a++) for (let b = a + 1; b < C.length && !temps(); b++) {
+        const [s1, w1] = C[a], [s2, w2] = C[b], v1 = this.variantes(H[s1][w1]).slice(0, 7), v2 = this.variantes(H[s2][w2]).slice(0, 7);
+        for (const x of v1) { if (temps()) break; for (const y of v2) { if (temps()) break; const H2 = copie(); H2[s1][w1] = x; H2[s2][w2] = y; essayer(H2, [{ si: s1, wi: w1, avant: H[s1][w1], apres: x }, { si: s2, wi: w2, avant: H[s2][w2], apres: y }], 'deux', 4); } }
+      }
+    }
+    if (res.length < 2 && o.lexique && !temps()) for (const [si, wi] of cibles.slice(0, 3)) {   // 4. un mot du thème bien placé
+      if (si === 1 && wi === H[1].length - 1) continue;
+      for (const [ar, fr] of o.lexique) { if (temps()) break; if (/\s/.test(ar)) continue; const H2 = copie(), nv = this.adapter(ar, H[si][wi]); H2[si][wi] = nv; essayer(H2, [{ si, wi, avant: H[si][wi], apres: nv, fr }], 'lexique', 5); }
+    }
+    res.sort((a, b) => a.rang - b.rang || a.change.length - b.change.length);
+    return res.slice(0, max);
+  }
+};
+const LIB_REPAR = { synonyme: 'un mot plus riche qui tient dans le mètre', forme: 'la fin du mot (iʿrâb, tanwîn) ou l’article changé : vérifiez la grammaire', suppression: 'un mot en trop retiré', ordre: 'l’ordre de deux mots changé', deux: 'deux mots ajustés', lexique: 'un mot du thème bien placé' };
+/* bloc des propositions sous un vers faux ; « Utiliser ce vers » remplace la ligne */
+function htmlReparations(props, m, i) {
+  const met = window.Aroud && Aroud.METERS.find(x => x.id === m);
+  return `<div class="cm-aidev"><b>✨ Le bon wazn${met ? ` — <span class="ar">${esc(met.ar)}</span>` : ''}</b>${met && met.key ? `<div class="ar aide" dir="rtl">${esc(met.key[1] || '')}</div>` : ''}
+    ${props.length ? props.map((x, k) => { const [s, a] = x.texte.split(/\s*\*\s*/); return `<div class="item mt" style="display:block"><div class="aide">${esc(LIB_REPAR[x.sorte] || '')} : ${x.change.map(c => `« <bdi>${esc(c.avant)}</bdi> » → ${c.apres ? `« <bdi><b>${esc(c.apres)}</b></bdi> »${c.fr ? ' (' + esc(c.fr) + ')' : ''}` : 'retiré'}`).join(' ; ')}</div>${poBayt(s, a || '')}<button type="button" class="btn petit or mt" data-rp-use="${i}|${k}">✔ Utiliser ce vers</button></div>`; }).join('')
+      : '<p class="aide mt">Pas de correction trouvée en changeant un ou deux mots : suivez l’explication ci-dessus, ou touchez « 💡 » pour des mots qui tiennent dans le mètre.</p>'}</div>`;
+}
+/* remplit les propositions de chaque vers faux, un vers à la fois (l'écran reste fluide) */
+function remplirReparations(zone, lignes, metreDe, surUtiliser, o = {}) {
+  if (!zone) return;
+  const jeton = (zone._rpJeton || 0) + 1; zone._rpJeton = jeton;
+  const places = $$('[data-rp-z]', zone); let k = 0;
+  const suivant = () => {
+    if (zone._rpJeton !== jeton || k >= places.length) return;
+    const z = places[k++], i = +z.dataset.rpZ, m = metreDe(i), props = ReparVers.proposer(lignes[i], m, Object.assign({}, o, { rawi: o.rawi }));
+    z.innerHTML = htmlReparations(props, m, i); z._props = props;
+    $$('[data-rp-use]', z).forEach(b => b.onclick = () => { const [ii, kk] = b.dataset.rpUse.split('|').map(Number); surUtiliser(ii, z._props[kk].texte); });
+    setTimeout(suivant, 20);
+  };
+  setTimeout(suivant, 30);
+}
+/* remplace la i-ème ligne non vide d'une zone de texte */
+function remplacerLigne(t, i, txt) {
+  const brut = t.value.split('\n'); let n = -1;
+  for (let k = 0; k < brut.length; k++) { if (brut[k].trim()) n++; if (n === i) { brut[k] = txt; break; } }
+  t.value = brut.join('\n'); t.dispatchEvent(new Event('input'));
+}
 
 /* ============================ MENSUALITÉS ============================ */
 function paiementsDe(eid) { return Object.entries((S.c.paiements && S.c.paiements[eid]) || {}).map(([id, p]) => Object.assign({ id, eleveId: eid }, p)).sort((a, b) => (b.date || '').localeCompare(a.date || '')); }
